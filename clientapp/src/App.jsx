@@ -120,7 +120,7 @@ export default function App() {
   const activeSubLabel = activeMenu.items.find((i) => i.id === subView)?.label || activeMenu.items[0]?.label;
 
   return (
-    <div className="ecore-shell">
+    <div className="ops-shell">
       <Topbar
         activeTab={activeTab}
         onSelectTab={(tab) => handleSelectTab(tab)}
@@ -128,7 +128,7 @@ export default function App() {
         dbProvider={health.provider}
       />
 
-      <div className="ecore-body">
+      <div className="ops-body">
         <Sidebar
           title={activeMenu.title}
           items={activeMenu.items}
@@ -139,8 +139,8 @@ export default function App() {
           footerText={health.provider === 'PostgreSQL (Neon)' ? 'Neon Postgres' : 'SQLite Local'}
         />
 
-        <main className="ecore-main">
-          <div className="ecore-subbar">
+        <main className="ops-main">
+          <div className="ops-subbar">
             <div className="breadcrumb">
               <span>{activeTabLabel}</span>
               <span>/</span>

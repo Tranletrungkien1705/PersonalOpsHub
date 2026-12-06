@@ -51,7 +51,6 @@ public static class DbUtil
     /// </summary>
     public static void ConfigureDatabase(IServiceCollection services, IConfiguration configuration)
     {
-        AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
         var (usePostgres, connStr) = ResolveConnection(configuration);
 
         services.AddDbContext<AppDbContext>(options =>
@@ -115,8 +114,15 @@ public static class DbUtil
         CancellationToken ct = default)
     {
         var strategy = db.Database.CreateExecutionStrategy();
+        var attempt = 0;
         return await strategy.ExecuteAsync(async () =>
         {
+            if (attempt > 0)
+            {
+                db.ChangeTracker.Clear();
+            }
+            attempt++;
+
             await using var tx = await db.Database.BeginTransactionAsync(ct);
             var result = await operation(ct);
             await tx.CommitAsync(ct);

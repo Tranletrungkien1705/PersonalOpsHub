@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using PersonalOpsHub.Data;
 using PersonalOpsHub.Interfaces;
 using PersonalOpsHub.Models;
+using PersonalOpsHub.Services;
 
 namespace PersonalOpsHub.Controllers;
 
@@ -66,6 +67,11 @@ public class PartTimeLeadsController : ControllerBase
         if (!ModelState.IsValid) return ValidationProblem(ModelState);
 
         var url = req.ApplyUrl.Trim();
+        if (!UrlSafetyValidator.IsValidHttpOrHttpsUri(url, out _))
+        {
+            return BadRequest(new { message = "ApplyUrl chỉ cho phép đường dẫn http:// hoặc https:// hợp lệ." });
+        }
+
         if (await _db.PartTimeJobLeads.AnyAsync(l => l.ApplyUrl == url, ct))
         {
             return BadRequest(new { message = "Link ứng tuyển này đã tồn tại trong Radar." });

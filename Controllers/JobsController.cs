@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using PersonalOpsHub.Data;
 using PersonalOpsHub.Interfaces;
 using PersonalOpsHub.Models;
+using PersonalOpsHub.Services;
 
 namespace PersonalOpsHub.Controllers;
 
@@ -41,7 +42,7 @@ public class JobsController : ControllerBase
         }
 
         var items = await query.OrderByDescending(j => j.IsEnabled).ThenBy(j => j.Id).ToListAsync(ct);
-        return Ok(items);
+        return Ok(items.Select(ConfigJsonRedactor.ToSafeJobDto));
     }
 
     [HttpGet("logs")]
@@ -96,7 +97,7 @@ public class JobsController : ControllerBase
 
         _db.ScheduledJobs.Add(job);
         await _db.SaveChangesAsync(ct);
-        return CreatedAtAction(nameof(GetAll), new { id = job.Id }, job);
+        return CreatedAtAction(nameof(GetAll), new { id = job.Id }, ConfigJsonRedactor.ToSafeJobDto(job));
     }
 
     [HttpPut("{id:int}")]
@@ -107,9 +108,11 @@ public class JobsController : ControllerBase
         var job = await _db.ScheduledJobs.FirstOrDefaultAsync(j => j.Id == id, ct);
         if (job == null) return NotFound(new { message = "Không tìm thấy Job." });
 
+        var mergedConfig = ConfigJsonRedactor.MergePreservingSecrets(job.ConfigJson, req.ConfigJson);
+
         if (req.JobType == "CustomHttpWebhook")
         {
-            var check = await ValidateWebhookConfigAsync(req.ConfigJson, ct);
+            var check = await ValidateWebhookConfigAsync(mergedConfig, ct);
             if (!check.IsSafe)
             {
                 return BadRequest(new { message = $"URL Webhook không an toàn: {check.Reason}" });
@@ -122,10 +125,10 @@ public class JobsController : ControllerBase
         job.ScheduleCron = req.ScheduleCron.Trim();
         job.IntervalMinutes = req.IntervalMinutes;
         job.IsEnabled = req.IsEnabled;
-        job.ConfigJson = string.IsNullOrWhiteSpace(req.ConfigJson) ? "{}" : req.ConfigJson.Trim();
+        job.ConfigJson = mergedConfig;
 
         await _db.SaveChangesAsync(ct);
-        return Ok(job);
+        return Ok(ConfigJsonRedactor.ToSafeJobDto(job));
     }
 
     [HttpPost("{id:int}/toggle")]
@@ -136,7 +139,7 @@ public class JobsController : ControllerBase
 
         job.IsEnabled = !job.IsEnabled;
         await _db.SaveChangesAsync(ct);
-        return Ok(job);
+        return Ok(ConfigJsonRedactor.ToSafeJobDto(job));
     }
 
     [HttpPost("{id:int}/run")]
@@ -145,9 +148,16 @@ public class JobsController : ControllerBase
         var exists = await _db.ScheduledJobs.AnyAsync(j => j.Id == id, ct);
         if (!exists) return NotFound(new { message = "Không tìm thấy Job để chạy." });
 
-        var log = await _jobRunner.RunJobAsync(id, "Thủ công", ct);
-        var updatedJob = await _db.ScheduledJobs.FirstAsync(j => j.Id == id, ct);
-        return Ok(new { job = updatedJob, log });
+        try
+        {
+            var log = await _jobRunner.RunJobAsync(id, "Thủ công", ct);
+            var updatedJob = await _db.ScheduledJobs.FirstAsync(j => j.Id == id, ct);
+            return Ok(new { job = ConfigJsonRedactor.ToSafeJobDto(updatedJob), log });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Conflict(new { message = ex.Message });
+        }
     }
 
     [HttpDelete("{id:int}")]

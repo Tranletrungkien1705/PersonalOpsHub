@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
@@ -13,6 +14,8 @@ namespace PersonalOpsHub.Services;
 /// </summary>
 public class JobRunnerService : IJobRunnerService
 {
+    private static readonly ConcurrentDictionary<int, SemaphoreSlim> _jobLocks = new();
+
     private readonly AppDbContext _db;
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly IEmailCampaignService _emailCampaignService;
@@ -35,99 +38,115 @@ public class JobRunnerService : IJobRunnerService
 
     public async Task<JobExecutionLog> RunJobAsync(int jobId, string trigger = "Thủ công", CancellationToken ct = default)
     {
-        var job = await _db.ScheduledJobs.FirstOrDefaultAsync(j => j.Id == jobId, ct)
-                  ?? throw new KeyNotFoundException($"Không tìm thấy Job có Id = {jobId}.");
-
-        var sw = Stopwatch.StartNew();
-        var status = "Success";
-        var itemsProcessed = 0;
-        var summary = string.Empty;
-        object detailObj;
+        var gate = _jobLocks.GetOrAdd(jobId, _ => new SemaphoreSlim(1, 1));
+        if (!await gate.WaitAsync(0, ct))
+        {
+            throw new InvalidOperationException($"Job #{jobId} đang được thực thi, vui lòng đợi hoàn tất.");
+        }
 
         try
         {
-            switch (job.JobType)
+            var job = await _db.ScheduledJobs.AsNoTracking().FirstOrDefaultAsync(j => j.Id == jobId, ct)
+                      ?? throw new KeyNotFoundException($"Không tìm thấy Job có Id = {jobId}.");
+
+            var sw = Stopwatch.StartNew();
+            var status = "Success";
+            var itemsProcessed = 0;
+            var summary = string.Empty;
+            object detailObj;
+
+            try
             {
-                case "PartTimeJobHunter":
+                switch (job.JobType)
                 {
-                    var keywords = ExtractConfigString(job.ConfigJson, "keywords", ".NET,C#,React,Fullstack,Remote,Part-time,Backend,Frontend");
-                    var (added, scanned, srcSummary, leads) = await ScanPartTimeLeadsAsync(keywords, ct);
-                    itemsProcessed = added > 0 ? added : scanned;
-                    summary = $"Quét {scanned} tin từ {srcSummary}; lưu mới {added} cơ hội phù hợp.";
-                    detailObj = new { keywords, scanned, added, sample = leads.Take(5).Select(x => new { x.Title, x.Company, x.Source, x.MatchScore }) };
-                    break;
+                    case "PartTimeJobHunter":
+                    {
+                        var keywords = ExtractConfigString(job.ConfigJson, "keywords", ".NET,C#,React,Fullstack,Remote,Part-time,Backend,Frontend");
+                        var (added, scanned, srcSummary, leads) = await ScanPartTimeLeadsAsync(keywords, ct);
+                        itemsProcessed = added > 0 ? added : scanned;
+                        summary = $"Quét {scanned} tin từ {srcSummary}; lưu mới {added} cơ hội phù hợp.";
+                        detailObj = new { keywords, scanned, added, sample = leads.Take(5).Select(x => new { x.Title, x.Company, x.Source, x.MatchScore }) };
+                        break;
+                    }
+                    case "CustomerEmailCampaign":
+                    {
+                        var req = ParseEmailConfig(job.ConfigJson, job.Name);
+                        var (processed, emailSummary, emailStatus) = await _emailCampaignService.ExecuteCampaignAsync(req, ct);
+                        itemsProcessed = processed;
+                        summary = emailSummary;
+                        status = emailStatus;
+                        detailObj = new { req.TemplateCode, req.SegmentFilter, req.Provider, processed };
+                        break;
+                    }
+                    case "MacroEconomyScan":
+                    {
+                        var (saved, macroSummary, macroStatus, details) = await RunMacroScanAsync(ct);
+                        itemsProcessed = saved;
+                        summary = macroSummary;
+                        status = macroStatus;
+                        detailObj = details;
+                        break;
+                    }
+                    case "CustomHttpWebhook":
+                    {
+                        var (code, latency, webhookSummary, webhookStatus, targetUrl) = await RunWebhookAsync(job.ConfigJson, ct);
+                        itemsProcessed = code > 0 ? 1 : 0;
+                        summary = webhookSummary;
+                        status = webhookStatus;
+                        detailObj = new { targetUrl = HttpReadHelper.StripQueryString(targetUrl), httpStatus = code, latencyMs = latency };
+                        break;
+                    }
+                    default:
+                        status = "Warning";
+                        summary = $"Loại JobType '{job.JobType}' chưa được định nghĩa executor.";
+                        detailObj = new { job.JobType };
+                        break;
                 }
-                case "CustomerEmailCampaign":
-                {
-                    var req = ParseEmailConfig(job.ConfigJson, job.Name);
-                    var (processed, emailSummary, emailStatus) = await _emailCampaignService.ExecuteCampaignAsync(req, ct);
-                    itemsProcessed = processed;
-                    summary = emailSummary;
-                    status = emailStatus;
-                    detailObj = new { req.TemplateCode, req.SegmentFilter, req.Provider, processed };
-                    break;
-                }
-                case "MacroEconomyScan":
-                {
-                    var (saved, macroSummary, macroStatus, details) = await RunMacroScanAsync(ct);
-                    itemsProcessed = saved;
-                    summary = macroSummary;
-                    status = macroStatus;
-                    detailObj = details;
-                    break;
-                }
-                case "CustomHttpWebhook":
-                {
-                    var (code, latency, webhookSummary, webhookStatus, targetUrl) = await RunWebhookAsync(job.ConfigJson, ct);
-                    itemsProcessed = code > 0 ? 1 : 0;
-                    summary = webhookSummary;
-                    status = webhookStatus;
-                    detailObj = new { targetUrl, httpStatus = code, latencyMs = latency };
-                    break;
-                }
-                default:
-                    status = "Warning";
-                    summary = $"Loại JobType '{job.JobType}' chưa được định nghĩa executor.";
-                    detailObj = new { job.JobType };
-                    break;
             }
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Lỗi thực thi Job {JobCode}", job.Code);
-            status = "Failed";
-            summary = $"Lỗi thực thi: {ex.Message}";
-            detailObj = new { error = ex.Message };
-        }
-
-        sw.Stop();
-
-        var log = await DbUtil.ExecuteInTransactionAsync(_db, async token =>
-        {
-            job.LastRunAt = DateTime.UtcNow;
-            job.LastStatus = status;
-            job.LastSummary = summary.Length > 490 ? summary[..490] : summary;
-            job.TotalRuns += 1;
-
-            var entry = new JobExecutionLog
+            catch (Exception ex)
             {
-                JobId = job.Id,
-                JobName = job.Name,
-                Trigger = trigger,
-                StartedAt = DateTime.UtcNow,
-                DurationMs = (int)sw.ElapsedMilliseconds,
-                Status = status,
-                ItemsProcessed = itemsProcessed,
-                Summary = summary.Length > 590 ? summary[..590] : summary,
-                DetailJson = JsonSerializer.Serialize(detailObj)
-            };
+                _logger.LogError(ex, "Lỗi thực thi Job {JobCode}", job.Code);
+                status = "Failed";
+                summary = $"Lỗi thực thi: {ex.Message}";
+                detailObj = new { error = ex.Message };
+            }
 
-            _db.JobExecutionLogs.Add(entry);
-            await _db.SaveChangesAsync(token);
-            return entry;
-        }, ct);
+            sw.Stop();
 
-        return log;
+            var log = await DbUtil.ExecuteInTransactionAsync(_db, async token =>
+            {
+                var trackedJob = await _db.ScheduledJobs.FirstOrDefaultAsync(j => j.Id == jobId, token)
+                                 ?? throw new KeyNotFoundException($"Không tìm thấy Job có Id = {jobId}.");
+
+                trackedJob.LastRunAt = DateTime.UtcNow;
+                trackedJob.LastStatus = status;
+                trackedJob.LastSummary = summary.Length > 490 ? summary[..490] : summary;
+                trackedJob.TotalRuns += 1;
+
+                var entry = new JobExecutionLog
+                {
+                    JobId = trackedJob.Id,
+                    JobName = trackedJob.Name,
+                    Trigger = trigger,
+                    StartedAt = DateTime.UtcNow,
+                    DurationMs = (int)sw.ElapsedMilliseconds,
+                    Status = status,
+                    ItemsProcessed = itemsProcessed,
+                    Summary = summary.Length > 590 ? summary[..590] : summary,
+                    DetailJson = JsonSerializer.Serialize(detailObj)
+                };
+
+                _db.JobExecutionLogs.Add(entry);
+                await _db.SaveChangesAsync(token);
+                return entry;
+            }, ct);
+
+            return log;
+        }
+        finally
+        {
+            gate.Release();
+        }
     }
 
     public async Task<(int AddedCount, int TotalScanned, string SourceSummary, List<PartTimeJobLead> NewLeads)> ScanPartTimeLeadsAsync(string keywords, CancellationToken ct = default)
@@ -149,10 +168,10 @@ public class JobRunnerService : IJobRunnerService
         // 1. Nguồn công khai Remotive
         try
         {
-            using var resp = await client.GetAsync("https://remotive.com/api/remote-jobs?limit=30", ct);
+            using var resp = await client.GetAsync("https://remotive.com/api/remote-jobs?limit=30", HttpCompletionOption.ResponseHeadersRead, ct);
             if (resp.IsSuccessStatusCode)
             {
-                var json = await resp.Content.ReadAsStringAsync(ct);
+                var json = await HttpReadHelper.ReadBoundedStringAsync(resp, HttpReadHelper.DefaultMaxBodyBytes, ct);
                 using var doc = JsonDocument.Parse(json);
                 if (doc.RootElement.TryGetProperty("jobs", out var jobsArr) && jobsArr.ValueKind == JsonValueKind.Array)
                 {
@@ -170,7 +189,7 @@ public class JobRunnerService : IJobRunnerService
                             : category;
 
                         var score = ComputeMatchScore(title, tagsArr, kwList);
-                        if (score >= 60 && !string.IsNullOrWhiteSpace(url))
+                        if (score >= 60 && UrlSafetyValidator.IsValidHttpOrHttpsUri(url, out _))
                         {
                             candidates.Add(new PartTimeJobLead
                             {
@@ -199,10 +218,10 @@ public class JobRunnerService : IJobRunnerService
         // 2. Nguồn công khai Arbeitnow
         try
         {
-            using var resp = await client.GetAsync("https://www.arbeitnow.com/api/job-board-api", ct);
+            using var resp = await client.GetAsync("https://www.arbeitnow.com/api/job-board-api", HttpCompletionOption.ResponseHeadersRead, ct);
             if (resp.IsSuccessStatusCode)
             {
-                var json = await resp.Content.ReadAsStringAsync(ct);
+                var json = await HttpReadHelper.ReadBoundedStringAsync(resp, HttpReadHelper.DefaultMaxBodyBytes, ct);
                 using var doc = JsonDocument.Parse(json);
                 if (doc.RootElement.TryGetProperty("data", out var dataArr) && dataArr.ValueKind == JsonValueKind.Array)
                 {
@@ -219,7 +238,7 @@ public class JobRunnerService : IJobRunnerService
                             : "Remote";
 
                         var score = ComputeMatchScore(title, tagsArr, kwList);
-                        if ((score >= 60 || remote) && !string.IsNullOrWhiteSpace(url))
+                        if ((score >= 60 || remote) && UrlSafetyValidator.IsValidHttpOrHttpsUri(url, out _))
                         {
                             candidates.Add(new PartTimeJobLead
                             {
@@ -284,10 +303,10 @@ public class JobRunnerService : IJobRunnerService
         // 1. World Bank GDP growth cho VNM, USA, CHN
         try
         {
-            using var wbResp = await client.GetAsync("https://api.worldbank.org/v2/country/VNM;USA;CHN/indicator/NY.GDP.MKTP.KD.ZG?format=json&mrv=2", ct);
+            using var wbResp = await client.GetAsync("https://api.worldbank.org/v2/country/VNM;USA;CHN/indicator/NY.GDP.MKTP.KD.ZG?format=json&mrv=2", HttpCompletionOption.ResponseHeadersRead, ct);
             if (wbResp.IsSuccessStatusCode)
             {
-                var json = await wbResp.Content.ReadAsStringAsync(ct);
+                var json = await HttpReadHelper.ReadBoundedStringAsync(wbResp, HttpReadHelper.DefaultMaxBodyBytes, ct);
                 using var doc = JsonDocument.Parse(json);
                 if (doc.RootElement.ValueKind == JsonValueKind.Array && doc.RootElement.GetArrayLength() >= 2)
                 {
@@ -331,10 +350,10 @@ public class JobRunnerService : IJobRunnerService
         // 2. MacroFlowAtlas Scanner Status
         try
         {
-            using var mfResp = await client.GetAsync("https://macroflowatlas.onrender.com/api/v1/scanner/status", ct);
+            using var mfResp = await client.GetAsync("https://macroflowatlas.onrender.com/api/v1/scanner/status", HttpCompletionOption.ResponseHeadersRead, ct);
             if (mfResp.IsSuccessStatusCode)
             {
-                var body = await mfResp.Content.ReadAsStringAsync(ct);
+                var body = await HttpReadHelper.ReadBoundedStringAsync(mfResp, HttpReadHelper.DefaultMaxBodyBytes, ct);
                 inserted.Add(new MacroSnapshot
                 {
                     IndicatorCode = "MACROFLOW_SCANNER_HEALTH",
@@ -376,12 +395,13 @@ public class JobRunnerService : IJobRunnerService
     private async Task<(int HttpStatus, int LatencyMs, string Summary, string Status, string TargetUrl)> RunWebhookAsync(string configJson, CancellationToken ct)
     {
         var url = ExtractConfigString(configJson, "url", "https://minisso.onrender.com/portal");
+        var safeUrl = HttpReadHelper.StripQueryString(url);
         var method = ExtractConfigString(configJson, "method", "GET").ToUpperInvariant();
 
         var (isSafe, reason) = await _urlSafetyValidator.ValidatePublicHttpUrlAsync(url, ct);
         if (!isSafe)
         {
-            return (0, 0, $"Bị chặn bởi bộ lọc an toàn SSRF: {reason}", "Failed", url);
+            return (0, 0, $"Bị chặn bởi bộ lọc an toàn SSRF: {reason}", "Failed", safeUrl);
         }
 
         var client = _httpClientFactory.CreateClient("ExternalOps");
@@ -393,13 +413,13 @@ public class JobRunnerService : IJobRunnerService
             req.Content = new StringContent(payload, Encoding.UTF8, "application/json");
         }
 
-        using var resp = await client.SendAsync(req, ct);
+        using var resp = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
         sw.Stop();
 
         var code = (int)resp.StatusCode;
         var ok = resp.IsSuccessStatusCode;
-        var summary = $"HTTP {method} {url} -> {code} ({sw.ElapsedMilliseconds} ms).";
-        return (code, (int)sw.ElapsedMilliseconds, summary, ok ? "Success" : "Warning", url);
+        var summary = $"HTTP {method} {safeUrl} -> {code} ({sw.ElapsedMilliseconds} ms).";
+        return (code, (int)sw.ElapsedMilliseconds, summary, ok ? "Success" : "Warning", safeUrl);
     }
 
     private static RunEmailCampaignRequest ParseEmailConfig(string configJson, string fallbackName)

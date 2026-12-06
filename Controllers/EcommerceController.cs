@@ -140,19 +140,14 @@ public class EcommerceController : ControllerBase
         if (!ModelState.IsValid) return ValidationProblem(ModelState);
 
         var sku = req.ProductSku.Trim().ToUpperInvariant();
-        var product = await _db.EcommerceProducts.FirstOrDefaultAsync(p => p.Sku == sku, ct);
+        var product = await _db.EcommerceProducts.AsNoTracking().FirstOrDefaultAsync(p => p.Sku == sku, ct);
         if (product == null)
         {
             return BadRequest(new { message = $"Không tìm thấy SKU '{sku}' trong danh mục." });
         }
 
-        if (product.StockQty < req.Quantity)
-        {
-            return BadRequest(new { message = $"Tồn kho SKU '{sku}' chỉ còn {product.StockQty}, không đủ xuất {req.Quantity}." });
-        }
-
         var code = string.IsNullOrWhiteSpace(req.OrderCode)
-            ? $"ORD-{DateTime.UtcNow:yyMMddHHmmss}"
+            ? $"ORD-{DateTime.UtcNow:yyMMddHHmmss}-{Guid.NewGuid().ToString("N")[..4].ToUpperInvariant()}"
             : req.OrderCode.Trim().ToUpperInvariant();
 
         if (await _db.EcommerceOrders.AnyAsync(o => o.OrderCode == code, ct))
@@ -160,8 +155,19 @@ public class EcommerceController : ControllerBase
             return BadRequest(new { message = $"Mã đơn hàng '{code}' đã tồn tại." });
         }
 
-        var order = await DbUtil.ExecuteInTransactionAsync(_db, async token =>
+        var txResult = await DbUtil.ExecuteInTransactionAsync(_db, async token =>
         {
+            var affected = await _db.EcommerceProducts
+                .Where(p => p.Id == product.Id && p.StockQty >= req.Quantity)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(p => p.StockQty, p => p.StockQty - req.Quantity)
+                    .SetProperty(p => p.UpdatedAt, DateTime.UtcNow), token);
+
+            if (affected == 0)
+            {
+                return (Order: (EcommerceOrder?)null, StatusCode: 409, Error: $"Tồn kho SKU '{sku}' không đủ để xuất {req.Quantity}.");
+            }
+
             var newOrd = new EcommerceOrder
             {
                 OrderCode = code,
@@ -177,15 +183,21 @@ public class EcommerceController : ControllerBase
             };
 
             _profitCalc.ApplyOrderFinancials(newOrd, product);
-            product.StockQty -= req.Quantity;
-            product.UpdatedAt = DateTime.UtcNow;
-
             _db.EcommerceOrders.Add(newOrd);
             await _db.SaveChangesAsync(token);
-            return newOrd;
+            return (Order: (EcommerceOrder?)newOrd, StatusCode: 201, Error: (string?)null);
         }, ct);
 
-        return CreatedAtAction(nameof(GetOrders), new { id = order.Id }, order);
+        if (txResult.StatusCode == 400)
+        {
+            return BadRequest(new { message = txResult.Error });
+        }
+        if (txResult.StatusCode == 409)
+        {
+            return Conflict(new { message = txResult.Error });
+        }
+
+        return CreatedAtAction(nameof(GetOrders), new { id = txResult.Order!.Id }, txResult.Order);
     }
 
     [HttpPatch("orders/{id:int}/status")]

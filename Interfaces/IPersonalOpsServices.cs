@@ -2,11 +2,14 @@ using PersonalOpsHub.Models;
 
 namespace PersonalOpsHub.Interfaces;
 
-/// <summary>Kiểm tra an toàn URL chống SSRF cho webhook/http custom jobs.</summary>
+/// <summary>Kiểm tra an toàn URL chống SSRF cho webhook/http custom jobs và SMTP host.</summary>
 public interface IUrlSafetyValidator
 {
     /// <summary>Xác thực URL chỉ dùng HTTP/HTTPS công cộng và không trỏ vào mạng nội bộ/metadata.</summary>
     Task<(bool IsSafe, string? Reason)> ValidatePublicHttpUrlAsync(string? rawUrl, CancellationToken ct = default);
+
+    /// <summary>Xác thực hostname hoặc IP công cộng (dùng cho SMTP host và kiểm tra đích kết nối).</summary>
+    Task<(bool IsSafe, string? Reason)> ValidatePublicHostAsync(string? rawHost, CancellationToken ct = default);
 }
 
 /// <summary>Dịch vụ tính toán lợi nhuận ròng SKU và đơn hàng TMĐT.</summary>

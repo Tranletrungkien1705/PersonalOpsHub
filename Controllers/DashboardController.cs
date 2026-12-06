@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using PersonalOpsHub.Data;
+using PersonalOpsHub.Services;
 
 namespace PersonalOpsHub.Controllers;
 
@@ -79,10 +80,11 @@ public class DashboardController : ControllerBase
             .Take(4)
             .ToListAsync(ct);
 
-        var jobsQuickList = await _db.ScheduledJobs
+        var jobsQuickListRaw = await _db.ScheduledJobs
             .OrderByDescending(j => j.IsEnabled)
             .ThenBy(j => j.Id)
             .ToListAsync(ct);
+        var jobsQuickList = jobsQuickListRaw.Select(ConfigJsonRedactor.ToSafeJobDto).ToList();
 
         var workflowsQuickList = await _db.EcommerceWorkflows
             .OrderBy(w => w.Id)

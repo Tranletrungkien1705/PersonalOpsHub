@@ -8,12 +8,12 @@ export default function Sidebar({ title, items, activeSub, onSelectSub, collapse
   );
 
   return (
-    <aside className={`ecore-sidebar ${collapsed ? 'collapsed' : ''}`}>
-      <div className="ecore-sidebar-head">
-        <span className="ecore-sidebar-title">{title}</span>
+    <aside className={`ops-sidebar ${collapsed ? 'collapsed' : ''}`}>
+      <div className="ops-sidebar-head">
+        <span className="ops-sidebar-title">{title}</span>
         <button
           type="button"
-          className="ecore-collapse-btn"
+          className="ops-collapse-btn"
           onClick={onToggleCollapse}
           title={collapsed ? 'Mở rộng menu' : 'Thu gọn menu'}
         >
@@ -22,7 +22,7 @@ export default function Sidebar({ title, items, activeSub, onSelectSub, collapse
       </div>
 
       {!collapsed && (
-        <div className="ecore-sidebar-search">
+        <div className="ops-sidebar-search">
           <input
             type="text"
             placeholder="Lọc mục con..."
@@ -32,28 +32,28 @@ export default function Sidebar({ title, items, activeSub, onSelectSub, collapse
         </div>
       )}
 
-      <div className="ecore-subnav">
+      <div className="ops-subnav">
         {filtered.map((item) => (
           <button
             key={item.id}
             type="button"
-            className={`ecore-sublink ${activeSub === item.id ? 'active' : ''}`}
+            className={`ops-sublink ${activeSub === item.id ? 'active' : ''}`}
             onClick={() => onSelectSub(item.id)}
             title={item.label}
           >
-            <div className="ecore-sublink-left">
+            <div className="ops-sublink-left">
               <span aria-hidden="true">{item.icon}</span>
               <span>{item.label}</span>
             </div>
             {item.count !== undefined && (
-              <span className="ecore-sublink-count">{item.count}</span>
+              <span className="ops-sublink-count">{item.count}</span>
             )}
           </button>
         ))}
       </div>
 
       {!collapsed && (
-        <div className="ecore-sidebar-foot">
+        <div className="ops-sidebar-foot">
           <span>
             <span className="dot-live" /> {footerText || 'Sẵn sàng'}
           </span>

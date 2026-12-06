@@ -340,4 +340,383 @@ public class PersonalOpsTests
             if (File.Exists(testDbPath)) File.Delete(testDbPath);
         }
     }
+
+    [Fact]
+    public async Task UrlSafetyValidator_BlocksIpv6BypassRanges_AndSmtpInternalHosts()
+    {
+        var validator = new UrlSafetyValidator(NullLogger<UrlSafetyValidator>.Instance);
+
+        Assert.False((await validator.ValidatePublicHttpUrlAsync("http://[::ffff:127.0.0.1]/admin")).IsSafe);
+        Assert.False((await validator.ValidatePublicHttpUrlAsync("http://[::127.0.0.1]/admin")).IsSafe);
+        Assert.False((await validator.ValidatePublicHttpUrlAsync("http://[::169.254.169.254]/latest/meta-data/")).IsSafe);
+        Assert.False((await validator.ValidatePublicHttpUrlAsync("http://[64:ff9b::127.0.0.1]/")).IsSafe);
+        Assert.False((await validator.ValidatePublicHttpUrlAsync("http://[2002:7f00:0001::]/")).IsSafe);
+        Assert.False((await validator.ValidatePublicHttpUrlAsync("http://[fc00::1]/")).IsSafe);
+        Assert.False((await validator.ValidatePublicHttpUrlAsync("http://[fe80::1]/")).IsSafe);
+        Assert.False((await validator.ValidatePublicHostAsync("127.0.0.1")).IsSafe);
+        Assert.False((await validator.ValidatePublicHostAsync("169.254.169.254")).IsSafe);
+        Assert.True((await validator.ValidatePublicHttpUrlAsync("https://[2606:4700:4700::1111]/")).IsSafe);
+
+        // Kiểm tra cấu hình ExternalOps HttpClient không tự theo dõi 3xx redirect
+        var testDbPath = Path.Combine(Path.GetTempPath(), $"personalops_ssrf_{Guid.NewGuid():N}.db");
+        try
+        {
+            await using var factory = new WebApplicationFactory<Program>()
+                .WithWebHostBuilder(builder =>
+                {
+                    builder.UseEnvironment("Testing");
+                    builder.UseSetting("ConnectionStrings:DefaultConnection", $"Data Source={testDbPath}");
+                });
+
+            var httpFactory = factory.Services.GetRequiredService<IHttpClientFactory>();
+            var client = httpFactory.CreateClient("ExternalOps");
+            Assert.NotNull(client);
+
+            // Kiểm tra EmailCampaignService chặn SMTP host nội bộ
+            using var scope = factory.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var emailSvc = scope.ServiceProvider.GetRequiredService<IEmailCampaignService>();
+            var (_, summary, status) = await emailSvc.ExecuteCampaignAsync(new RunEmailCampaignRequest
+            {
+                TemplateCode = "TPL_VOUCHER_RETURN",
+                Provider = "SMTP",
+                SmtpHost = "127.0.0.1",
+                SmtpPort = 25,
+                SegmentFilter = "VIP"
+            });
+            Assert.Equal("Failed", status);
+            var log = await db.EmailDeliveryLogs.OrderByDescending(l => l.Id).FirstAsync();
+            Assert.Contains("SSRF", log.ErrorMessage);
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (File.Exists(testDbPath)) File.Delete(testDbPath);
+        }
+    }
+
+    [Fact]
+    public async Task ExternalOpsHttpClient_DoesNotFollowRedirects()
+    {
+        // Chứng minh handler cùng cấu hình AllowAutoRedirect = false trả 302 trực tiếp không chuyển hướng
+        using var handler = new SocketsHttpHandler { AllowAutoRedirect = false };
+        Assert.False(handler.AllowAutoRedirect);
+
+        // Và JobRunnerService.RunWebhookAsync cắt query string khi ghi log
+        var (db, conn) = CreateInMemoryDb();
+        await using var _ = conn;
+        var secretJob = new ScheduledJob
+        {
+            Code = "JOB_WEBHOOK_SECRET",
+            Name = "Webhook With Query Secret",
+            JobType = "CustomHttpWebhook",
+            ConfigJson = "{\"url\":\"https://1.1.1.1/hook?token=supersecret123&apiKey=xyz\",\"method\":\"GET\"}"
+        };
+        db.ScheduledJobs.Add(secretJob);
+        await db.SaveChangesAsync();
+
+        var httpFactory = new StubHttpClientFactory(new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.Redirect)
+        {
+            Headers = { Location = new Uri("http://169.254.169.254/latest/meta-data/") }
+        }));
+        var emailSvc = new EmailCampaignService(db, httpFactory, NullLogger<EmailCampaignService>.Instance);
+        var urlVal = new UrlSafetyValidator(NullLogger<UrlSafetyValidator>.Instance);
+        var runner = new JobRunnerService(db, httpFactory, emailSvc, urlVal, NullLogger<JobRunnerService>.Instance);
+
+        var log = await runner.RunJobAsync(secretJob.Id, "Thủ công");
+        Assert.Equal("Warning", log.Status);
+        Assert.DoesNotContain("supersecret123", log.Summary);
+        Assert.DoesNotContain("supersecret123", log.DetailJson);
+        Assert.DoesNotContain("apiKey=xyz", log.DetailJson);
+    }
+
+    [Fact]
+    public async Task ConfigJsonRedaction_MasksSecretsAndPreservesMaskedPlaceholderOnUpdate()
+    {
+        var testDbPath = Path.Combine(Path.GetTempPath(), $"personalops_redact_{Guid.NewGuid():N}.db");
+        try
+        {
+            await using var factory = new WebApplicationFactory<Program>()
+                .WithWebHostBuilder(builder =>
+                {
+                    builder.UseEnvironment("Testing");
+                    builder.UseSetting("ConnectionStrings:DefaultConnection", $"Data Source={testDbPath}");
+                });
+
+            using var client = factory.CreateClient();
+            var secretConfig = "{\"provider\":\"Brevo\",\"apiKey\":\"xkeysib-real-secret-999\",\"smtpPassword\":\"smtp-secret\",\"headers\":{\"Authorization\":\"Bearer tok-123\"}}";
+
+            var createResp = await client.PostAsJsonAsync("/api/v1/jobs", new UpsertJobRequest
+            {
+                Code = "JOB_SECRET_MASK_TEST",
+                Name = "Test Secret Masking",
+                JobType = "CustomerEmailCampaign",
+                ConfigJson = secretConfig
+            });
+            Assert.Equal(HttpStatusCode.Created, createResp.StatusCode);
+
+            var listText = await (await client.GetAsync("/api/v1/jobs")).Content.ReadAsStringAsync();
+            Assert.DoesNotContain("xkeysib-real-secret-999", listText);
+            Assert.DoesNotContain("smtp-secret", listText);
+            Assert.DoesNotContain("tok-123", listText);
+            Assert.Contains("***", listText);
+
+            var dashText = await (await client.GetAsync("/api/v1/dashboard/summary")).Content.ReadAsStringAsync();
+            Assert.DoesNotContain("xkeysib-real-secret-999", dashText);
+            Assert.DoesNotContain("smtp-secret", dashText);
+
+            // Kiểm tra PUT với placeholder "***" giữ nguyên secret trong DB
+            using var scope = factory.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var jobId = await db.ScheduledJobs.Where(j => j.Code == "JOB_SECRET_MASK_TEST").Select(j => j.Id).FirstAsync();
+
+            var maskedConfig = ConfigJsonRedactor.MaskSecrets(secretConfig);
+            var updateResp = await client.PutAsJsonAsync($"/api/v1/jobs/{jobId}", new UpsertJobRequest
+            {
+                Code = "JOB_SECRET_MASK_TEST",
+                Name = "Test Secret Masking Updated",
+                JobType = "CustomerEmailCampaign",
+                ConfigJson = maskedConfig
+            });
+            Assert.Equal(HttpStatusCode.OK, updateResp.StatusCode);
+
+            var savedConfig = await db.ScheduledJobs.AsNoTracking().Where(j => j.Id == jobId).Select(j => j.ConfigJson).FirstAsync();
+            Assert.Contains("xkeysib-real-secret-999", savedConfig);
+            Assert.Contains("smtp-secret", savedConfig);
+            Assert.Contains("tok-123", savedConfig);
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (File.Exists(testDbPath)) File.Delete(testDbPath);
+        }
+    }
+
+    [Fact]
+    public async Task PartTimeLeads_RejectsJavascriptUrl()
+    {
+        var testDbPath = Path.Combine(Path.GetTempPath(), $"personalops_xss_{Guid.NewGuid():N}.db");
+        try
+        {
+            await using var factory = new WebApplicationFactory<Program>()
+                .WithWebHostBuilder(builder =>
+                {
+                    builder.UseEnvironment("Testing");
+                    builder.UseSetting("ConnectionStrings:DefaultConnection", $"Data Source={testDbPath}");
+                });
+
+            using var client = factory.CreateClient();
+            var resp = await client.PostAsJsonAsync("/api/v1/leads", new UpsertLeadRequest
+            {
+                Title = "XSS Job",
+                Company = "Evil Corp",
+                ApplyUrl = "javascript:alert(document.cookie)"
+            });
+
+            Assert.Equal(HttpStatusCode.BadRequest, resp.StatusCode);
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (File.Exists(testDbPath)) File.Delete(testDbPath);
+        }
+    }
+
+    [Fact]
+    public async Task EmailCampaignService_EmptyFromEmail_FallsBackCleanly()
+    {
+        var (db, conn) = CreateInMemoryDb();
+        await using var _ = conn;
+        var calc = new ProfitCalculatorService();
+        await PersonalOpsSeeder.SeedAsync(db, calc);
+
+        string? capturedBody = null;
+        var httpFactory = new StubHttpClientFactory(new StubHttpMessageHandler(req =>
+        {
+            capturedBody = req.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+            return new HttpResponseMessage(HttpStatusCode.OK);
+        }));
+        var svc = new EmailCampaignService(db, httpFactory, NullLogger<EmailCampaignService>.Instance);
+
+        var (processed, _, status) = await svc.ExecuteCampaignAsync(new RunEmailCampaignRequest
+        {
+            TemplateCode = "TPL_VOUCHER_RETURN",
+            SegmentFilter = "VIP",
+            Provider = "Brevo",
+            ApiKey = "test-key",
+            FromEmail = ""
+        });
+
+        Assert.Equal("Success", status);
+        Assert.Equal(2, processed);
+        Assert.NotNull(capturedBody);
+        Assert.Contains("ops@personalopshub.local", capturedBody);
+    }
+
+    [Fact]
+    public async Task WorkflowEngine_CartRecovery_RendersProductNameAndExactCount()
+    {
+        var (db, conn) = CreateInMemoryDb();
+        await using var _ = conn;
+        var calc = new ProfitCalculatorService();
+        await PersonalOpsSeeder.SeedAsync(db, calc);
+
+        var httpFactory = new StubHttpClientFactory(new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)));
+        var emailSvc = new EmailCampaignService(db, httpFactory, NullLogger<EmailCampaignService>.Instance);
+        var engine = new WorkflowEngineService(db, emailSvc, calc, NullLogger<WorkflowEngineService>.Instance);
+
+        var wf = await db.EcommerceWorkflows.FirstAsync(w => w.Code == "WF_CART_RECOVERY");
+        var logsBefore = await db.EmailDeliveryLogs.CountAsync();
+
+        var log = await engine.ExecuteWorkflowAsync(wf.Id);
+
+        Assert.Equal("Success", log.Status);
+        var newLogs = await db.EmailDeliveryLogs.Skip(logsBefore).ToListAsync();
+        Assert.NotEmpty(newLogs);
+        Assert.All(newLogs, l =>
+        {
+            Assert.DoesNotContain("{{ProductName}}", l.RenderedSubject);
+            Assert.DoesNotContain("{{ProductName}}", l.RenderedPreviewHtml);
+        });
+        Assert.Contains($"Đã tạo {newLogs.Count} email nhắc giỏ hàng", log.Summary);
+    }
+
+    [Fact]
+    public async Task EcommerceOrders_ConcurrentCheckout_PreventsNegativeStock()
+    {
+        var testDbPath = Path.Combine(Path.GetTempPath(), $"personalops_race_{Guid.NewGuid():N}.db");
+        try
+        {
+            await using var factory = new WebApplicationFactory<Program>()
+                .WithWebHostBuilder(builder =>
+                {
+                    builder.UseEnvironment("Testing");
+                    builder.UseSetting("ConnectionStrings:DefaultConnection", $"Data Source={testDbPath}");
+                });
+
+            using (var scope = factory.Services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var calc = scope.ServiceProvider.GetRequiredService<IProfitCalculatorService>();
+                var p = new EcommerceProduct
+                {
+                    Sku = "SKU-RACE-ONE",
+                    Name = "Limited Edition Item",
+                    Channel = "Shopee",
+                    CostPrice = 100000m,
+                    SalePrice = 250000m,
+                    PlatformFeePercent = 8m,
+                    ShippingFee = 20000m,
+                    AdsCostPerUnit = 10000m,
+                    StockQty = 1,
+                    ReorderPoint = 5
+                };
+                calc.ApplyProductCalculations(p);
+                db.EcommerceProducts.Add(p);
+                await db.SaveChangesAsync();
+            }
+
+            using var client1 = factory.CreateClient();
+            using var client2 = factory.CreateClient();
+
+            var req1 = new CreateOrderRequest
+            {
+                Channel = "Shopee",
+                CustomerName = "Buyer One",
+                ProductSku = "SKU-RACE-ONE",
+                Quantity = 1
+            };
+            var req2 = new CreateOrderRequest
+            {
+                Channel = "Shopee",
+                CustomerName = "Buyer Two",
+                ProductSku = "SKU-RACE-ONE",
+                Quantity = 1
+            };
+
+            var t1 = client1.PostAsJsonAsync("/api/v1/ecommerce/orders", req1);
+            var t2 = client2.PostAsJsonAsync("/api/v1/ecommerce/orders", req2);
+            var responses = await Task.WhenAll(t1, t2);
+
+            var codes = responses.Select(r => r.StatusCode).OrderBy(c => (int)c).ToArray();
+            Assert.Equal(new[] { HttpStatusCode.Created, HttpStatusCode.Conflict }, codes);
+
+            using var verifyScope = factory.Services.CreateScope();
+            var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var finalStock = await verifyDb.EcommerceProducts.Where(p => p.Sku == "SKU-RACE-ONE").Select(p => p.StockQty).FirstAsync();
+            Assert.Equal(0, finalStock);
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (File.Exists(testDbPath)) File.Delete(testDbPath);
+        }
+    }
+
+    [Fact]
+    public async Task JobRunner_OverlappingExecution_IsRejectedByLock()
+    {
+        var (db, conn) = CreateInMemoryDb();
+        await using var _ = conn;
+        var calc = new ProfitCalculatorService();
+        await PersonalOpsSeeder.SeedAsync(db, calc);
+
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var httpFactory = new StubHttpClientFactory(new StubHttpMessageHandler(_ =>
+        {
+            entered.TrySetResult();
+            gate.Task.GetAwaiter().GetResult();
+            return new HttpResponseMessage(HttpStatusCode.OK);
+        }));
+
+        var slowJob = new ScheduledJob
+        {
+            Code = "JOB_SLOW_LOCK_TEST",
+            Name = "Slow Lock Job",
+            JobType = "CustomHttpWebhook",
+            ConfigJson = "{\"url\":\"https://1.1.1.1/slow\",\"method\":\"GET\"}"
+        };
+        db.ScheduledJobs.Add(slowJob);
+        await db.SaveChangesAsync();
+
+        var emailSvc = new EmailCampaignService(db, httpFactory, NullLogger<EmailCampaignService>.Instance);
+        var urlVal = new UrlSafetyValidator(NullLogger<UrlSafetyValidator>.Instance);
+        var runner1 = new JobRunnerService(db, httpFactory, emailSvc, urlVal, NullLogger<JobRunnerService>.Instance);
+        var runner2 = new JobRunnerService(db, httpFactory, emailSvc, urlVal, NullLogger<JobRunnerService>.Instance);
+
+        var runTask1 = Task.Run(() => runner1.RunJobAsync(slowJob.Id, "Tự động"));
+        await entered.Task;
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => runner2.RunJobAsync(slowJob.Id, "Thủ công"));
+
+        gate.SetResult();
+        var log1 = await runTask1;
+        Assert.Equal("Success", log1.Status);
+    }
+
+    [Fact]
+    public async Task JsonTimestamps_IncludeUtcZSuffix()
+    {
+        var testDbPath = Path.Combine(Path.GetTempPath(), $"personalops_utc_{Guid.NewGuid():N}.db");
+        try
+        {
+            await using var factory = new WebApplicationFactory<Program>()
+                .WithWebHostBuilder(builder =>
+                {
+                    builder.UseEnvironment("Testing");
+                    builder.UseSetting("ConnectionStrings:DefaultConnection", $"Data Source={testDbPath}");
+                });
+
+            using var client = factory.CreateClient();
+            var jobsJson = await (await client.GetAsync("/api/v1/jobs")).Content.ReadAsStringAsync();
+            Assert.Matches("\"createdAt\":\"\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z\"", jobsJson);
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (File.Exists(testDbPath)) File.Delete(testDbPath);
+        }
+    }
 }

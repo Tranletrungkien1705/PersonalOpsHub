@@ -4,6 +4,19 @@ import { api, fmtDate, fmtMoney } from '../api/client';
 const LEAD_STATUSES = ['Mới', 'Quan tâm', 'Đã ứng tuyển', 'Phỏng vấn', 'Bỏ qua'];
 const SEGMENTS = ['Tất cả', 'VIP', 'Khách quay lại', 'Giỏ hàng bỏ quên', 'Khách mới'];
 
+function safeHttpUrl(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== 'string') return null;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.href;
+    }
+  } catch {
+    // URL không hợp lệ
+  }
+  return null;
+}
+
 export default function PartTimeEmailPage({ subView, notify, onAnyChange }) {
   const [leads, setLeads] = useState([]);
   const [leadQuery, setLeadQuery] = useState('');
@@ -25,7 +38,11 @@ export default function PartTimeEmailPage({ subView, notify, onAnyChange }) {
     productName: 'Bàn phím cơ Keychron K2 Pro',
     provider: 'DryRun',
     apiKey: '',
-    fromEmail: ''
+    fromEmail: '',
+    smtpHost: '',
+    smtpPort: 587,
+    smtpUser: '',
+    smtpPass: ''
   });
 
   const [contactModal, setContactModal] = useState(false);
@@ -183,9 +200,18 @@ export default function PartTimeEmailPage({ subView, notify, onAnyChange }) {
                       </select>
                     </td>
                     <td className="right">
-                      <a className="btn ghost xs" href={l.ApplyUrl || l.applyUrl} target="_blank" rel="noreferrer">
-                        Mở link ↗
-                      </a>
+                      {safeHttpUrl(l.applyUrl || l.ApplyUrl) ? (
+                        <a
+                          className="btn ghost xs"
+                          href={safeHttpUrl(l.applyUrl || l.ApplyUrl)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          Mở link ↗
+                        </a>
+                      ) : (
+                        <span className="badge danger">Link không hợp lệ</span>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -240,14 +266,39 @@ export default function PartTimeEmailPage({ subView, notify, onAnyChange }) {
                     <option value="DryRun">Dry-Run Preview (An toàn không tốn quota)</option>
                     <option value="Brevo">Brevo HTTP API (300/ngày free)</option>
                     <option value="Resend">Resend HTTP API (100/ngày free)</option>
+                    <option value="SMTP">SMTP Riêng (Host / Port)</option>
                   </select>
                 </div>
               </div>
-              {campaignForm.provider !== 'DryRun' && (
+              {(campaignForm.provider === 'Brevo' || campaignForm.provider === 'Resend') && (
                 <div className="form-grid" style={{ marginTop: 10 }}>
                   <div>
                     <label>API Key ({campaignForm.provider})</label>
                     <input type="password" value={campaignForm.apiKey} onChange={(e) => setCampaignForm({ ...campaignForm, apiKey: e.target.value })} placeholder="Nhập API Key nếu gửi thật" />
+                  </div>
+                  <div>
+                    <label>Email gửi đi (From)</label>
+                    <input value={campaignForm.fromEmail} onChange={(e) => setCampaignForm({ ...campaignForm, fromEmail: e.target.value })} placeholder="ops@yourdomain.com" />
+                  </div>
+                </div>
+              )}
+              {campaignForm.provider === 'SMTP' && (
+                <div className="form-grid" style={{ marginTop: 10 }}>
+                  <div>
+                    <label>SMTP Host</label>
+                    <input value={campaignForm.smtpHost} onChange={(e) => setCampaignForm({ ...campaignForm, smtpHost: e.target.value })} placeholder="smtp.gmail.com" />
+                  </div>
+                  <div>
+                    <label>SMTP Port</label>
+                    <input type="number" value={campaignForm.smtpPort} onChange={(e) => setCampaignForm({ ...campaignForm, smtpPort: Number(e.target.value || 587) })} />
+                  </div>
+                  <div>
+                    <label>SMTP User</label>
+                    <input value={campaignForm.smtpUser} onChange={(e) => setCampaignForm({ ...campaignForm, smtpUser: e.target.value })} placeholder="user@domain.com" />
+                  </div>
+                  <div>
+                    <label>SMTP Password</label>
+                    <input type="password" value={campaignForm.smtpPass} onChange={(e) => setCampaignForm({ ...campaignForm, smtpPass: e.target.value })} placeholder="App password" />
                   </div>
                   <div>
                     <label>Email gửi đi (From)</label>
@@ -366,9 +417,11 @@ export default function PartTimeEmailPage({ subView, notify, onAnyChange }) {
                 <div style={{ fontWeight: 700, marginTop: 4 }}>Tiêu đề: {previewLog.renderedSubject}</div>
                 <div className="muted" style={{ fontSize: 11.5 }}>Thời gian: {fmtDate(previewLog.sentAt)}</div>
               </div>
-              <div
-                style={{ border: '1px solid var(--border)', borderRadius: 10, padding: 14, background: '#fff' }}
-                dangerouslySetInnerHTML={{ __html: previewLog.renderedPreviewHtml }}
+              <iframe
+                sandbox=""
+                title="Xem trước email"
+                srcDoc={previewLog.renderedPreviewHtml || ''}
+                style={{ width: '100%', minHeight: 340, border: '1px solid var(--border)', borderRadius: 10, background: '#fff' }}
               />
             </div>
           </div>

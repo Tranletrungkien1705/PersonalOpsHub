@@ -102,7 +102,14 @@ export function fmtMoney(val) {
 
 export function fmtDate(iso) {
   if (!iso) return '—';
-  const d = new Date(iso);
+  let normalized = iso;
+  if (typeof iso === 'string') {
+    const trimmed = iso.trim();
+    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(trimmed) && !/[zZ]$|[+-]\d{2}:?\d{2}$/.test(trimmed)) {
+      normalized = `${trimmed}Z`;
+    }
+  }
+  const d = new Date(normalized);
   if (Number.isNaN(d.getTime())) return '—';
   return d.toLocaleString('vi-VN', {
     day: '2-digit',

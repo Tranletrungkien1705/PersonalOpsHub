@@ -31,11 +31,11 @@ public class WorkflowEngineService : IWorkflowEngineService
 
     public async Task<WorkflowRunLog> ExecuteWorkflowAsync(int workflowId, string trigger = "Thủ công", CancellationToken ct = default)
     {
-        var workflow = await _db.EcommerceWorkflows.FirstOrDefaultAsync(w => w.Id == workflowId, ct)
-                       ?? throw new KeyNotFoundException($"Không tìm thấy Workflow có Id = {workflowId}.");
+        var workflowSnapshot = await _db.EcommerceWorkflows.AsNoTracking().FirstOrDefaultAsync(w => w.Id == workflowId, ct)
+                               ?? throw new KeyNotFoundException($"Không tìm thấy Workflow có Id = {workflowId}.");
 
         var sw = Stopwatch.StartNew();
-        var steps = ParseSteps(workflow.StepsJson);
+        var steps = ParseSteps(workflowSnapshot.StepsJson);
         if (steps.Count == 0)
         {
             steps.Add(new WorkflowStepDefinition { Order = 1, Title = "Kiểm tra cấu hình", ActionType = "Validate", Detail = "Kiểm tra điều kiện kích hoạt" });
@@ -49,6 +49,9 @@ public class WorkflowEngineService : IWorkflowEngineService
         {
             return await DbUtil.ExecuteInTransactionAsync(_db, async token =>
             {
+                var workflow = await _db.EcommerceWorkflows.FirstOrDefaultAsync(w => w.Id == workflowId, token)
+                               ?? throw new KeyNotFoundException($"Không tìm thấy Workflow có Id = {workflowId}.");
+
                 succeeded = 0;
                 stepResults.Clear();
                 impactNotes.Clear();
@@ -96,13 +99,23 @@ public class WorkflowEngineService : IWorkflowEngineService
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Lỗi chạy Workflow {Code}", workflow.Code);
+            _logger.LogError(ex, "Lỗi chạy Workflow {Code}", workflowSnapshot.Code);
 
             sw.Stop();
+            _db.ChangeTracker.Clear();
+
+            var failedWorkflow = await _db.EcommerceWorkflows.FirstOrDefaultAsync(w => w.Id == workflowId, CancellationToken.None);
+            if (failedWorkflow != null)
+            {
+                failedWorkflow.LastRunAt = DateTime.UtcNow;
+                failedWorkflow.LastStatus = "Failed";
+                failedWorkflow.TotalRuns += 1;
+            }
+
             var failLog = new WorkflowRunLog
             {
-                WorkflowId = workflow.Id,
-                WorkflowName = workflow.Name,
+                WorkflowId = workflowSnapshot.Id,
+                WorkflowName = workflowSnapshot.Name,
                 Trigger = trigger,
                 StartedAt = DateTime.UtcNow,
                 DurationMs = (int)sw.ElapsedMilliseconds,
@@ -113,11 +126,8 @@ public class WorkflowEngineService : IWorkflowEngineService
                 Summary = $"Thất bại: {ex.Message}"
             };
 
-            workflow.LastRunAt = DateTime.UtcNow;
-            workflow.LastStatus = "Failed";
-            workflow.TotalRuns += 1;
             _db.WorkflowRunLogs.Add(failLog);
-            await _db.SaveChangesAsync(ct);
+            await _db.SaveChangesAsync(CancellationToken.None);
             return failLog;
         }
     }
@@ -148,21 +158,41 @@ public class WorkflowEngineService : IWorkflowEngineService
 
         if (code.Contains("CART"))
         {
-            var abandonedCount = await _db.CustomerContacts.CountAsync(c => c.Segment == "Giỏ hàng bỏ quên" && c.IsSubscribed, ct);
-            if (abandonedCount > 0)
+            var createdLogs = 0;
+            var tpl = await _db.EmailTemplates.FirstOrDefaultAsync(t => t.Code == "TPL_CART_REMINDER", ct)
+                      ?? await _db.EmailTemplates.FirstOrDefaultAsync(ct);
+
+            if (tpl != null)
             {
-                // Lưu log DryRun xem trước cho phân khúc giỏ hàng bỏ quên
-                var tpl = await _db.EmailTemplates.FirstOrDefaultAsync(t => t.Code == "TPL_CART_REMINDER", ct)
-                          ?? await _db.EmailTemplates.FirstOrDefaultAsync(ct);
-                if (tpl != null)
+                var contacts = await _db.CustomerContacts
+                    .Where(c => c.Segment == "Giỏ hàng bỏ quên" && c.IsSubscribed)
+                    .OrderBy(c => c.Id)
+                    .Take(5)
+                    .ToListAsync(ct);
+
+                if (contacts.Count > 0)
                 {
-                    var contacts = await _db.CustomerContacts
-                        .Where(c => c.Segment == "Giỏ hàng bỏ quên" && c.IsSubscribed)
-                        .OrderBy(c => c.Id)
-                        .Take(5)
-                        .ToListAsync(ct);
+                    var featuredProduct = (await _db.EcommerceProducts
+                        .Select(p => new { p.Name, p.NetProfit })
+                        .ToListAsync(ct))
+                        .OrderByDescending(p => p.NetProfit)
+                        .Select(p => p.Name)
+                        .FirstOrDefault() ?? "Sản phẩm trong giỏ hàng của bạn";
+
+                    var encodedProduct = System.Net.WebUtility.HtmlEncode(featuredProduct);
+
                     foreach (var c in contacts)
                     {
+                        var renderedSubject = tpl.Subject
+                            .Replace("{{CustomerName}}", c.FullName, StringComparison.OrdinalIgnoreCase)
+                            .Replace("{{OfferCode}}", "CART5", StringComparison.OrdinalIgnoreCase)
+                            .Replace("{{ProductName}}", featuredProduct, StringComparison.OrdinalIgnoreCase);
+
+                        var renderedHtml = tpl.HtmlBody
+                            .Replace("{{CustomerName}}", System.Net.WebUtility.HtmlEncode(c.FullName), StringComparison.OrdinalIgnoreCase)
+                            .Replace("{{OfferCode}}", "CART5", StringComparison.OrdinalIgnoreCase)
+                            .Replace("{{ProductName}}", encodedProduct, StringComparison.OrdinalIgnoreCase);
+
                         _db.EmailDeliveryLogs.Add(new EmailDeliveryLog
                         {
                             CampaignName = "Workflow Thu hồi giỏ hàng",
@@ -171,14 +201,18 @@ public class WorkflowEngineService : IWorkflowEngineService
                             RecipientName = c.FullName,
                             Provider = "DryRun",
                             Status = "DryRun",
-                            RenderedSubject = tpl.Subject.Replace("{{CustomerName}}", c.FullName).Replace("{{OfferCode}}", "CART5"),
-                            RenderedPreviewHtml = tpl.HtmlBody.Replace("{{CustomerName}}", System.Net.WebUtility.HtmlEncode(c.FullName)).Replace("{{OfferCode}}", "CART5"),
+                            RenderedSubject = renderedSubject,
+                            RenderedPreviewHtml = renderedHtml,
                             SentAt = DateTime.UtcNow
                         });
+                        createdLogs++;
                     }
                 }
             }
-            return $"Đã tạo {abandonedCount} email nhắc giỏ hàng kèm voucher 5%";
+
+            return createdLogs > 0
+                ? $"Đã tạo {createdLogs} email nhắc giỏ hàng kèm voucher 5%"
+                : "Không có khách hàng giỏ hàng bỏ quên hoặc thiếu mẫu email";
         }
 
         if (code.Contains("STOCK"))

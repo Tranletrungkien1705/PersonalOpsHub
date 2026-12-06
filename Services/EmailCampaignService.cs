@@ -4,6 +4,7 @@ using System.Net.Mail;
 using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 using PersonalOpsHub.Data;
 using PersonalOpsHub.Interfaces;
 using PersonalOpsHub.Models;
@@ -17,16 +18,19 @@ public class EmailCampaignService : IEmailCampaignService
 {
     private readonly AppDbContext _db;
     private readonly IHttpClientFactory _httpClientFactory;
+    private readonly IUrlSafetyValidator _urlSafetyValidator;
     private readonly ILogger<EmailCampaignService> _logger;
 
     public EmailCampaignService(
         AppDbContext db,
         IHttpClientFactory httpClientFactory,
-        ILogger<EmailCampaignService> logger)
+        ILogger<EmailCampaignService> logger,
+        IUrlSafetyValidator? urlSafetyValidator = null)
     {
         _db = db;
         _httpClientFactory = httpClientFactory;
         _logger = logger;
+        _urlSafetyValidator = urlSafetyValidator ?? new UrlSafetyValidator(NullLogger<UrlSafetyValidator>.Instance);
     }
 
     public async Task<(int Processed, string Summary, string Status)> ExecuteCampaignAsync(RunEmailCampaignRequest request, CancellationToken ct = default)
@@ -63,13 +67,17 @@ public class EmailCampaignService : IEmailCampaignService
         var hasResendKey = provider.Equals("Resend", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(request.ApiKey);
         var hasSmtp = provider.Equals("SMTP", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(request.SmtpHost);
 
+        var brevoFrom = NormalizeFromEmail(request.FromEmail, "ops@personalopshub.local");
+        var resendFrom = NormalizeFromEmail(request.FromEmail, "PersonalOps <onboarding@resend.dev>");
+
         var logs = new List<EmailDeliveryLog>();
         var sentCount = 0;
         var failedCount = 0;
 
         foreach (var contact in recipients)
         {
-            var renderedSubject = RenderText(template.Subject, contact.FullName, request.OfferCode, request.ProductName, encodeHtml: false);
+            var renderedSubject = StripHeaderControlChars(
+                RenderText(template.Subject, contact.FullName, request.OfferCode, request.ProductName, encodeHtml: false));
             var renderedHtml = RenderText(template.HtmlBody, contact.FullName, request.OfferCode, request.ProductName, encodeHtml: true);
 
             var log = new EmailDeliveryLog
@@ -86,14 +94,14 @@ public class EmailCampaignService : IEmailCampaignService
 
             if (hasBrevoKey)
             {
-                var (ok, err) = await SendViaBrevoAsync(request.ApiKey!, request.FromEmail ?? "ops@personalopshub.local", contact, renderedSubject, renderedHtml, ct);
+                var (ok, err) = await SendViaBrevoAsync(request.ApiKey!, brevoFrom, contact, renderedSubject, renderedHtml, ct);
                 log.Status = ok ? "Sent" : "Failed";
                 log.ErrorMessage = err ?? string.Empty;
                 if (ok) sentCount++; else failedCount++;
             }
             else if (hasResendKey)
             {
-                var (ok, err) = await SendViaResendAsync(request.ApiKey!, request.FromEmail ?? "PersonalOps <onboarding@resend.dev>", contact, renderedSubject, renderedHtml, ct);
+                var (ok, err) = await SendViaResendAsync(request.ApiKey!, resendFrom, contact, renderedSubject, renderedHtml, ct);
                 log.Status = ok ? "Sent" : "Failed";
                 log.ErrorMessage = err ?? string.Empty;
                 if (ok) sentCount++; else failedCount++;
@@ -116,6 +124,10 @@ public class EmailCampaignService : IEmailCampaignService
 
         await DbUtil.ExecuteInTransactionAsync(_db, async token =>
         {
+            foreach (var item in logs)
+            {
+                item.Id = 0;
+            }
             _db.EmailDeliveryLogs.AddRange(logs);
             await _db.SaveChangesAsync(token);
             return true;
@@ -126,6 +138,15 @@ public class EmailCampaignService : IEmailCampaignService
         var summary = $"Đã xử lý {recipients.Count} email ({modeLabel}) cho mẫu '{template.Name}': {sentCount} thành công, {failedCount} lỗi.";
         return (recipients.Count, summary, status);
     }
+
+    public static string NormalizeFromEmail(string? rawFromEmail, string fallback)
+    {
+        var chosen = string.IsNullOrWhiteSpace(rawFromEmail) ? fallback : rawFromEmail;
+        return StripHeaderControlChars(chosen).Trim();
+    }
+
+    private static string StripHeaderControlChars(string input)
+        => input.Replace("\r", string.Empty).Replace("\n", string.Empty);
 
     private static string RenderText(string template, string customerName, string offerCode, string productName, bool encodeHtml)
     {
@@ -154,9 +175,9 @@ public class EmailCampaignService : IEmailCampaignService
                 htmlContent = html
             };
             msg.Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
-            using var resp = await client.SendAsync(msg, ct);
+            using var resp = await client.SendAsync(msg, HttpCompletionOption.ResponseHeadersRead, ct);
             if (resp.IsSuccessStatusCode) return (true, null);
-            var body = await resp.Content.ReadAsStringAsync(ct);
+            var body = await HttpReadHelper.ReadBoundedStringAsync(resp, HttpReadHelper.DefaultMaxBodyBytes, ct);
             return (false, $"Brevo HTTP {(int)resp.StatusCode}: {body[..Math.Min(body.Length, 200)]}");
         }
         catch (Exception ex)
@@ -181,9 +202,9 @@ public class EmailCampaignService : IEmailCampaignService
                 html
             };
             msg.Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
-            using var resp = await client.SendAsync(msg, ct);
+            using var resp = await client.SendAsync(msg, HttpCompletionOption.ResponseHeadersRead, ct);
             if (resp.IsSuccessStatusCode) return (true, null);
-            var body = await resp.Content.ReadAsStringAsync(ct);
+            var body = await HttpReadHelper.ReadBoundedStringAsync(resp, HttpReadHelper.DefaultMaxBodyBytes, ct);
             return (false, $"Resend HTTP {(int)resp.StatusCode}: {body[..Math.Min(body.Length, 200)]}");
         }
         catch (Exception ex)
@@ -197,7 +218,13 @@ public class EmailCampaignService : IEmailCampaignService
     {
         try
         {
-            using var smtp = new SmtpClient(req.SmtpHost!, req.SmtpPort ?? 587)
+            var (isSafe, reason) = await _urlSafetyValidator.ValidatePublicHostAsync(req.SmtpHost, ct);
+            if (!isSafe)
+            {
+                return (false, $"Bị chặn bởi bộ lọc an toàn SSRF SMTP: {reason}");
+            }
+
+            using var smtp = new SmtpClient(req.SmtpHost!.Trim(), req.SmtpPort ?? 587)
             {
                 EnableSsl = true,
                 Timeout = 10000
@@ -207,7 +234,10 @@ public class EmailCampaignService : IEmailCampaignService
                 smtp.Credentials = new NetworkCredential(req.SmtpUser, req.SmtpPass ?? string.Empty);
             }
 
-            using var mail = new MailMessage(req.FromEmail ?? req.SmtpUser ?? "ops@personalopshub.local", to.Email, subject, html)
+            var fallbackSender = NormalizeFromEmail(req.SmtpUser, "ops@personalopshub.local");
+            var smtpFrom = NormalizeFromEmail(req.FromEmail, fallbackSender);
+
+            using var mail = new MailMessage(smtpFrom, to.Email, subject, html)
             {
                 IsBodyHtml = true
             };

@@ -10,27 +10,27 @@ export const TOP_TABS = [
 
 export default function Topbar({ activeTab, onSelectTab, onOpenCmd, dbProvider }) {
   return (
-    <header className="ecore-topbar">
+    <header className="ops-topbar">
       <div
-        className="ecore-brand"
+        className="ops-brand"
         onClick={() => onSelectTab('dashboard')}
         title="Về Tổng quan PersonalOps Hub"
       >
-        <div className="ecore-brand-mark">PO</div>
+        <div className="ops-brand-mark">PO</div>
         <div>
-          <div className="ecore-brand-name">PersonalOps Hub</div>
-          <div className="ecore-brand-sub">
+          <div className="ops-brand-name">PersonalOps Hub</div>
+          <div className="ops-brand-sub">
             Automation &amp; TMĐT · {dbProvider === 'PostgreSQL (Neon)' ? 'Neon Live' : 'SQLite Local'}
           </div>
         </div>
       </div>
 
-      <nav className="ecore-top-tabs" aria-label="Module chính">
+      <nav className="ops-top-tabs" aria-label="Module chính">
         {TOP_TABS.map((t) => (
           <button
             key={t.id}
             type="button"
-            className={`ecore-top-tab ${activeTab === t.id ? 'active' : ''}`}
+            className={`ops-top-tab ${activeTab === t.id ? 'active' : ''}`}
             onClick={() => onSelectTab(t.id)}
           >
             {t.label}
@@ -38,18 +38,18 @@ export default function Topbar({ activeTab, onSelectTab, onOpenCmd, dbProvider }
         ))}
       </nav>
 
-      <div className="ecore-top-right">
+      <div className="ops-top-right">
         <button
           type="button"
-          className="ecore-top-btn"
+          className="ops-top-btn"
           onClick={onOpenCmd}
           title="Mở bảng lệnh nhanh (Ctrl+K)"
         >
           <span>Tìm nhanh</span>
-          <span className="ecore-kbd">Ctrl+K</span>
+          <span className="ops-kbd">Ctrl+K</span>
         </button>
         <a
-          className="ecore-top-btn"
+          className="ops-top-btn"
           href="https://macroflowatlas.onrender.com"
           target="_blank"
           rel="noreferrer"
@@ -57,7 +57,7 @@ export default function Topbar({ activeTab, onSelectTab, onOpenCmd, dbProvider }
           MacroFlow ↗
         </a>
         <a
-          className="ecore-top-btn"
+          className="ops-top-btn"
           href="https://minisso.onrender.com/portal"
           target="_blank"
           rel="noreferrer"

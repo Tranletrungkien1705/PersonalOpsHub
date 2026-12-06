@@ -47,8 +47,15 @@ public class ScheduledJobBackgroundService : BackgroundService
 
                     if (isDue)
                     {
-                        _logger.LogInformation("Tự động chạy Job đến hạn: {Code} ({Name})", job.Code, job.Name);
-                        await runner.RunJobAsync(job.Id, "Tự động", stoppingToken);
+                        try
+                        {
+                            _logger.LogInformation("Tự động chạy Job đến hạn: {Code} ({Name})", job.Code, job.Name);
+                            await runner.RunJobAsync(job.Id, "Tự động", stoppingToken);
+                        }
+                        catch (InvalidOperationException ex)
+                        {
+                            _logger.LogInformation("Bỏ qua Job {Code} trong chu kỳ nền: {Message}", job.Code, ex.Message);
+                        }
                     }
                 }
             }
