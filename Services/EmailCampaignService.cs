@@ -114,10 +114,12 @@ public class EmailCampaignService : IEmailCampaignService
             logs.Add(log);
         }
 
-        await using var tx = await _db.Database.BeginTransactionAsync(ct);
-        _db.EmailDeliveryLogs.AddRange(logs);
-        await _db.SaveChangesAsync(ct);
-        await tx.CommitAsync(ct);
+        await DbUtil.ExecuteInTransactionAsync(_db, async token =>
+        {
+            _db.EmailDeliveryLogs.AddRange(logs);
+            await _db.SaveChangesAsync(token);
+            return true;
+        }, ct);
 
         var modeLabel = (hasBrevoKey || hasResendKey || hasSmtp) ? provider : "Dry-Run Preview";
         var status = failedCount == 0 ? "Success" : (sentCount > 0 ? "Warning" : "Failed");

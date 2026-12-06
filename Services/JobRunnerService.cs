@@ -102,28 +102,30 @@ public class JobRunnerService : IJobRunnerService
 
         sw.Stop();
 
-        await using var tx = await _db.Database.BeginTransactionAsync(ct);
-        job.LastRunAt = DateTime.UtcNow;
-        job.LastStatus = status;
-        job.LastSummary = summary.Length > 490 ? summary[..490] : summary;
-        job.TotalRuns += 1;
-
-        var log = new JobExecutionLog
+        var log = await DbUtil.ExecuteInTransactionAsync(_db, async token =>
         {
-            JobId = job.Id,
-            JobName = job.Name,
-            Trigger = trigger,
-            StartedAt = DateTime.UtcNow,
-            DurationMs = (int)sw.ElapsedMilliseconds,
-            Status = status,
-            ItemsProcessed = itemsProcessed,
-            Summary = summary.Length > 590 ? summary[..590] : summary,
-            DetailJson = JsonSerializer.Serialize(detailObj)
-        };
+            job.LastRunAt = DateTime.UtcNow;
+            job.LastStatus = status;
+            job.LastSummary = summary.Length > 490 ? summary[..490] : summary;
+            job.TotalRuns += 1;
 
-        _db.JobExecutionLogs.Add(log);
-        await _db.SaveChangesAsync(ct);
-        await tx.CommitAsync(ct);
+            var entry = new JobExecutionLog
+            {
+                JobId = job.Id,
+                JobName = job.Name,
+                Trigger = trigger,
+                StartedAt = DateTime.UtcNow,
+                DurationMs = (int)sw.ElapsedMilliseconds,
+                Status = status,
+                ItemsProcessed = itemsProcessed,
+                Summary = summary.Length > 590 ? summary[..590] : summary,
+                DetailJson = JsonSerializer.Serialize(detailObj)
+            };
+
+            _db.JobExecutionLogs.Add(entry);
+            await _db.SaveChangesAsync(token);
+            return entry;
+        }, ct);
 
         return log;
     }

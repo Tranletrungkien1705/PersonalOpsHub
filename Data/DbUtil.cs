@@ -107,6 +107,24 @@ public static class DbUtil
     }
 
     /// <summary>
+    /// Thực thi giao dịch nguyên tử tương thích với ExecutionStrategy (NpgsqlRetryingExecutionStrategy &amp; SQLite).
+    /// </summary>
+    public static async Task<T> ExecuteInTransactionAsync<T>(
+        AppDbContext db,
+        Func<CancellationToken, Task<T>> operation,
+        CancellationToken ct = default)
+    {
+        var strategy = db.Database.CreateExecutionStrategy();
+        return await strategy.ExecuteAsync(async () =>
+        {
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            var result = await operation(ct);
+            await tx.CommitAsync(ct);
+            return result;
+        });
+    }
+
+    /// <summary>
     /// So khớp chuỗi không phân biệt hoa thường tương thích cả PostgreSQL (ILIKE) và SQLite (LIKE).
     /// </summary>
     public static bool CaseInsensitiveMatch(AppDbContext db, string? value, string pattern)

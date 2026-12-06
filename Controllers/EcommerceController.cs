@@ -160,29 +160,30 @@ public class EcommerceController : ControllerBase
             return BadRequest(new { message = $"Mã đơn hàng '{code}' đã tồn tại." });
         }
 
-        await using var tx = await _db.Database.BeginTransactionAsync(ct);
-
-        var order = new EcommerceOrder
+        var order = await DbUtil.ExecuteInTransactionAsync(_db, async token =>
         {
-            OrderCode = code,
-            Channel = req.Channel.Trim(),
-            CustomerName = req.CustomerName.Trim(),
-            CustomerEmail = req.CustomerEmail.Trim(),
-            ProductSku = product.Sku,
-            Quantity = req.Quantity,
-            Status = "Mới",
-            Rating = req.Rating,
-            Notes = req.Notes.Trim(),
-            CreatedAt = DateTime.UtcNow
-        };
+            var newOrd = new EcommerceOrder
+            {
+                OrderCode = code,
+                Channel = req.Channel.Trim(),
+                CustomerName = req.CustomerName.Trim(),
+                CustomerEmail = req.CustomerEmail.Trim(),
+                ProductSku = product.Sku,
+                Quantity = req.Quantity,
+                Status = "Mới",
+                Rating = req.Rating,
+                Notes = req.Notes.Trim(),
+                CreatedAt = DateTime.UtcNow
+            };
 
-        _profitCalc.ApplyOrderFinancials(order, product);
-        product.StockQty -= req.Quantity;
-        product.UpdatedAt = DateTime.UtcNow;
+            _profitCalc.ApplyOrderFinancials(newOrd, product);
+            product.StockQty -= req.Quantity;
+            product.UpdatedAt = DateTime.UtcNow;
 
-        _db.EcommerceOrders.Add(order);
-        await _db.SaveChangesAsync(ct);
-        await tx.CommitAsync(ct);
+            _db.EcommerceOrders.Add(newOrd);
+            await _db.SaveChangesAsync(token);
+            return newOrd;
+        }, ct);
 
         return CreatedAtAction(nameof(GetOrders), new { id = order.Id }, order);
     }

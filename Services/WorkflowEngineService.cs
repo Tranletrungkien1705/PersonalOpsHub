@@ -45,55 +45,57 @@ public class WorkflowEngineService : IWorkflowEngineService
         var succeeded = 0;
         var impactNotes = new List<string>();
 
-        await using var tx = await _db.Database.BeginTransactionAsync(ct);
-
         try
         {
-            var actionNote = await ApplyRealWorkflowSideEffectsAsync(workflow, ct);
-            impactNotes.Add(actionNote);
-
-            foreach (var step in steps.OrderBy(s => s.Order))
+            return await DbUtil.ExecuteInTransactionAsync(_db, async token =>
             {
-                succeeded++;
-                stepResults.Add(new
+                succeeded = 0;
+                stepResults.Clear();
+                impactNotes.Clear();
+                var actionNote = await ApplyRealWorkflowSideEffectsAsync(workflow, token);
+                impactNotes.Add(actionNote);
+
+                foreach (var step in steps.OrderBy(s => s.Order))
                 {
-                    step.Order,
-                    step.Title,
-                    step.ActionType,
+                    succeeded++;
+                    stepResults.Add(new
+                    {
+                        step.Order,
+                        step.Title,
+                        step.ActionType,
+                        Status = "Success",
+                        Output = $"{step.Detail} — hoàn tất ({actionNote})"
+                    });
+                }
+
+                workflow.LastRunAt = DateTime.UtcNow;
+                workflow.LastStatus = "Success";
+                workflow.TotalRuns += 1;
+                workflow.SuccessRuns += 1;
+
+                sw.Stop();
+                var summary = $"{workflow.Name}: {succeeded}/{steps.Count} bước thành công. {string.Join("; ", impactNotes)}";
+                var runLog = new WorkflowRunLog
+                {
+                    WorkflowId = workflow.Id,
+                    WorkflowName = workflow.Name,
+                    Trigger = trigger,
+                    StartedAt = DateTime.UtcNow,
+                    DurationMs = Math.Max(12, (int)sw.ElapsedMilliseconds),
                     Status = "Success",
-                    Output = $"{step.Detail} — hoàn tất ({actionNote})"
-                });
-            }
+                    StepsTotal = steps.Count,
+                    StepsSucceeded = succeeded,
+                    StepResultsJson = JsonSerializer.Serialize(stepResults),
+                    Summary = summary.Length > 590 ? summary[..590] : summary
+                };
 
-            workflow.LastRunAt = DateTime.UtcNow;
-            workflow.LastStatus = "Success";
-            workflow.TotalRuns += 1;
-            workflow.SuccessRuns += 1;
-
-            sw.Stop();
-            var summary = $"{workflow.Name}: {succeeded}/{steps.Count} bước thành công. {string.Join("; ", impactNotes)}";
-            var runLog = new WorkflowRunLog
-            {
-                WorkflowId = workflow.Id,
-                WorkflowName = workflow.Name,
-                Trigger = trigger,
-                StartedAt = DateTime.UtcNow,
-                DurationMs = Math.Max(12, (int)sw.ElapsedMilliseconds),
-                Status = "Success",
-                StepsTotal = steps.Count,
-                StepsSucceeded = succeeded,
-                StepResultsJson = JsonSerializer.Serialize(stepResults),
-                Summary = summary.Length > 590 ? summary[..590] : summary
-            };
-
-            _db.WorkflowRunLogs.Add(runLog);
-            await _db.SaveChangesAsync(ct);
-            await tx.CommitAsync(ct);
-            return runLog;
+                _db.WorkflowRunLogs.Add(runLog);
+                await _db.SaveChangesAsync(token);
+                return runLog;
+            }, ct);
         }
         catch (Exception ex)
         {
-            await tx.RollbackAsync(ct);
             _logger.LogError(ex, "Lỗi chạy Workflow {Code}", workflow.Code);
 
             sw.Stop();
