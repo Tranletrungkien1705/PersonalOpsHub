@@ -1,0 +1,120 @@
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using PersonalOpsHub.Data;
+
+namespace PersonalOpsHub.Controllers;
+
+/// <summary>Tổng hợp KPI và hoạt động tức thời cho Command Dashboard.</summary>
+[ApiController]
+[Route("api/v1/dashboard")]
+public class DashboardController : ControllerBase
+{
+    private readonly AppDbContext _db;
+
+    public DashboardController(AppDbContext db)
+    {
+        _db = db;
+    }
+
+    [HttpGet("summary")]
+    public async Task<IActionResult> GetSummary(CancellationToken ct)
+    {
+        var totalJobs = await _db.ScheduledJobs.CountAsync(ct);
+        var activeJobs = await _db.ScheduledJobs.CountAsync(j => j.IsEnabled, ct);
+        var totalJobRuns = await _db.ScheduledJobs.SumAsync(j => j.TotalRuns, ct);
+
+        var totalLeads = await _db.PartTimeJobLeads.CountAsync(ct);
+        var highMatchLeads = await _db.PartTimeJobLeads.CountAsync(l => l.MatchScore >= 85 && l.Status != "Bỏ qua", ct);
+
+        var activeWorkflows = await _db.EcommerceWorkflows.CountAsync(w => w.IsEnabled, ct);
+        var totalWorkflowRuns = await _db.EcommerceWorkflows.SumAsync(w => w.TotalRuns, ct);
+
+        var orders = await _db.EcommerceOrders.ToListAsync(ct);
+        var validOrders = orders.Where(o => o.Status != "Hoàn/Hủy").ToList();
+        var totalRevenue = validOrders.Sum(o => o.UnitPrice * o.Quantity);
+        var totalNetProfit = validOrders.Sum(o => o.NetProfit);
+        var pendingOrders = orders.Count(o => o.Status == "Mới" || o.Status == "Đang đóng gói");
+
+        var products = await _db.EcommerceProducts.ToListAsync(ct);
+        var lowStockCount = products.Count(p => p.StockQty <= p.ReorderPoint);
+        var avgMargin = products.Count > 0 ? Math.Round(products.Average(p => p.MarginPercent), 1) : 0m;
+
+        var channelStats = validOrders
+            .GroupBy(o => o.Channel)
+            .Select(g => new
+            {
+                channel = g.Key,
+                orders = g.Count(),
+                revenue = g.Sum(x => x.UnitPrice * x.Quantity),
+                netProfit = g.Sum(x => x.NetProfit)
+            })
+            .OrderByDescending(x => x.revenue)
+            .ToList();
+
+        var recentJobLogs = await _db.JobExecutionLogs
+            .OrderByDescending(x => x.StartedAt)
+            .Take(6)
+            .ToListAsync(ct);
+
+        var recentWorkflowLogs = await _db.WorkflowRunLogs
+            .OrderByDescending(x => x.StartedAt)
+            .Take(6)
+            .ToListAsync(ct);
+
+        var topLeads = await _db.PartTimeJobLeads
+            .Where(l => l.Status != "Bỏ qua")
+            .OrderByDescending(l => l.MatchScore)
+            .ThenByDescending(l => l.DiscoveredAt)
+            .Take(5)
+            .ToListAsync(ct);
+
+        var macroSnapshots = await _db.MacroSnapshots
+            .OrderByDescending(m => m.CapturedAt)
+            .Take(4)
+            .ToListAsync(ct);
+
+        var pinnedNotes = await _db.QuickNotes
+            .OrderByDescending(n => n.IsPinned)
+            .ThenByDescending(n => n.UpdatedAt)
+            .Take(4)
+            .ToListAsync(ct);
+
+        var jobsQuickList = await _db.ScheduledJobs
+            .OrderByDescending(j => j.IsEnabled)
+            .ThenBy(j => j.Id)
+            .ToListAsync(ct);
+
+        var workflowsQuickList = await _db.EcommerceWorkflows
+            .OrderBy(w => w.Id)
+            .ToListAsync(ct);
+
+        return Ok(new
+        {
+            kpis = new
+            {
+                totalJobs,
+                activeJobs,
+                totalJobRuns,
+                totalLeads,
+                highMatchLeads,
+                activeWorkflows,
+                totalWorkflowRuns,
+                totalRevenue,
+                totalNetProfit,
+                pendingOrders,
+                lowStockCount,
+                avgMargin,
+                contactsCount = await _db.CustomerContacts.CountAsync(ct),
+                emailLogsCount = await _db.EmailDeliveryLogs.CountAsync(ct)
+            },
+            channelStats,
+            recentJobLogs,
+            recentWorkflowLogs,
+            topLeads,
+            macroSnapshots,
+            pinnedNotes,
+            jobsQuickList,
+            workflowsQuickList
+        });
+    }
+}

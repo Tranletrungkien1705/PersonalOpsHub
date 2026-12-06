@@ -1,0 +1,14 @@
+bin/
+obj/
+*.db
+*.db-shm
+*.db-wal
+*.log
+clientapp/node_modules/
+clientapp/dist/
+.vs/
+.vscode/
+.env
+verify_*.db
+playwright-report/
+test-results/

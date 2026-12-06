@@ -1,0 +1,12 @@
+bin/
+obj/
+*.db
+*.db-shm
+*.db-wal
+*.log
+clientapp/node_modules/
+clientapp/dist/
+PersonalOpsHub.Tests/
+.git/
+.vs/
+.vscode/

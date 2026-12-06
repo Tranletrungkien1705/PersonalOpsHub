@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: personalopshub
+    runtime: docker
+    region: singapore
+    plan: free
+    branch: master
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: ASPNETCORE_ENVIRONMENT
+        value: Production
+      - key: CONNECTION_STRING
+        sync: false

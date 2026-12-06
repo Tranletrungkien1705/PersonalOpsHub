@@ -1,0 +1,221 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Mail;
+using System.Text;
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using PersonalOpsHub.Data;
+using PersonalOpsHub.Interfaces;
+using PersonalOpsHub.Models;
+
+namespace PersonalOpsHub.Services;
+
+/// <summary>
+/// Dịch vụ thực thi chiến dịch Email: hỗ trợ Brevo API, Resend API, SMTP thật và chế độ Dry-Run cá nhân hóa đầy đủ.
+/// </summary>
+public class EmailCampaignService : IEmailCampaignService
+{
+    private readonly AppDbContext _db;
+    private readonly IHttpClientFactory _httpClientFactory;
+    private readonly ILogger<EmailCampaignService> _logger;
+
+    public EmailCampaignService(
+        AppDbContext db,
+        IHttpClientFactory httpClientFactory,
+        ILogger<EmailCampaignService> logger)
+    {
+        _db = db;
+        _httpClientFactory = httpClientFactory;
+        _logger = logger;
+    }
+
+    public async Task<(int Processed, string Summary, string Status)> ExecuteCampaignAsync(RunEmailCampaignRequest request, CancellationToken ct = default)
+    {
+        var template = await _db.EmailTemplates.FirstOrDefaultAsync(t => t.Code == request.TemplateCode, ct)
+                       ?? await _db.EmailTemplates.FirstOrDefaultAsync(ct);
+
+        if (template == null)
+        {
+            return (0, "Không tìm thấy mẫu Email nào trong hệ thống.", "Failed");
+        }
+
+        var query = _db.CustomerContacts.Where(c => c.IsSubscribed);
+        if (!string.IsNullOrWhiteSpace(request.SegmentFilter) &&
+            !string.Equals(request.SegmentFilter, "Tất cả", StringComparison.OrdinalIgnoreCase))
+        {
+            var segPattern = $"%{request.SegmentFilter.Trim()}%";
+            query = _db.Database.IsNpgsql()
+                ? query.Where(c => EF.Functions.ILike(c.Segment, segPattern))
+                : query.Where(c => EF.Functions.Like(c.Segment, segPattern));
+        }
+
+        var recipients = (await query.ToListAsync(ct))
+            .OrderByDescending(c => c.TotalSpent)
+            .Take(25)
+            .ToList();
+        if (recipients.Count == 0)
+        {
+            return (0, "Không có khách hàng phù hợp điều kiện lọc đang đăng ký nhận tin.", "Warning");
+        }
+
+        var provider = string.IsNullOrWhiteSpace(request.Provider) ? "DryRun" : request.Provider.Trim();
+        var hasBrevoKey = provider.Equals("Brevo", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(request.ApiKey);
+        var hasResendKey = provider.Equals("Resend", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(request.ApiKey);
+        var hasSmtp = provider.Equals("SMTP", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(request.SmtpHost);
+
+        var logs = new List<EmailDeliveryLog>();
+        var sentCount = 0;
+        var failedCount = 0;
+
+        foreach (var contact in recipients)
+        {
+            var renderedSubject = RenderText(template.Subject, contact.FullName, request.OfferCode, request.ProductName, encodeHtml: false);
+            var renderedHtml = RenderText(template.HtmlBody, contact.FullName, request.OfferCode, request.ProductName, encodeHtml: true);
+
+            var log = new EmailDeliveryLog
+            {
+                CampaignName = string.IsNullOrWhiteSpace(request.CampaignName) ? template.Name : request.CampaignName.Trim(),
+                TemplateCode = template.Code,
+                RecipientEmail = contact.Email,
+                RecipientName = contact.FullName,
+                Provider = (hasBrevoKey || hasResendKey || hasSmtp) ? provider : "DryRun",
+                RenderedSubject = renderedSubject,
+                RenderedPreviewHtml = renderedHtml,
+                SentAt = DateTime.UtcNow
+            };
+
+            if (hasBrevoKey)
+            {
+                var (ok, err) = await SendViaBrevoAsync(request.ApiKey!, request.FromEmail ?? "ops@personalopshub.local", contact, renderedSubject, renderedHtml, ct);
+                log.Status = ok ? "Sent" : "Failed";
+                log.ErrorMessage = err ?? string.Empty;
+                if (ok) sentCount++; else failedCount++;
+            }
+            else if (hasResendKey)
+            {
+                var (ok, err) = await SendViaResendAsync(request.ApiKey!, request.FromEmail ?? "PersonalOps <onboarding@resend.dev>", contact, renderedSubject, renderedHtml, ct);
+                log.Status = ok ? "Sent" : "Failed";
+                log.ErrorMessage = err ?? string.Empty;
+                if (ok) sentCount++; else failedCount++;
+            }
+            else if (hasSmtp)
+            {
+                var (ok, err) = await SendViaSmtpAsync(request, contact, renderedSubject, renderedHtml, ct);
+                log.Status = ok ? "Sent" : "Failed";
+                log.ErrorMessage = err ?? string.Empty;
+                if (ok) sentCount++; else failedCount++;
+            }
+            else
+            {
+                log.Status = "DryRun";
+                sentCount++;
+            }
+
+            logs.Add(log);
+        }
+
+        await using var tx = await _db.Database.BeginTransactionAsync(ct);
+        _db.EmailDeliveryLogs.AddRange(logs);
+        await _db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+
+        var modeLabel = (hasBrevoKey || hasResendKey || hasSmtp) ? provider : "Dry-Run Preview";
+        var status = failedCount == 0 ? "Success" : (sentCount > 0 ? "Warning" : "Failed");
+        var summary = $"Đã xử lý {recipients.Count} email ({modeLabel}) cho mẫu '{template.Name}': {sentCount} thành công, {failedCount} lỗi.";
+        return (recipients.Count, summary, status);
+    }
+
+    private static string RenderText(string template, string customerName, string offerCode, string productName, bool encodeHtml)
+    {
+        var safeName = encodeHtml ? WebUtility.HtmlEncode(customerName) : customerName;
+        var safeOffer = encodeHtml ? WebUtility.HtmlEncode(offerCode) : offerCode;
+        var safeProduct = encodeHtml ? WebUtility.HtmlEncode(productName) : productName;
+
+        return template
+            .Replace("{{CustomerName}}", safeName, StringComparison.OrdinalIgnoreCase)
+            .Replace("{{OfferCode}}", safeOffer, StringComparison.OrdinalIgnoreCase)
+            .Replace("{{ProductName}}", safeProduct, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private async Task<(bool Ok, string? Error)> SendViaBrevoAsync(string apiKey, string fromEmail, CustomerContact to, string subject, string html, CancellationToken ct)
+    {
+        try
+        {
+            var client = _httpClientFactory.CreateClient("ExternalOps");
+            using var msg = new HttpRequestMessage(HttpMethod.Post, "https://api.brevo.com/v3/smtp/email");
+            msg.Headers.Add("api-key", apiKey);
+            var payload = new
+            {
+                sender = new { name = "PersonalOps Hub", email = fromEmail },
+                to = new[] { new { email = to.Email, name = to.FullName } },
+                subject,
+                htmlContent = html
+            };
+            msg.Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+            using var resp = await client.SendAsync(msg, ct);
+            if (resp.IsSuccessStatusCode) return (true, null);
+            var body = await resp.Content.ReadAsStringAsync(ct);
+            return (false, $"Brevo HTTP {(int)resp.StatusCode}: {body[..Math.Min(body.Length, 200)]}");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Lỗi gửi Brevo tới {Email}", to.Email);
+            return (false, ex.Message);
+        }
+    }
+
+    private async Task<(bool Ok, string? Error)> SendViaResendAsync(string apiKey, string fromEmail, CustomerContact to, string subject, string html, CancellationToken ct)
+    {
+        try
+        {
+            var client = _httpClientFactory.CreateClient("ExternalOps");
+            using var msg = new HttpRequestMessage(HttpMethod.Post, "https://api.resend.com/emails");
+            msg.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+            var payload = new
+            {
+                from = fromEmail,
+                to = new[] { to.Email },
+                subject,
+                html
+            };
+            msg.Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+            using var resp = await client.SendAsync(msg, ct);
+            if (resp.IsSuccessStatusCode) return (true, null);
+            var body = await resp.Content.ReadAsStringAsync(ct);
+            return (false, $"Resend HTTP {(int)resp.StatusCode}: {body[..Math.Min(body.Length, 200)]}");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Lỗi gửi Resend tới {Email}", to.Email);
+            return (false, ex.Message);
+        }
+    }
+
+    private async Task<(bool Ok, string? Error)> SendViaSmtpAsync(RunEmailCampaignRequest req, CustomerContact to, string subject, string html, CancellationToken ct)
+    {
+        try
+        {
+            using var smtp = new SmtpClient(req.SmtpHost!, req.SmtpPort ?? 587)
+            {
+                EnableSsl = true,
+                Timeout = 10000
+            };
+            if (!string.IsNullOrWhiteSpace(req.SmtpUser))
+            {
+                smtp.Credentials = new NetworkCredential(req.SmtpUser, req.SmtpPass ?? string.Empty);
+            }
+
+            using var mail = new MailMessage(req.FromEmail ?? req.SmtpUser ?? "ops@personalopshub.local", to.Email, subject, html)
+            {
+                IsBodyHtml = true
+            };
+            await smtp.SendMailAsync(mail, ct);
+            return (true, null);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Lỗi gửi SMTP tới {Email}", to.Email);
+            return (false, ex.Message);
+        }
+    }
+}
