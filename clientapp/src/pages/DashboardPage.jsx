@@ -10,12 +10,16 @@ export default function DashboardPage({ subView, data, onRefresh, onNavigate, no
   const [consoleOutput, setConsoleOutput] = useState(null);
   const [runHistory, setRunHistory] = useState([]);
 
-  if (!data) {
+  if (!data || data.warmingUp) {
     return (
       <div className="card">
         <div className="row">
           <Icon name="refresh" size={16} />
-          <span>Đang tải dữ liệu Trung tâm Điều hành...</span>
+          <span>
+            {data?.warmingUp
+              ? 'Cơ sở dữ liệu đang khởi động (DB Warmup), hệ thống tự đồng bộ ngay khi sẵn sàng...'
+              : 'Đang tải dữ liệu Trung tâm Điều hành...'}
+          </span>
         </div>
       </div>
     );

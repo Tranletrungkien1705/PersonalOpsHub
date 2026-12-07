@@ -10,11 +10,13 @@ namespace PersonalOpsHub.Controllers;
 public class HealthController : ControllerBase
 {
     private readonly AppDbContext _db;
+    private readonly DatabaseReadyState _readyState;
     private readonly ILogger<HealthController> _logger;
 
-    public HealthController(AppDbContext db, ILogger<HealthController> logger)
+    public HealthController(AppDbContext db, DatabaseReadyState readyState, ILogger<HealthController> logger)
     {
         _db = db;
+        _readyState = readyState;
         _logger = logger;
     }
 
@@ -29,7 +31,7 @@ public class HealthController : ControllerBase
         try
         {
             dbConnected = await _db.Database.CanConnectAsync(ct);
-            if (dbConnected)
+            if (dbConnected && _readyState.IsReady)
             {
                 jobsCount = await _db.ScheduledJobs.CountAsync(ct);
             }
@@ -45,6 +47,8 @@ public class HealthController : ControllerBase
             service = "PersonalOpsHub",
             provider,
             dbConnected,
+            dbReady = _readyState.IsReady,
+            lastError = _readyState.LastError,
             jobsCount,
             utcNow = DateTime.UtcNow
         });

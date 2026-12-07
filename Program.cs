@@ -17,6 +17,7 @@ DbUtil.ConfigureDatabase(builder.Services, builder.Configuration);
 var (usePostgres, _) = DbUtil.ResolveConnection(builder.Configuration);
 
 // Đăng ký toàn bộ dịch vụ theo kiến trúc SOLID
+builder.Services.AddSingleton<DatabaseReadyState>();
 builder.Services.AddSingleton<IUrlSafetyValidator, UrlSafetyValidator>();
 builder.Services.AddSingleton<IProfitCalculatorService, ProfitCalculatorService>();
 builder.Services.AddScoped<IEmailCampaignService, EmailCampaignService>();
@@ -80,15 +81,18 @@ var app = builder.Build();
 
 app.UseForwardedHeaders();
 
-static async Task InitializeDatabaseAsync(IServiceProvider services, ILogger logger)
+static async Task InitializeDatabaseAsync(IServiceProvider services, ILogger logger, DatabaseReadyState readyState)
 {
     using var scope = services.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
     var calc = scope.ServiceProvider.GetRequiredService<IProfitCalculatorService>();
     await DbUtil.EnsureDatabaseReadyAsync(db, logger);
     await PersonalOpsSeeder.SeedAsync(db, calc);
+    readyState.MarkReady();
     logger.LogInformation("Khởi tạo cơ sở dữ liệu PersonalOpsHub hoàn tất.");
 }
+
+var readyState = app.Services.GetRequiredService<DatabaseReadyState>();
 
 if (usePostgres)
 {
@@ -97,20 +101,29 @@ if (usePostgres)
     {
         _ = Task.Run(async () =>
         {
-            try
+            for (var attempt = 1; attempt <= 2; attempt++)
             {
-                await InitializeDatabaseAsync(app.Services, app.Logger);
-            }
-            catch (Exception ex)
-            {
-                app.Logger.LogError(ex, "Lỗi khi seed dữ liệu PostgreSQL trên nền.");
+                try
+                {
+                    await InitializeDatabaseAsync(app.Services, app.Logger, readyState);
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    readyState.MarkError(ex.Message);
+                    app.Logger.LogError(ex, "Lỗi khi seed dữ liệu PostgreSQL trên nền (lần {Attempt}/2).", attempt);
+                    if (attempt < 2)
+                    {
+                        await Task.Delay(TimeSpan.FromSeconds(3));
+                    }
+                }
             }
         });
     });
 }
 else
 {
-    await InitializeDatabaseAsync(app.Services, app.Logger);
+    await InitializeDatabaseAsync(app.Services, app.Logger, readyState);
 }
 
 app.UseSwagger();

@@ -11,15 +11,34 @@ namespace PersonalOpsHub.Controllers;
 public class DashboardController : ControllerBase
 {
     private readonly AppDbContext _db;
+    private readonly DatabaseReadyState _readyState;
 
-    public DashboardController(AppDbContext db)
+    public DashboardController(AppDbContext db, DatabaseReadyState readyState)
     {
         _db = db;
+        _readyState = readyState;
     }
 
     [HttpGet("summary")]
     public async Task<IActionResult> GetSummary(CancellationToken ct)
     {
+        if (!_readyState.IsReady)
+        {
+            return Ok(new
+            {
+                warmingUp = true,
+                lastError = _readyState.LastError,
+                kpis = new { },
+                channelStats = Array.Empty<object>(),
+                recentJobLogs = Array.Empty<object>(),
+                recentWorkflowLogs = Array.Empty<object>(),
+                topLeads = Array.Empty<object>(),
+                macroSnapshots = Array.Empty<object>(),
+                pinnedNotes = Array.Empty<object>(),
+                jobsQuickList = Array.Empty<object>(),
+                workflowsQuickList = Array.Empty<object>()
+            });
+        }
         var totalJobs = await _db.ScheduledJobs.CountAsync(ct);
         var activeJobs = await _db.ScheduledJobs.CountAsync(j => j.IsEnabled, ct);
         var totalJobRuns = await _db.ScheduledJobs.SumAsync(j => j.TotalRuns, ct);
@@ -92,6 +111,7 @@ public class DashboardController : ControllerBase
 
         return Ok(new
         {
+            warmingUp = false,
             kpis = new
             {
                 totalJobs,

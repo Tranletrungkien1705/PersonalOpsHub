@@ -17,7 +17,7 @@ export default function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [toasts, setToasts] = useState([]);
-  const [health, setHealth] = useState({ provider: 'SQLite', dbConnected: true });
+  const [health, setHealth] = useState({ provider: 'SQLite', dbConnected: true, dbReady: true });
   const [dashData, setDashData] = useState(null);
 
   function notify(message, type = 'ok') {
@@ -33,13 +33,50 @@ export default function App() {
       const [h, d] = await Promise.all([api.health(), api.dashboard()]);
       if (h) setHealth(h);
       if (d) setDashData(d);
+      return { h, d };
     } catch (err) {
       notify(err.message, 'err');
+      return null;
     }
   }
 
   useEffect(() => {
-    refreshDashboard();
+    let cancelled = false;
+    let timerId = null;
+
+    async function pollHealth(attempt) {
+      if (cancelled) return;
+      try {
+        const h = await api.health();
+        if (cancelled) return;
+        if (h) setHealth(h);
+        if (h?.dbReady === true) {
+          await refreshDashboard();
+          return;
+        }
+      } catch {
+        if (cancelled) return;
+      }
+
+      if (attempt < 15) {
+        timerId = setTimeout(() => pollHealth(attempt + 1), 2000);
+      }
+    }
+
+    async function init() {
+      const res = await refreshDashboard();
+      if (cancelled) return;
+      if (res?.h && res.h.dbReady === false) {
+        timerId = setTimeout(() => pollHealth(1), 2000);
+      }
+    }
+
+    init();
+
+    return () => {
+      cancelled = true;
+      if (timerId) clearTimeout(timerId);
+    };
   }, []);
 
   useEffect(() => {
@@ -152,9 +189,9 @@ export default function App() {
               <strong>{activeSubLabel}</strong>
             </div>
             <div className="row">
-              <span className={`badge ${health.dbConnected ? 'primary' : 'warning'}`}>
+              <span className={`badge ${health.dbConnected && health.dbReady !== false ? 'primary' : 'warning'}`}>
                 <span className="dot-live" />
-                <span>{health.dbConnected ? 'DB Connected' : 'DB Warmup'} ({health.provider})</span>
+                <span>{health.dbConnected && health.dbReady !== false ? 'DB Connected' : 'DB Warmup'} ({health.provider})</span>
               </span>
               <button type="button" className="btn ghost xs" onClick={refreshDashboard}>
                 <Icon name="refresh" size={13} />

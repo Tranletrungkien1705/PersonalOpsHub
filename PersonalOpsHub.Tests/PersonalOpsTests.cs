@@ -719,4 +719,48 @@ public class PersonalOpsTests
             if (File.Exists(testDbPath)) File.Delete(testDbPath);
         }
     }
+
+    [Fact]
+    public async Task ReadinessGate_ReturnsWarmingUp200_WhenNotReady_AndFullSummaryAfterMarkReady()
+    {
+        var testDbPath = Path.Combine(Path.GetTempPath(), $"personalops_ready_{Guid.NewGuid():N}.db");
+        try
+        {
+            await using var factory = new WebApplicationFactory<Program>()
+                .WithWebHostBuilder(builder =>
+                {
+                    builder.UseEnvironment("Testing");
+                    builder.UseSetting("ConnectionStrings:DefaultConnection", $"Data Source={testDbPath}");
+                });
+
+            var readyState = factory.Services.GetRequiredService<DatabaseReadyState>();
+            readyState.MarkError("Simulated cold-boot");
+
+            using var client = factory.CreateClient();
+
+            var healthWarmResp = await client.GetAsync("/api/v1/health");
+            Assert.Equal(HttpStatusCode.OK, healthWarmResp.StatusCode);
+            var healthWarmJson = await healthWarmResp.Content.ReadAsStringAsync();
+            Assert.Contains("\"dbReady\":false", healthWarmJson);
+
+            var dashWarmResp = await client.GetAsync("/api/v1/dashboard/summary");
+            Assert.Equal(HttpStatusCode.OK, dashWarmResp.StatusCode);
+            var dashWarmJson = await dashWarmResp.Content.ReadAsStringAsync();
+            Assert.Contains("\"warmingUp\":true", dashWarmJson);
+
+            readyState.MarkReady();
+
+            var healthReadyJson = await (await client.GetAsync("/api/v1/health")).Content.ReadAsStringAsync();
+            Assert.Contains("\"dbReady\":true", healthReadyJson);
+
+            var dashReadyJson = await (await client.GetAsync("/api/v1/dashboard/summary")).Content.ReadAsStringAsync();
+            Assert.Contains("\"warmingUp\":false", dashReadyJson);
+            Assert.Contains("totalJobs", dashReadyJson);
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (File.Exists(testDbPath)) File.Delete(testDbPath);
+        }
+    }
 }

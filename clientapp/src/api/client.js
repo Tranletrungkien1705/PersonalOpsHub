@@ -22,7 +22,8 @@ async function request(path, options = {}) {
   }
 
   if (!res.ok) {
-    throw new Error(data?.message || data?.title || `HTTP ${res.status}`);
+    const firstFieldError = data?.errors ? Object.values(data.errors).flat().find(Boolean) : null;
+    throw new Error(firstFieldError || data?.message || data?.title || `HTTP ${res.status}`);
   }
   return data;
 }
@@ -63,8 +64,12 @@ export const api = {
     request(`/api/v1/ecommerce/products?q=${encodeURIComponent(q)}&channel=${encodeURIComponent(channel)}`),
   createProduct: (body) =>
     request('/api/v1/ecommerce/products', { method: 'POST', body: JSON.stringify(body) }),
-  simulateMargin: (body) =>
-    request('/api/v1/ecommerce/products/simulate-margin', { method: 'POST', body: JSON.stringify(body) }),
+  simulateMargin: (body, options = {}) =>
+    request('/api/v1/ecommerce/products/simulate-margin', {
+      method: 'POST',
+      body: JSON.stringify(body),
+      ...options
+    }),
   getOrders: (q = '', status = 'Tất cả', channel = 'Tất cả') =>
     request(`/api/v1/ecommerce/orders?q=${encodeURIComponent(q)}&status=${encodeURIComponent(status)}&channel=${encodeURIComponent(channel)}`),
   createOrder: (body) =>

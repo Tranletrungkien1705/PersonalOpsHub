@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Icon, { getStepActionIcon } from '../components/Icons';
 import DetailDrawer from '../components/DetailDrawer';
 import { api, fmtDate, fmtMoney } from '../api/client';
@@ -26,6 +26,7 @@ export default function WorkflowsPage({ subView, notify, onAnyChange }) {
   const [workflows, setWorkflows] = useState([]);
   const [wfLogs, setWfLogs] = useState([]);
   const [products, setProducts] = useState([]);
+  const [allProducts, setAllProducts] = useState([]);
   const [orders, setOrders] = useState([]);
   const [executingId, setExecutingId] = useState(null);
   const [lastRunDetail, setLastRunDetail] = useState(null);
@@ -41,6 +42,10 @@ export default function WorkflowsPage({ subView, notify, onAnyChange }) {
     adsCostPerUnit: 68000
   });
   const [simResult, setSimResult] = useState(null);
+  const [simError, setSimError] = useState('');
+  const simReqIdRef = useRef(0);
+  const simDebounceRef = useRef(null);
+  const simAbortRef = useRef(null);
 
   const [wfModal, setWfModal] = useState(false);
   const [newWf, setNewWf] = useState(DEFAULT_NEW_WF);
@@ -64,15 +69,17 @@ export default function WorkflowsPage({ subView, notify, onAnyChange }) {
 
   async function loadAll() {
     try {
-      const [wfs, logs, prods, ords] = await Promise.all([
+      const [wfs, logs, prods, ords, allProds] = await Promise.all([
         api.getWorkflows(),
         api.getWorkflowLogs(35),
         api.getProducts('', channelFilter),
-        api.getOrders('', orderStatusFilter, channelFilter)
+        api.getOrders('', orderStatusFilter, channelFilter),
+        channelFilter === 'Tất cả' ? Promise.resolve(null) : api.getProducts('', 'Tất cả')
       ]);
       setWorkflows(wfs || []);
       setWfLogs(logs || []);
       setProducts(prods || []);
+      setAllProducts((allProds ?? prods) || []);
       setOrders(ords || []);
     } catch (err) {
       notify(err.message, 'err');
@@ -84,21 +91,98 @@ export default function WorkflowsPage({ subView, notify, onAnyChange }) {
   }, [channelFilter, orderStatusFilter]);
 
   useEffect(() => {
-    runSimulate();
+    setNewOrder((prev) => {
+      if (allProducts.length === 0) {
+        return prev.productSku === '' ? prev : { ...prev, productSku: '' };
+      }
+      if (!allProducts.some((p) => p.sku === prev.productSku)) {
+        return { ...prev, productSku: products[0]?.sku || allProducts[0]?.sku || '' };
+      }
+      return prev;
+    });
+  }, [allProducts, products]);
+
+  useEffect(() => {
+    runSimulate(simForm, true);
+    return () => {
+      if (simDebounceRef.current) clearTimeout(simDebounceRef.current);
+      if (simAbortRef.current) simAbortRef.current.abort();
+    };
   }, []);
 
-  async function runSimulate(customForm = simForm) {
+  function validateSimForm(customForm) {
+    const rawValues = [
+      customForm.costPrice,
+      customForm.salePrice,
+      customForm.platformFeePercent,
+      customForm.shippingFee,
+      customForm.adsCostPerUnit
+    ];
+    if (rawValues.some((v) => v === '' || v === null || v === undefined || Number.isNaN(Number(v)))) {
+      return { valid: false, error: 'Vui lòng nhập đầy đủ giá trị số hợp lệ để mô phỏng.' };
+    }
+
+    const payload = {
+      costPrice: Number(customForm.costPrice),
+      salePrice: Number(customForm.salePrice),
+      platformFeePercent: Number(customForm.platformFeePercent),
+      shippingFee: Number(customForm.shippingFee),
+      adsCostPerUnit: Number(customForm.adsCostPerUnit)
+    };
+
+    if (payload.salePrice <= 0) {
+      return { valid: false, error: 'Giá bán sau giảm phải lớn hơn 0đ.' };
+    }
+    if (payload.platformFeePercent < 0 || payload.platformFeePercent > 80) {
+      return { valid: false, error: 'Phí sàn + Thanh toán phải nằm trong khoảng 0% đến 80%.' };
+    }
+    if (payload.costPrice < 0 || payload.shippingFee < 0 || payload.adsCostPerUnit < 0) {
+      return { valid: false, error: 'Giá vốn, phí ship và chi phí Ads không được âm.' };
+    }
+
+    return { valid: true, payload };
+  }
+
+  async function executeSimulate(payload) {
+    const reqId = ++simReqIdRef.current;
+    if (simAbortRef.current) simAbortRef.current.abort();
+    const controller = new AbortController();
+    simAbortRef.current = controller;
+
     try {
-      const res = await api.simulateMargin({
-        costPrice: Number(customForm.costPrice),
-        salePrice: Number(customForm.salePrice),
-        platformFeePercent: Number(customForm.platformFeePercent),
-        shippingFee: Number(customForm.shippingFee),
-        adsCostPerUnit: Number(customForm.adsCostPerUnit)
-      });
+      const res = await api.simulateMargin(payload, { signal: controller.signal });
+      if (reqId !== simReqIdRef.current) return;
+      setSimError('');
       setSimResult(res);
-    } catch {
-      // Bỏ qua khi đang gõ số chưa hợp lệ
+    } catch (err) {
+      if (err?.name === 'AbortError' || reqId !== simReqIdRef.current) return;
+      setSimResult(null);
+      setSimError(err?.message || 'Dữ liệu mô phỏng không hợp lệ.');
+    }
+  }
+
+  function runSimulate(customForm = simForm, immediate = false) {
+    if (simDebounceRef.current) {
+      clearTimeout(simDebounceRef.current);
+      simDebounceRef.current = null;
+    }
+
+    const check = validateSimForm(customForm);
+    if (!check.valid) {
+      simReqIdRef.current += 1;
+      if (simAbortRef.current) simAbortRef.current.abort();
+      setSimResult(null);
+      setSimError(check.error);
+      return;
+    }
+
+    setSimError('');
+    if (immediate) {
+      executeSimulate(check.payload);
+    } else {
+      simDebounceRef.current = setTimeout(() => {
+        executeSimulate(check.payload);
+      }, 220);
     }
   }
 
@@ -165,12 +249,36 @@ export default function WorkflowsPage({ subView, notify, onAnyChange }) {
     }
   }
 
+  function openOrderModal() {
+    const defaultChannel = channelFilter !== 'Tất cả' ? channelFilter : 'Shopee';
+    const preferredSku = (channelFilter !== 'Tất cả' ? products[0]?.sku : null)
+      || (allProducts.some((p) => p.sku === newOrder.productSku) ? newOrder.productSku : null)
+      || allProducts[0]?.sku
+      || '';
+    setNewOrder({
+      channel: defaultChannel,
+      customerName: '',
+      customerEmail: '',
+      productSku: preferredSku,
+      quantity: 1,
+      notes: ''
+    });
+    setOrderModal(true);
+  }
+
   async function handleCreateOrder(e) {
     e.preventDefault();
     try {
       await api.createOrder({ ...newOrder, quantity: Number(newOrder.quantity) });
       notify('Đã tạo đơn hàng mới, trừ tồn kho & tính lãi ròng tự động.', 'ok');
       setOrderModal(false);
+      setNewOrder((prev) => ({
+        ...prev,
+        customerName: '',
+        customerEmail: '',
+        quantity: 1,
+        notes: ''
+      }));
       await loadAll();
       if (onAnyChange) await onAnyChange();
     } catch (err) {
@@ -484,7 +592,25 @@ export default function WorkflowsPage({ subView, notify, onAnyChange }) {
                 </div>
               </div>
 
-              {simResult && (
+              {simError && (
+                <div
+                  role="alert"
+                  style={{
+                    marginTop: 16,
+                    padding: 12,
+                    borderRadius: 10,
+                    background: 'rgba(220, 38, 38, 0.08)',
+                    border: '1px solid rgba(220, 38, 38, 0.28)',
+                    color: 'var(--err)',
+                    fontSize: 13,
+                    fontWeight: 600
+                  }}
+                >
+                  {simError}
+                </div>
+              )}
+
+              {!simError && simResult && (
                 <div style={{ marginTop: 16, padding: 14, borderRadius: 12, background: 'var(--brand-soft)', border: '1px solid var(--brand-border)' }}>
                   <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
                     <span style={{ fontWeight: 700, color: 'var(--brand)' }}>KẾT QUẢ LÃI RÒNG MỖI ĐƠN</span>
@@ -521,7 +647,7 @@ export default function WorkflowsPage({ subView, notify, onAnyChange }) {
               <select value={channelFilter} onChange={(e) => setChannelFilter(e.target.value)} style={{ width: 150 }} aria-label="Lọc kênh đơn hàng">
                 {CHANNELS.map((c) => <option key={c} value={c}>{c}</option>)}
               </select>
-              <button type="button" className="btn" onClick={() => setOrderModal(true)}>
+              <button type="button" className="btn" onClick={openOrderModal}>
                 <Icon name="plus" size={15} />
                 <span>Tạo đơn hàng mới</span>
               </button>
@@ -1010,7 +1136,12 @@ export default function WorkflowsPage({ subView, notify, onAnyChange }) {
                 <div>
                   <label>Chọn SKU</label>
                   <select value={newOrder.productSku} onChange={(e) => setNewOrder({ ...newOrder, productSku: e.target.value })}>
-                    {products.map((p) => <option key={p.sku} value={p.sku}>{p.sku} — {p.name} (Tồn: {p.stockQty})</option>)}
+                    {allProducts.length === 0 && <option value="">Chưa có SKU nào</option>}
+                    {allProducts.map((p) => (
+                      <option key={p.sku} value={p.sku}>
+                        {p.sku} — {p.name} [{p.channel}] (Tồn: {p.stockQty})
+                      </option>
+                    ))}
                   </select>
                 </div>
                 <div><label>Tên khách hàng</label><input required value={newOrder.customerName} onChange={(e) => setNewOrder({ ...newOrder, customerName: e.target.value })} /></div>
@@ -1021,7 +1152,9 @@ export default function WorkflowsPage({ subView, notify, onAnyChange }) {
             </div>
             <div className="modal-foot">
               <button type="button" className="btn ghost" onClick={() => setOrderModal(false)}>Hủy</button>
-              <button type="submit" className="btn">Tạo đơn &amp; Tính lãi</button>
+              <button type="submit" className="btn" disabled={allProducts.length === 0 || !newOrder.productSku}>
+                Tạo đơn &amp; Tính lãi
+              </button>
             </div>
           </form>
         </div>

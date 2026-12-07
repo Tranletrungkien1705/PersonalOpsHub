@@ -26,6 +26,7 @@ const EMPTY_JOB = {
 
 export default function JobsPage({ subView, notify, onAnyChange }) {
   const [jobs, setJobs] = useState([]);
+  const [macroJob, setMacroJob] = useState(null);
   const [logs, setLogs] = useState([]);
   const [macros, setMacros] = useState([]);
   const [q, setQ] = useState('');
@@ -42,14 +43,16 @@ export default function JobsPage({ subView, notify, onAnyChange }) {
 
   async function loadAll() {
     try {
-      const [j, l, m] = await Promise.all([
+      const [j, l, m, macroJobs] = await Promise.all([
         api.getJobs(q, typeFilter),
         api.getJobLogs(50),
-        api.getMacroSnapshots()
+        api.getMacroSnapshots(),
+        api.getJobs('', 'MacroEconomyScan')
       ]);
       setJobs(j || []);
       setLogs(l || []);
       setMacros(m || []);
+      setMacroJob((macroJobs || []).find((x) => x.jobType === 'MacroEconomyScan') || null);
     } catch (err) {
       notify(err.message, 'err');
     }
@@ -138,7 +141,6 @@ export default function JobsPage({ subView, notify, onAnyChange }) {
   }
 
   const filteredLogs = logs.filter((l) => logStatusFilter === 'Tất cả' || l.status === logStatusFilter);
-  const macroJob = jobs.find((x) => x.jobType === 'MacroEconomyScan');
 
   return (
     <div data-view={subView}>
