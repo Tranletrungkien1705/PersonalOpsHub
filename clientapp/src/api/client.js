@@ -157,6 +157,17 @@ export const api = {
   // Public Market Scanner, SKU Workflows & Video Script Studio
   getSourcingScanner: (options = {}) => request('/api/v1/sourcing/scanner', options),
   runSourcingScanner: () => request('/api/v1/sourcing/scanner/run', { method: 'POST' }),
+  probeCompetitors: ({ q = '', category = '' } = {}, options = {}) => {
+    const qs = new URLSearchParams();
+    if (q !== undefined && q !== null && String(q).trim() !== '') {
+      qs.set('q', String(q).trim());
+    }
+    if (category !== undefined && category !== null && String(category).trim() !== '' && category !== 'Tất cả') {
+      qs.set('category', String(category).trim());
+    }
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return request(`/api/v1/sourcing/competitor-probe${suffix}`, options);
+  },
   getSourcingWorkflows: (options = {}) => request('/api/v1/sourcing/workflows', options),
   simulateSourcingWorkflow: (body) =>
     request('/api/v1/sourcing/workflows/simulate', { method: 'POST', body: JSON.stringify(body) }),

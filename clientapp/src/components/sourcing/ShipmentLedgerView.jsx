@@ -65,6 +65,7 @@ const EXPENSE_TYPES = [
 
 const SUB_TABS = [
   { id: 'overview', label: 'Tổng quan, Quy trình & Bản đồ GPS', icon: 'globe' },
+  { id: 'three_angles', label: 'So sánh 3 Góc nhìn (Tiểu ngạch vs HKD vs Công ty)', icon: 'sliders' },
   { id: 'regimes', label: 'So sánh 7 Chế độ Thuế 2026', icon: 'calculator' },
   { id: 'accounting', label: 'Kế toán kép & Chi phí phát sinh', icon: 'listChecks' },
   { id: 'wms_sync', label: 'Kho vận MiniWMS & Đồng bộ Hệ sinh thái', icon: 'layers' }
@@ -575,6 +576,95 @@ export default function ShipmentLedgerView({
     const list = compareRes?.regimes || [];
     return list.find((r) => r.regimeCode === selectedRegimeCode) || list.find((r) => r.isHighestNetProfit) || null;
   }, [compareRes, selectedRegimeCode]);
+
+  const threeAngles = useMemo(() => {
+    if (!activeBatch) return null;
+    const bd = activeBatch.breakdown || {};
+    const regimes = compareRes?.regimes || [];
+    const hkdRegime =
+      regimes.find((r) => r.regimeCode === 'HKD_1B_3B_REVENUE') ||
+      regimes.find((r) => r.regimeCode === 'HKD_1B_3B_PROFIT') ||
+      null;
+    const corpRegime =
+      regimes.find((r) => r.regimeCode === 'CORP_SMALL_17') ||
+      regimes.find((r) => r.regimeCode === 'CORP_MICRO_15') ||
+      null;
+
+    const revenue = Number(bd.projectedRevenueVnd || 0);
+    const factory = Number(bd.factoryTotalVnd || 0);
+    const cnShip = Number(bd.domesticCnFreightVnd || 0);
+    const intlShip = Number(bd.internationalFreightVnd || 0);
+    const opsFee = Number(bd.platformFeeVnd || 0) + Number(bd.adsCostVnd || 0) + Number(bd.codReturnLossVnd || 0);
+
+    // 1. Tiểu ngạch / Bao thuế (ước tính cước bao thuế cao hơn ~18%, không có VAT đầu vào)
+    const informalFreight = Math.round(intlShip * 1.18);
+    const informalCost = factory + cnShip + informalFreight;
+    const informalTax = Math.round(revenue * 0.015);
+    const informalNet = Math.round(revenue - informalCost - opsFee - informalTax);
+    const informalMargin = revenue > 0 ? Number(((informalNet / revenue) * 100).toFixed(1)) : 0;
+
+    // 2. Chính ngạch HKD
+    const hkdBd = hkdRegime?.breakdown || simDetailRes?.hkdComparison || bd;
+    const hkdNet = Number(hkdBd.netProfitAfterTaxVnd ?? bd.netProfitAfterTaxVnd ?? 0);
+    const hkdTax = Number(hkdBd.totalTaxPayableVnd ?? bd.totalTaxPayableVnd ?? 0);
+    const hkdMargin = revenue > 0 ? Number(((hkdNet / revenue) * 100).toFixed(1)) : Number(bd.netMarginAfterTaxPct || 0);
+
+    // 3. Chính ngạch Công ty TNHH (C/O Form E + Khấu trừ VAT NK)
+    const corpBd = corpRegime?.breakdown || simDetailRes?.corpComparison || bd;
+    const corpNet = Number(corpBd.netProfitAfterTaxVnd ?? bd.netProfitAfterTaxVnd ?? 0);
+    const corpTax = Number(corpBd.totalTaxPayableVnd ?? bd.totalTaxPayableVnd ?? 0);
+    const corpDeductibleVat = Number(corpBd.deductibleInputVatVnd ?? bd.deductibleInputVatVnd ?? 0);
+    const corpCoSavings = Number(bd.coFormEDutySavingsVnd || 0);
+    const corpMargin = revenue > 0 ? Number(((corpNet / revenue) * 100).toFixed(1)) : Number(bd.netMarginAfterTaxPct || 0);
+
+    return {
+      revenue,
+      cols: [
+        {
+          id: 'informal',
+          title: '1. Tiểu ngạch / Bao thuế',
+          badge: 'Rủi ro cao 2026',
+          badgeTone: 'danger',
+          landedVnd: informalCost,
+          taxVnd: informalTax,
+          deductibleVatVnd: 0,
+          coSavingsVnd: 0,
+          netProfitVnd: informalNet,
+          marginPct: informalMargin,
+          invoiceCapability: 'Không hóa đơn GTGT · Bị chặn Mall/B2B',
+          customsRisk: 'Rủi ro tắc biên, kiểm tra hóa đơn nguồn gốc từ 2026 & truy thu 1.5% doanh thu sàn.'
+        },
+        {
+          id: 'hkd',
+          title: '2. Chính ngạch Hộ Kinh Doanh (HKD)',
+          badge: 'Đơn giản sổ sách',
+          badgeTone: 'warning',
+          landedVnd: Number(bd.totalLandedBatchCostVnd || 0),
+          taxVnd: hkdTax,
+          deductibleVatVnd: 0,
+          coSavingsVnd: corpCoSavings,
+          netProfitVnd: hkdNet,
+          marginPct: hkdMargin,
+          invoiceCapability: 'Hóa đơn bán hàng / NĐ 117 sàn khấu trừ tại nguồn',
+          customsRisk: 'Không được khấu trừ VAT nhập khẩu (8%–10% cộng thẳng vào giá vốn).'
+        },
+        {
+          id: 'corp',
+          title: '3. Công ty TNHH (C/O Form E + VAT)',
+          badge: corpNet >= hkdNet ? 'Tối ưu dài hạn' : 'Chuẩn B2B & Mall',
+          badgeTone: 'success',
+          landedVnd: Number(bd.totalLandedBatchCostVnd || 0),
+          taxVnd: corpTax,
+          deductibleVatVnd: corpDeductibleVat,
+          coSavingsVnd: corpCoSavings,
+          netProfitVnd: corpNet,
+          marginPct: corpMargin,
+          invoiceCapability: 'Xuất HĐĐT QinvoiceLite + Đủ điều kiện Mall/B2B',
+          customsRisk: 'Sạch pháp lý 100%, khấu trừ toàn bộ VAT đầu vào NK & dịch vụ logistics.'
+        }
+      ]
+    };
+  }, [activeBatch, compareRes, simDetailRes]);
 
   // ── Handlers ───────────────────────────────────────────────────────────────
   function requireAdminAction(fn) {
@@ -1679,6 +1769,177 @@ export default function ShipmentLedgerView({
                         <span className="badge primary tnum">ROI: {fmtPct(b.roiPct)}</span>
                         <span className="badge info tnum">Điểm hòa vốn: {b.breakEvenUnits || 0} sp</span>
                       </div>
+                    </div>
+                  </div>
+                </>
+              )}
+
+              {/* ── Sub-tab 1B: So sánh 3 Góc nhìn (Tiểu ngạch vs HKD vs Công ty) ─ */}
+              {activeSubTab === 'three_angles' && threeAngles && (
+                <>
+                  <div className="card" style={{ marginBottom: 0 }}>
+                    <div className="card-header">
+                      <div>
+                        <h3 className="card-title">
+                          <Icon name="sliders" size={16} />
+                          <span>So sánh 3 Góc nhìn Pháp nhân &amp; Thông quan — Lô {activeBatch.batchCode}</span>
+                        </h3>
+                        <div className="muted" style={{ fontSize: 12 }}>
+                          Đối chiếu trực diện Tiểu ngạch vs Chính ngạch HKD vs Công ty TNHH (C/O Form E + VAT khấu trừ) trên doanh thu dự kiến {fmtMoney(threeAngles.revenue)}.
+                        </div>
+                      </div>
+                      <span className="badge primary">{activeBatch.quantityOrdered} sản phẩm</span>
+                    </div>
+
+                    <div className="angle-grid-3" style={{ marginBottom: 14 }}>
+                      {threeAngles.cols.map((col) => (
+                        <div
+                          key={col.id}
+                          style={{
+                            border: col.id === 'corp' ? '2px solid var(--brand)' : '1px solid var(--border)',
+                            background: col.id === 'corp' ? 'var(--brand-soft)' : 'var(--surface-subtle)',
+                            borderRadius: 12,
+                            padding: '13px 14px',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: 8
+                          }}
+                        >
+                          <div className="row" style={{ justifyContent: 'space-between', gap: 6 }}>
+                            <strong style={{ fontSize: 13 }}>{col.title}</strong>
+                            <span className={`badge ${col.badgeTone}`} style={{ fontSize: 10.5 }}>{col.badge}</span>
+                          </div>
+
+                          <div style={{ background: '#ffffff', border: '1px solid var(--border)', borderRadius: 9, padding: '10px 11px' }}>
+                            <div className="kv-label">Lãi ròng sau thuế ước tính</div>
+                            <div
+                              className="mono tnum"
+                              style={{
+                                fontSize: 18,
+                                fontWeight: 800,
+                                color: col.netProfitVnd >= 0 ? 'var(--ok)' : 'var(--err)'
+                              }}
+                            >
+                              {fmtMoney(col.netProfitVnd)}
+                            </div>
+                            <div className="muted tnum" style={{ fontSize: 11.5, fontWeight: 700 }}>
+                              Biên ròng: {col.marginPct}%
+                            </div>
+                          </div>
+
+                          <div className="kv-grid" style={{ gap: 7 }}>
+                            <div>
+                              <div className="kv-label">Vốn nhập hàng</div>
+                              <div className="kv-val mono tnum" style={{ fontSize: 12 }}>{fmtMoney(col.landedVnd)}</div>
+                            </div>
+                            <div>
+                              <div className="kv-label">Thuế phải nộp</div>
+                              <div className="kv-val mono tnum" style={{ fontSize: 12 }}>{fmtMoney(col.taxVnd)}</div>
+                            </div>
+                            <div>
+                              <div className="kv-label">VAT khấu trừ</div>
+                              <div className="kv-val mono tnum" style={{ fontSize: 12, color: col.deductibleVatVnd > 0 ? 'var(--ok)' : 'var(--text-muted)' }}>
+                                {fmtMoney(col.deductibleVatVnd)}
+                              </div>
+                            </div>
+                            <div>
+                              <div className="kv-label">Tiết kiệm Form E</div>
+                              <div className="kv-val mono tnum" style={{ fontSize: 12, color: col.coSavingsVnd > 0 ? 'var(--ok)' : 'var(--text-muted)' }}>
+                                {fmtMoney(col.coSavingsVnd)}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div style={{ fontSize: 11.8, color: 'var(--text)', lineHeight: 1.4 }}>
+                            <strong>Hóa đơn &amp; Kênh:</strong> {col.invoiceCapability}
+                          </div>
+                          <div className="muted" style={{ fontSize: 11.5, lineHeight: 1.4 }}>
+                            <strong>Lưu ý rủi ro:</strong> {col.customsRisk}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="comp-table-wrap">
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>Tiêu chí đối chiếu</th>
+                            <th>Tiểu ngạch / Bao thuế</th>
+                            <th>Chính ngạch HKD (2026)</th>
+                            <th>Công ty TNHH (C/O Form E + VAT)</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          <tr>
+                            <td style={{ fontWeight: 600 }}>Thuế NK ưu đãi C/O Form E</td>
+                            <td className="muted">Không áp dụng (gộp phí bao thuế)</td>
+                            <td>0% nếu đứng tên ủy thác/tự NK</td>
+                            <td style={{ color: 'var(--ok)', fontWeight: 700 }}>0% (Tiết kiệm {fmtMoney(b.coFormEDutySavingsVnd)})</td>
+                          </tr>
+                          <tr>
+                            <td style={{ fontWeight: 600 }}>Khấu trừ VAT đầu vào (8–10%)</td>
+                            <td style={{ color: 'var(--err)' }}>0đ (Không có tờ khai / HĐ)</td>
+                            <td className="muted">0đ (Không khấu trừ VAT NK)</td>
+                            <td style={{ color: 'var(--ok)', fontWeight: 700 }}>{fmtMoney(threeAngles.cols[2].deductibleVatVnd)}</td>
+                          </tr>
+                          <tr>
+                            <td style={{ fontWeight: 600 }}>Chứng từ bán B2B / Sàn Mall</td>
+                            <td style={{ color: 'var(--err)' }}>Không hợp lệ</td>
+                            <td>Hóa đơn bán hàng HKD</td>
+                            <td style={{ color: 'var(--ok)', fontWeight: 700 }}>HĐĐT QinvoiceLite + Tờ khai HQ</td>
+                          </tr>
+                          <tr>
+                            <td style={{ fontWeight: 600 }}>Kê khai sàn TMĐT (NĐ 117/2025)</td>
+                            <td className="muted">Dễ bị khóa dòng tiền / truy thu</td>
+                            <td>Sàn khấu trừ 1.5% tại nguồn</td>
+                            <td>Tự kê khai khấu trừ theo quý TT200/133</td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+
+                  {/* Bull vs Bear Customs & Cashflow Cards */}
+                  <div className="angle-grid-2">
+                    <div className="bull-card">
+                      <div className="row" style={{ justifyContent: 'space-between' }}>
+                        <strong style={{ color: 'var(--ok)', fontSize: 14 }}>
+                          BULL CASE — Lợi thế Chính ngạch Công ty + Form E
+                        </strong>
+                        <span className="badge success">Khuyến nghị Scale</span>
+                      </div>
+                      <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12.4, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                        <li>
+                          Miễn thuế nhập khẩu 0% với C/O Form E giúp tiết kiệm ngay <strong className="mono">{fmtMoney(b.coFormEDutySavingsVnd)}</strong> cho lô {activeBatch.batchCode}.
+                        </li>
+                        <li>
+                          Thu hồi <strong className="mono">{fmtMoney(threeAngles.cols[2].deductibleVatVnd)}</strong> thuế GTGT đầu vào để bù trừ VAT bán ra thay vì mất trắng vào chi phí.
+                        </li>
+                        <li>
+                          Đủ hồ sơ tờ khai hải quan + tem phụ NĐ 43 + HĐĐT QinvoiceLite để vào Shopee Mall, TikTok Mall và bán lô quà tặng B2B.
+                        </li>
+                      </ul>
+                    </div>
+
+                    <div className="bear-card">
+                      <div className="row" style={{ justifyContent: 'space-between' }}>
+                        <strong style={{ color: 'var(--err)', fontSize: 14 }}>
+                          BEAR CASE — Rủi ro Dòng tiền &amp; Hải quan cần chặn
+                        </strong>
+                        <span className="badge danger">Kiểm soát Stop-Loss</span>
+                      </div>
+                      <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12.4, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                        <li>
+                          Chính ngạch đòi hỏi tạm ứng trước VAT NK ({activeBatch.importVatRatePct}%) tại cửa khẩu; cần vòng quay tồn kho &lt; 45 ngày để không đọng vốn.
+                        </li>
+                        <li>
+                          Sai lệch tên hàng, chất liệu hoặc thiếu C/O Form E hợp lệ tại {activeBatch.borderGateName} sẽ làm phát sinh phí lưu bãi DEM/DET và áp thuế MFN ({activeBatch.importDutyRatePct}%).
+                        </li>
+                        <li>
+                          Hàng tiểu ngạch tuy giải ngân nhanh với lô test &lt;50kg nhưng không thể scale &gt;500kg hoặc xuất hóa đơn khi cơ quan thuế đối soát dữ liệu sàn 2026.
+                        </li>
+                      </ul>
                     </div>
                   </div>
                 </>

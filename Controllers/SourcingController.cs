@@ -203,6 +203,18 @@ public class SourcingController : ControllerBase
         return Ok(result);
     }
 
+    [HttpGet("competitor-probe")]
+    [AllowAnonymous]
+    [EnableRateLimiting("public-scan")]
+    public async Task<IActionResult> ProbeCompetitors(
+        [FromQuery] string? q = null,
+        [FromQuery] string? category = null,
+        CancellationToken ct = default)
+    {
+        var result = await _scanner.ProbeCompetitorsAsync(q, category, ct);
+        return Ok(result);
+    }
+
     [HttpPost("scanner/run")]
     [AllowAnonymous]
     [EnableRateLimiting("public-scan")]
@@ -605,9 +617,12 @@ public class SourcingController : ControllerBase
         var evaluated = _calc.Evaluate(offer, options);
 
         var salePrice = offer.TargetSalePriceVnd > 0 ? offer.TargetSalePriceVnd : offer.MarketPriceTikTokVn;
-        var (ecomChannel, platformFeePct, shipFee, adsCost) = options.Channel == "ads_landing"
-            ? ("Website", 2.0m, 26000m, Math.Round(salePrice * 0.26m, 0, MidpointRounding.AwayFromZero))
-            : ("TikTok Shop", 14.0m, 18000m, Math.Round(salePrice * 0.08m, 0, MidpointRounding.AwayFromZero));
+        var (ecomChannel, platformFeePct, shipFee, adsCost) = options.Channel switch
+        {
+            "ads_landing" => ("Website", evaluated.PlatformFeePctApplied, 26000m, Math.Round(salePrice * 0.26m, 0, MidpointRounding.AwayFromZero)),
+            "shopee_search" => ("Shopee", evaluated.PlatformFeePctApplied, 14000m + evaluated.FixedOrderFeeVnd, Math.Round(salePrice * 0.06m, 0, MidpointRounding.AwayFromZero)),
+            _ => ("TikTok Shop", evaluated.PlatformFeePctApplied, 18000m + evaluated.FixedOrderFeeVnd, Math.Round(salePrice * 0.08m, 0, MidpointRounding.AwayFromZero))
+        };
 
         try
         {

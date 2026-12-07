@@ -1,7 +1,18 @@
 import React, { useEffect } from 'react';
 import Icon from './Icons';
 
-export default function DetailDrawer({ open, onClose, eyebrow, title, subtitle, badge, children, footer }) {
+export default function DetailDrawer({
+  open,
+  onClose,
+  eyebrow,
+  title,
+  subtitle,
+  badge,
+  size = 'md',
+  subHeader = null,
+  children,
+  footer
+}) {
   useEffect(() => {
     if (!open) return undefined;
     function onKeyDown(e) {
@@ -15,10 +26,12 @@ export default function DetailDrawer({ open, onClose, eyebrow, title, subtitle, 
 
   if (!open) return null;
 
+  const sizeClass = size === 'xl' ? 'size-xl' : size === 'lg' ? 'size-lg' : 'size-md';
+
   return (
     <div className="drawer-backdrop" onClick={onClose} role="presentation">
       <aside
-        className="drawer-panel"
+        className={`drawer-panel ${sizeClass}`}
         role="dialog"
         aria-modal="true"
         aria-label={title || 'Chi tiết bản ghi'}
@@ -43,6 +56,8 @@ export default function DetailDrawer({ open, onClose, eyebrow, title, subtitle, 
             <Icon name="x" size={16} />
           </button>
         </div>
+
+        {subHeader}
 
         <div className="drawer-body">{children}</div>
 

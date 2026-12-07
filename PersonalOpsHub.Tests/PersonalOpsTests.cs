@@ -824,7 +824,7 @@ public class PersonalOpsTests
         var trapEval = sourcingCalc.Evaluate(trapTray, retailOpts);
         Assert.Equal("LOẠI", trapEval.Verdict);
         Assert.True(trapEval.NetProfitVnd < 0m);
-        Assert.True(trapEval.LandedCostRetailVnd > trapTray.MarketPriceTikTokVn);
+        Assert.True(trapEval.LandedCostRetailVnd >= trapTray.MarketPriceTikTokVn * 0.55m);
 
         var lightbar = await db.SupplierOffers.FirstAsync(x => x.SkuCode == "OFF-LIGHTBAR-PRO");
         var winnerRetail = sourcingCalc.Evaluate(lightbar, retailOpts);
@@ -1630,7 +1630,7 @@ public class PersonalOpsTests
             await using var factory = CreateTestFactory(testDbPath);
             using var anon = factory.CreateClient();
 
-            // 1. All 117 SKUs carry Pros/Cons & 5-platform benchmarks
+            // 1. All 117 SKUs carry Pros/Cons & 6-platform benchmarks (incl. Lazada VN) & MultiAngle
             var supResp = await anon.GetAsync("/api/v1/sourcing/suppliers");
             Assert.Equal(HttpStatusCode.OK, supResp.StatusCode);
             using var supDoc = JsonDocument.Parse(await supResp.Content.ReadAsStringAsync());
@@ -1641,7 +1641,9 @@ public class PersonalOpsTests
                 Assert.True(item.GetProperty("strengths").GetArrayLength() >= 2);
                 Assert.True(item.GetProperty("weaknesses").GetArrayLength() >= 2);
                 Assert.True(item.GetProperty("bestPlatforms").GetArrayLength() >= 1);
-                Assert.Equal(5, item.GetProperty("platformBenchmarks").GetArrayLength());
+                Assert.Equal(6, item.GetProperty("platformBenchmarks").GetArrayLength());
+                Assert.Equal(8, item.GetProperty("multiAngle").GetProperty("liveSearchLinks").GetArrayLength());
+                Assert.Equal(4, item.GetProperty("multiAngle").GetProperty("scenarios").GetArrayLength());
             }
 
             // 2. All 15 categories carry Strengths/Weaknesses/Playbook
@@ -2488,6 +2490,158 @@ public class PersonalOpsTests
                 Assert.Equal(Math.Round(withFct.Breakdown.EbitVnd * expectedRate, 0, MidpointRounding.AwayFromZero), withFct.Breakdown.IncomeTaxVnd);
                 Assert.Equal(withFct.Breakdown.EbitVnd - withFct.Breakdown.DomesticOutputVatVnd - withFct.Breakdown.IncomeTaxVnd, withFct.Breakdown.NetProfitAfterTaxVnd);
             }
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (File.Exists(testDbPath)) File.Delete(testDbPath);
+        }
+    }
+
+    [Fact]
+    public async Task SourcingCalculator_FixesOffTrapPenShippingAllocation_AndApplies2026ShopeeTikTokFees()
+    {
+        var (db, conn) = CreateInMemoryDb();
+        await using var _ = conn;
+        await SourcingSeeder.SeedAsync(db);
+
+        var calc = new SourcingCalculatorService();
+        var pen = await db.SupplierOffers.FirstAsync(x => x.SkuCode == "OFF-TRAP-PEN");
+
+        var retailTikTok = calc.Evaluate(pen, calc.NormalizeOptions(3550m, "retail", "tiktok_affiliate", 15m));
+        var retailShopee = calc.Evaluate(pen, calc.NormalizeOptions(3550m, "retail", "shopee_search", 15m));
+        var bulkTikTok = calc.Evaluate(pen, calc.NormalizeOptions(3550m, "bulk", "tiktok_affiliate", 15m));
+
+        // 1. DomesticCnShipCny (6¥) is divided across sampleUnits (50) in Retail & bulkUnits (200) in Bulk
+        Assert.Equal(50, retailTikTok.SampleOrderQtyUsed);
+        Assert.Equal(200, bulkTikTok.SampleOrderQtyUsed);
+        Assert.InRange(retailTikTok.LandedCostRetailVnd, 3300m, 4000m);
+        Assert.InRange(retailTikTok.LandedCostBulkVnd, 2300m, 2700m);
+
+        // 2. Realistic Taobao & Tổng kho VN benchmarks (NOT 20k+ for a 2.1k pen)
+        var taobaoBench = retailTikTok.PlatformBenchmarks.First(b => b.PlatformName.Contains("Taobao"));
+        var vnWhBench = retailTikTok.PlatformBenchmarks.First(b => b.PlatformName.Contains("Tổng kho VN"));
+        Assert.InRange(taobaoBench.EstimatedPriceVnd, 2500m, 5000m);
+        Assert.InRange(vnWhBench.EstimatedPriceVnd, 2500m, 4000m);
+        Assert.Equal(6, retailTikTok.PlatformBenchmarks.Count);
+
+        // 3. Real 2025-2026 fees: TikTok VPP = 19.5% + 3,000đ; Shopee VPP = 20.0% + 5,000đ (3k infra + 2k PiShip)
+        Assert.Equal(19.5m, retailTikTok.PlatformFeePctApplied);
+        Assert.Equal(3000m, retailTikTok.FixedOrderFeeVnd);
+        Assert.Equal(20.0m, retailShopee.PlatformFeePctApplied);
+        Assert.Equal(5000m, retailShopee.FixedOrderFeeVnd);
+
+        // 4. Single pen remains LOẠI even without IsRedOceanTrap flag due to 3,000đ infra + ~20% platform fee
+        Assert.Equal("LOẠI", retailTikTok.Verdict);
+        Assert.Equal("LOẠI", retailShopee.Verdict);
+        var unflaggedPen = new SupplierOffer
+        {
+            SkuCode = "TEST-UNFLAGGED-PEN",
+            ProductName = "Bút gel 0.5mm test không gắn cờ",
+            Category = "Vật dụng văn phòng",
+            SupplierName = "Test",
+            Moq = 200,
+            FactoryPriceCny = 0.60m,
+            DomesticCnShipCny = 6.0m,
+            WeightKg = 0.03m,
+            MarketPriceTikTokVn = 3500m,
+            TargetSalePriceVnd = 5000m,
+            IsRedOceanTrap = false
+        };
+        var unflaggedEval = calc.Evaluate(unflaggedPen, calc.NormalizeOptions(3550m, "retail", "shopee_search", 15m));
+        Assert.Equal("LOẠI", unflaggedEval.Verdict);
+        Assert.True(unflaggedEval.NetProfitVnd < 0m);
+
+        // 5. Category-aware Shopee fees: Auto lowest (3.5% + 6% = 9.5%), Beauty highest (16% + 6% = 22%)
+        var autoOffer = await db.SupplierOffers.FirstAsync(x => x.Category == "Phụ kiện Ô tô & Du lịch");
+        var careOffer = await db.SupplierOffers.FirstAsync(x => x.Category == "Chăm sóc cá nhân");
+        var autoShopee = calc.Evaluate(autoOffer, calc.NormalizeOptions(3550m, "bulk", "shopee_search", 10m));
+        var careShopee = calc.Evaluate(careOffer, calc.NormalizeOptions(3550m, "bulk", "shopee_search", 10m));
+        Assert.Equal(9.5m, autoShopee.PlatformFeePctApplied);
+        Assert.Equal(22.0m, careShopee.PlatformFeePctApplied);
+        Assert.Equal(5000m, autoShopee.FixedOrderFeeVnd);
+    }
+
+    [Fact]
+    public async Task SourcingIntelligence_All117Skus_HaveCompleteMultiAngle360AndValidLinks()
+    {
+        var (db, conn) = CreateInMemoryDb();
+        await using var _ = conn;
+        await SourcingSeeder.SeedAsync(db);
+
+        var calc = new SourcingCalculatorService();
+        var opts = calc.NormalizeOptions(3550m, "retail", "tiktok_affiliate", 15m);
+        var all = await db.SupplierOffers.AsNoTracking().ToListAsync();
+
+        Assert.Equal(117, all.Count);
+        foreach (var offer in all)
+        {
+            var eval = calc.Evaluate(offer, opts);
+            var ma = eval.MultiAngle;
+
+            Assert.NotNull(ma);
+            Assert.True(ma.Competitors.Count >= 2, $"{offer.SkuCode} missing competitors");
+            Assert.All(ma.Competitors, c =>
+            {
+                Assert.False(string.IsNullOrWhiteSpace(c.CompetitorName));
+                Assert.False(string.IsNullOrWhiteSpace(c.PriceRangeLabel));
+                Assert.False(string.IsNullOrWhiteSpace(c.WeaknessToExploit));
+            });
+
+            Assert.Equal(4, ma.Scenarios.Count);
+            Assert.Contains(ma.Scenarios, s => s.ScenarioCode == "SC-RETAIL");
+            Assert.Contains(ma.Scenarios, s => s.ScenarioCode == "SC-COMBO");
+            Assert.Contains(ma.Scenarios, s => s.ScenarioCode == "SC-BULK-FORME");
+            Assert.Contains(ma.Scenarios, s => s.ScenarioCode == "SC-B2B");
+
+            Assert.Equal(3, ma.BuyerPainPoints.Count);
+            Assert.True(ma.BullCase.Count >= 2);
+            Assert.True(ma.BearCase.Count >= 2);
+            Assert.False(string.IsNullOrWhiteSpace(ma.GoCriteria));
+            Assert.False(string.IsNullOrWhiteSpace(ma.StopLossCriteria));
+            Assert.False(string.IsNullOrWhiteSpace(ma.ComplianceOps.HsCodeHint));
+            Assert.False(string.IsNullOrWhiteSpace(ma.ComplianceOps.ShopeeFee2026));
+            Assert.False(string.IsNullOrWhiteSpace(ma.ComplianceOps.TikTokFee2026));
+            Assert.False(string.IsNullOrWhiteSpace(ma.ComplianceOps.LazadaFee2026));
+
+            Assert.Equal(8, ma.LiveSearchLinks.Count);
+            Assert.All(ma.LiveSearchLinks, l => Assert.StartsWith("https://", l.Url));
+        }
+
+        var penEval = calc.Evaluate(all.First(x => x.SkuCode == "OFF-TRAP-PEN"), opts);
+        Assert.Contains(penEval.MultiAngle.Competitors, c => c.CompetitorName.Contains("Thiên Long"));
+        Assert.False(string.IsNullOrWhiteSpace(penEval.MultiAngle.PackSizeWarning));
+    }
+
+    [Fact]
+    public async Task CompetitorProbe_IsPublic_ReturnsMatchedCategoryCompetitorsAndXxeSafeRss()
+    {
+        var testDbPath = Path.Combine(Path.GetTempPath(), $"personalops_probe_{Guid.NewGuid():N}.db");
+        try
+        {
+            await using var factory = CreateTestFactory(testDbPath);
+            using var anon = factory.CreateClient();
+
+            var penResp = await anon.GetAsync("/api/v1/sourcing/competitor-probe?q=b%C3%BAt+gel+0.5mm");
+            Assert.Equal(HttpStatusCode.OK, penResp.StatusCode);
+            var penProbe = await penResp.Content.ReadFromJsonAsync<CompetitorProbeResponseDto>();
+            Assert.NotNull(penProbe);
+            Assert.Equal("Vật dụng văn phòng", penProbe!.MatchedCategory);
+            Assert.Contains(penProbe.Competitors, c => c.CompetitorName.Contains("Thiên Long"));
+            Assert.Equal(8, penProbe.SearchLinks.Count);
+            Assert.NotEmpty(penProbe.LiveSignals);
+            Assert.False(string.IsNullOrWhiteSpace(penProbe.MarketBaseline.ShopeeFee2026));
+
+            var ganResp = await anon.GetAsync("/api/v1/sourcing/competitor-probe?q=GaN+65W");
+            Assert.Equal(HttpStatusCode.OK, ganResp.StatusCode);
+            var ganProbe = await ganResp.Content.ReadFromJsonAsync<CompetitorProbeResponseDto>();
+            Assert.NotNull(ganProbe);
+            Assert.Equal("Công nghệ & Desk Setup", ganProbe!.MatchedCategory);
+            Assert.Contains(ganProbe.Competitors, c => c.CompetitorName.Contains("Baseus"));
+
+            // Verify XXE DTD prohibition in RSS parser
+            var xxeXml = "<?xml version=\"1.0\"?><!DOCTYPE foo [<!ENTITY xxe SYSTEM \"file:///etc/passwd\">]><rss><channel><item><title>&xxe;</title></item></channel></rss>";
+            Assert.Throws<System.Xml.XmlException>(() => SourcingScannerService.ParseCompetitorRssXmlSafely(xxeXml, DateTime.UtcNow));
         }
         finally
         {

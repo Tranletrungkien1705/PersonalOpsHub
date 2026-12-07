@@ -1,5 +1,8 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Text.Json;
+using System.Xml;
+using System.Xml.Linq;
 using Microsoft.EntityFrameworkCore;
 using PersonalOpsHub.Data;
 using PersonalOpsHub.Interfaces;
@@ -8,15 +11,215 @@ using PersonalOpsHub.Models;
 namespace PersonalOpsHub.Services;
 
 /// <summary>
-/// Dịch vụ quét thị trường nguồn hàng 1688–TikTok công khai có bảo vệ cooldown 25s và giới hạn lưu tối đa 30 log gần nhất.
+/// Dịch vụ quét thị trường nguồn hàng 1688–TikTok công khai &amp; dò đối thủ đa chiều từ Google News VN RSS (chống SSRF + XXE).
 /// </summary>
 public sealed class SourcingScannerService
 {
     public const int CooldownSeconds = 25;
     private const int MaxStoredLogs = 30;
+    private const int MaxRssBytes = 256 * 1024;
 
+    private readonly IHttpClientFactory _httpFactory;
+    private readonly IHostEnvironment _env;
+    private readonly ILogger<SourcingScannerService> _logger;
+    private readonly SourcingIntelligenceService _intelligence;
     private readonly SemaphoreSlim _scanLock = new(1, 1);
     private DateTime _lastPublicScanUtc = DateTime.MinValue;
+
+    public SourcingScannerService(
+        IHttpClientFactory httpFactory,
+        IHostEnvironment env,
+        ILogger<SourcingScannerService> logger,
+        SourcingIntelligenceService intelligence)
+    {
+        _httpFactory = httpFactory;
+        _env = env;
+        _logger = logger;
+        _intelligence = intelligence;
+    }
+
+    public async Task<CompetitorProbeResponseDto> ProbeCompetitorsAsync(
+        string? query,
+        string? categoryHint,
+        CancellationToken ct = default)
+    {
+        var effectiveQuery = !string.IsNullOrWhiteSpace(query)
+            ? query.Trim()
+            : (!string.IsNullOrWhiteSpace(categoryHint) && !string.Equals(categoryHint.Trim(), "Tất cả", StringComparison.OrdinalIgnoreCase)
+                ? categoryHint.Trim()
+                : "phụ kiện desk setup");
+
+        if (effectiveQuery.Length > 120)
+        {
+            effectiveQuery = effectiveQuery[..120];
+        }
+
+        var matchedCategory = _intelligence.ResolveCategoryFromQuery(effectiveQuery, categoryHint);
+        var competitors = _intelligence.GetCompetitorsForQuery(effectiveQuery, matchedCategory);
+        var marketBaseline = _intelligence.GetComplianceOpsForCategory(matchedCategory);
+        var searchLinks = _intelligence.BuildLiveSearchLinks(effectiveQuery, effectiveQuery);
+
+        var nowUtc = DateTime.UtcNow;
+        var (signals, isLive, summary) = await FetchCompetitorRssSignalsAsync(effectiveQuery, matchedCategory, nowUtc, ct);
+
+        return new CompetitorProbeResponseDto
+        {
+            Query = effectiveQuery,
+            MatchedCategory = matchedCategory,
+            FetchedAtUtc = nowUtc,
+            IsLive = isLive,
+            LiveSourceSummary = summary,
+            Competitors = competitors,
+            LiveSignals = signals,
+            MarketBaseline = marketBaseline,
+            SearchLinks = searchLinks
+        };
+    }
+
+    private async Task<(List<CompetitorLiveSignalDto> Signals, bool IsLive, string Summary)> FetchCompetitorRssSignalsAsync(
+        string query,
+        string matchedCategory,
+        DateTime nowUtc,
+        CancellationToken ct)
+    {
+        if (_env.IsEnvironment("Testing"))
+        {
+            return (
+                BuildFallbackCompetitorSignals(query, matchedCategory, nowUtc),
+                false,
+                "Chế độ kiểm thử: hợp nhất dữ liệu thị trường VN 2025–2026 chuẩn hóa (an toàn SSRF/XXE)."
+            );
+        }
+
+        try
+        {
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeoutCts.CancelAfter(TimeSpan.FromSeconds(6));
+
+            var searchQuery = Uri.EscapeDataString($"{query} Shopee OR \"TikTok Shop\" OR Lazada giá");
+            var rssUrl = $"https://news.google.com/rss/search?q={searchQuery}&hl=vi&gl=VN&ceid=VN:vi";
+
+            var client = _httpFactory.CreateClient("ExternalOps");
+            using var resp = await client.GetAsync(rssUrl, HttpCompletionOption.ResponseHeadersRead, timeoutCts.Token);
+            if (!resp.IsSuccessStatusCode)
+            {
+                throw new HttpRequestException($"HTTP {(int)resp.StatusCode} từ Google News VN RSS");
+            }
+
+            var xml = await HttpReadHelper.ReadBoundedStringAsync(resp, MaxRssBytes, timeoutCts.Token);
+            var parsed = ParseCompetitorRssXmlSafely(xml, nowUtc);
+            if (parsed.Count == 0)
+            {
+                return (
+                    BuildFallbackCompetitorSignals(query, matchedCategory, nowUtc),
+                    false,
+                    "Google News VN RSS không trả kết quả khớp — hiển thị tín hiệu nền 2025–2026."
+                );
+            }
+
+            return (parsed, true, $"Google News VN RSS Live ({parsed.Count} tín hiệu đối thủ & thị trường mới nhất).");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Không thể dò Google News VN RSS cho '{Query}', chuyển sang dữ liệu nền 2025–2026.", query);
+            return (
+                BuildFallbackCompetitorSignals(query, matchedCategory, nowUtc),
+                false,
+                "Ngoại tuyến / Timeout — dùng dữ liệu đối thủ & biểu phí VN 2025–2026 đã kiểm định."
+            );
+        }
+    }
+
+    public static List<CompetitorLiveSignalDto> ParseCompetitorRssXmlSafely(string xmlContent, DateTime nowUtc)
+    {
+        if (string.IsNullOrWhiteSpace(xmlContent)) return new();
+
+        var settings = new XmlReaderSettings
+        {
+            DtdProcessing = DtdProcessing.Prohibit,
+            XmlResolver = null,
+            IgnoreComments = true,
+            IgnoreWhitespace = true,
+            MaxCharactersFromEntities = 1024,
+            MaxCharactersInDocument = MaxRssBytes
+        };
+
+        using var sr = new StringReader(xmlContent);
+        using var xr = XmlReader.Create(sr, settings);
+        var doc = XDocument.Load(xr, LoadOptions.None);
+
+        var items = doc.Descendants("item").Take(8).ToList();
+        var results = new List<CompetitorLiveSignalDto>(items.Count);
+
+        foreach (var item in items)
+        {
+            var title = (item.Element("title")?.Value ?? string.Empty).Trim();
+            if (string.IsNullOrWhiteSpace(title)) continue;
+
+            var link = (item.Element("link")?.Value ?? string.Empty).Trim();
+            if (!UrlSafetyValidator.IsValidHttpOrHttpsUri(link, out _))
+            {
+                link = "https://news.google.com";
+            }
+
+            var source = (item.Element("source")?.Value ?? "Google News VN").Trim();
+            if (string.IsNullOrWhiteSpace(source)) source = "Google News VN";
+
+            var pubRaw = item.Element("pubDate")?.Value;
+            var pubUtc = DateTimeOffset.TryParse(pubRaw, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var dto)
+                ? dto.UtcDateTime
+                : nowUtc;
+
+            var lower = title.ToLowerInvariant();
+            var tag = lower.Contains("phí") || lower.Contains("thuế") ? "Phí sàn & Thuế 2026"
+                : lower.Contains("shopee") ? "Shopee VN"
+                : lower.Contains("tiktok") ? "TikTok Shop VN"
+                : lower.Contains("lazada") ? "Lazada VN"
+                : "Thị trường VN";
+
+            results.Add(new CompetitorLiveSignalDto
+            {
+                Title = title.Length <= 260 ? title : title[..260],
+                Source = source.Length <= 100 ? source : source[..100],
+                Url = link.Length <= 500 ? link : link[..500],
+                SignalTag = tag,
+                PublishedAtUtc = pubUtc
+            });
+        }
+
+        return results;
+    }
+
+    private static List<CompetitorLiveSignalDto> BuildFallbackCompetitorSignals(
+        string query,
+        string matchedCategory,
+        DateTime nowUtc) => new()
+    {
+        new()
+        {
+            Title = $"Cập nhật biểu phí 2026 ngành '{matchedCategory}': Hoa hồng ngành + 6% phí giao dịch + 3.000đ/đơn trên Shopee & TikTok Shop",
+            Source = "Market Baseline 2025–2026",
+            Url = $"https://news.google.com/search?q={Uri.EscapeDataString(query + " Shopee TikTok Shop")}&hl=vi&gl=VN&ceid=VN:vi",
+            SignalTag = "Phí sàn & Thuế 2026",
+            PublishedAtUtc = nowUtc.AddHours(-2)
+        },
+        new()
+        {
+            Title = $"Chiến lược đánh ngách '{query}': Đóng combo nâng AOV >= 149k để hấp thụ phí hạ tầng 3.000đ và PiShip 2.000đ",
+            Source = "Unit Economics VN 2026",
+            Url = $"https://shopee.vn/search?keyword={Uri.EscapeDataString(query)}",
+            SignalTag = "Tối ưu Pack-Size",
+            PublishedAtUtc = nowUtc.AddHours(-6)
+        },
+        new()
+        {
+            Title = $"Nhập khẩu chính ngạch C/O Form E (0% thuế NK) & VAT 8% NQ 204/2025 cho nhóm hàng '{matchedCategory}'",
+            Source = "Hải quan & Tuân thủ VN",
+            Url = $"https://news.google.com/search?q={Uri.EscapeDataString(matchedCategory + " CO Form E")}&hl=vi&gl=VN&ceid=VN:vi",
+            SignalTag = "Chính ngạch & QCVN",
+            PublishedAtUtc = nowUtc.AddHours(-12)
+        }
+    };
 
     public async Task<SourcingScannerResponse> GetScannerStatusAsync(
         AppDbContext db,

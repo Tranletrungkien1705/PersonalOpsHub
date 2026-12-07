@@ -4,10 +4,11 @@ namespace PersonalOpsHub.Services;
 
 /// <summary>
 /// Cung cấp phân tích Ưu/Nhược điểm dữ liệu thực cho từng SKU và 15 ngành hàng,
-/// đối chiếu 5 nền tảng (1688, Taobao/Douyin, TikTok Shop VN, Shopee VN, Tổng kho VN),
+/// đối chiếu 6 nền tảng (1688, Taobao/Douyin, TikTok Shop VN, Shopee VN, Lazada VN, Tổng kho VN),
+/// hệ thống phân tích đa chiều 360° (đối thủ thực tế VN, 4 kịch bản AOV, lỗi 1-2★, Bull/Bear, QCVN 2026 &amp; 8 link sống),
 /// cùng bộ 4 quy trình vận hành chuẩn và mô phỏng từng bước theo SKU.
 /// </summary>
-public sealed class SourcingIntelligenceService
+public sealed partial class SourcingIntelligenceService
 {
     private sealed record CategoryIntel(
         List<string> Strengths,
@@ -212,6 +213,7 @@ public sealed class SourcingIntelligenceService
         dto.Weaknesses = weaknesses.Take(4).ToList();
         dto.BestPlatforms = DetermineBestPlatforms(offer, dto);
         dto.PlatformBenchmarks = BuildPlatformBenchmarks(offer, dto, opt);
+        dto.MultiAngle = BuildMultiAngleAnalysis(offer, dto, opt);
     }
 
     public void EnrichCategorySummary(SourcingCategorySummaryDto cat)
@@ -348,7 +350,7 @@ public sealed class SourcingIntelligenceService
             : 0;
 
         var savingIfReducedReturn = Math.Round(
-            orders * (Math.Max(0m, options.ReturnRatePct - 8m) / 100m) * (28000m + salePrice * (options.Channel == "ads_landing" ? 0.26m : 0.08m)),
+            orders * (Math.Max(0m, options.ReturnRatePct - 8m) / 100m) * (28000m + salePrice * (options.Channel == "ads_landing" ? 0.26m : (options.Channel == "shopee_search" ? 0.06m : 0.08m))),
             0,
             MidpointRounding.AwayFromZero);
 
@@ -610,12 +612,13 @@ public sealed class SourcingIntelligenceService
             ? Math.Round(offer.FactoryPriceCny * opt.CnyRate, 0, MidpointRounding.AwayFromZero)
             : Math.Round(dto.LandedCostBulkVnd * 0.72m, 0, MidpointRounding.AwayFromZero);
 
-        var taobaoEst = Math.Round(base1688 * 1.24m + 18000m, 0, MidpointRounding.AwayFromZero);
+        var taobaoEst = Math.Round(base1688 * 1.28m + Math.Min(12000m, base1688 * 0.35m), 0, MidpointRounding.AwayFromZero);
         var tiktokRetail = offer.MarketPriceTikTokVn > 0 ? offer.MarketPriceTikTokVn : dto.TargetSalePriceVnd;
         var shopeeEst = Math.Round(tiktokRetail * 0.94m, 0, MidpointRounding.AwayFromZero);
+        var lazadaEst = Math.Round(tiktokRetail * 0.96m, 0, MidpointRounding.AwayFromZero);
         var vnWholesaleEst = offer.LocalWholesaleVnd > 0
             ? offer.LocalWholesaleVnd
-            : Math.Round(dto.LandedCostRetailVnd * 1.12m, 0, MidpointRounding.AwayFromZero);
+            : Math.Round(Math.Min(dto.LandedCostBulkVnd * 1.24m, Math.Max(dto.LandedCostBulkVnd + 500m, tiktokRetail * 0.78m)), 0, MidpointRounding.AwayFromZero);
 
         return new List<PlatformBenchmarkDto>
         {
@@ -653,7 +656,16 @@ public sealed class SourcingIntelligenceService
                 EstimatedPriceVnd = shopeeEst,
                 LeadTimeLabel = "Giao 1–4 ngày nội địa",
                 TrustLevel = offer.IsRedOceanTrap ? "Cạnh tranh giá khốc liệt" : "Ổn định tìm kiếm chủ động",
-                Note = "Khách so giá trực tiếp theo từ khóa; nên tối ưu ảnh bìa + gói combo 2 món."
+                Note = "Phí 2026 gồm hoa hồng ngành + 6% giao dịch + 3.000đ hạ tầng + 2.000đ PiShip; nên bán combo 2-3 món."
+            },
+            new()
+            {
+                PlatformName = "Lazada VN (LazMall / Freeship Max)",
+                RoleLabel = "Kênh đa dạng hóa & LazMall",
+                EstimatedPriceVnd = lazadaEst,
+                LeadTimeLabel = "Giao 1–4 ngày nội địa",
+                TrustLevel = "Phí cố định 3.3–4.4% (Shop thường)",
+                Note = "Shop mới miễn 0% phí cố định 90 ngày đầu; tổng phí với Freeship Max ~18–27%."
             },
             new()
             {
@@ -662,7 +674,7 @@ public sealed class SourcingIntelligenceService
                 EstimatedPriceVnd = vnWholesaleEst,
                 LeadTimeLabel = "Giao ngay 24–48 giờ",
                 TrustLevel = offer.LocalWholesaleVnd > 0 ? "Có sẵn kho sỉ VN" : "Ước tính nhập sỉ nội địa",
-                Note = "Dùng khi đơn tăng đột biến chờ hàng cont TQ về, chấp nhận giá vốn nhỉnh hơn ~10-15%."
+                Note = "Dùng khi đơn tăng đột biến chờ hàng cont TQ về hoặc né rủi ro cước thể tích tiểu ngạch."
             }
         };
     }
@@ -670,7 +682,8 @@ public sealed class SourcingIntelligenceService
     private static string FormatChannelLabel(string channel) => channel switch
     {
         "ads_landing" => "Landing Page Ads (Phí 2% + Ads 26%)",
-        _ => "TikTok Shop Affiliate (Phí 14% + Ads 8%)"
+        "shopee_search" => "Shopee Search 2026 (Ngành + 6% GD + 3k hạ tầng + 2k PiShip)",
+        _ => "TikTok Shop Affiliate 2026 (Ngành + 6% GD + 3k xử lý + 8% KOC)"
     };
 
     private static string Truncate(string value, int maxLen)

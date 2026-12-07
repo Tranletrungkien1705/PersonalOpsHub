@@ -1,13 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../components/Icons';
-import DetailDrawer from '../components/DetailDrawer';
 import KpiCard from '../components/KpiCard';
 import ShipmentLedgerView from '../components/sourcing/ShipmentLedgerView';
 import PlaybooksEcosystemView from '../components/sourcing/PlaybooksEcosystemView';
 import MarketScannerWorkflowView from '../components/sourcing/MarketScannerWorkflowView';
 import VideoRenderStudioView from '../components/sourcing/VideoRenderStudioView';
-import { api, fmtDate, fmtMoney } from '../api/client';
-import { safeHttpUrl } from '../utils/safety';
+import SkuAnalysis360Drawer from '../components/sourcing/SkuAnalysis360Drawer';
+import { api, fmtMoney } from '../api/client';
 
 const CATEGORIES = [
   'Tất cả',
@@ -640,16 +639,6 @@ export default function SuppliersSourcingPage({
     }
   }
 
-  async function handleCopyText(text, label) {
-    if (!text) return;
-    try {
-      await navigator.clipboard.writeText(text);
-      notify(`Đã sao chép ${label}.`, 'ok');
-    } catch {
-      notify('Trình duyệt không cho phép sao chép tự động.', 'err');
-    }
-  }
-
   function openVideoForSku(skuCode) {
     setVideoSkuCode(skuCode || '');
     setSelectedOffer(null);
@@ -791,6 +780,7 @@ export default function SuppliersSourcingPage({
           <span className="econ-bar-label">Kênh bán &amp; Chi phí Ads</span>
           <select value={channel} onChange={(e) => setChannel(e.target.value)} aria-label="Kênh bán">
             <option value="tiktok_affiliate">TikTok Shop / Affiliate (14% sàn + 8% Ads)</option>
+            <option value="shopee_search">Shopee VN (Phí 2026 + PiShip)</option>
             <option value="ads_landing">Ads Landing Page (2% cổng TT + 26% Ads)</option>
           </select>
         </div>
@@ -1468,9 +1458,6 @@ export default function SuppliersSourcingPage({
     );
   }
 
-  const safeSourceLink = safeHttpUrl(selectedOffer?.sourceUrl);
-  const safeTikTokLink = safeHttpUrl(selectedOffer?.tikTokBenchmarkUrl);
-
   const offersPool = allOffers.length > 0 ? allOffers : items;
 
   return (
@@ -1514,260 +1501,31 @@ export default function SuppliersSourcingPage({
         renderSuppliersView()
       )}
 
-      <DetailDrawer
+      <SkuAnalysis360Drawer
+        offer={selectedOffer}
         open={Boolean(selectedOffer)}
         onClose={() => setSelectedOffer(null)}
-        eyebrow={selectedOffer?.skuCode}
-        title={selectedOffer?.productName}
-        subtitle={selectedOffer ? `${selectedOffer.category} · ${selectedOffer.subNiche}` : ''}
-        badge={selectedOffer ? (
-          <span className={`badge ${getVerdictBadgeClass(selectedOffer.verdict)}`}>{selectedOffer.verdict}</span>
-        ) : null}
-        footer={selectedOffer ? (
-          isAdmin ? (
-            <>
-              <button type="button" className="btn danger-ghost sm" onClick={() => handleDeleteOffer(selectedOffer)}>
-                <Icon name="trash" size={14} />
-                <span>Xóa</span>
-              </button>
-              <button type="button" className="btn ghost sm" onClick={() => openEditModal(selectedOffer)}>
-                <Icon name="edit" size={14} />
-                <span>Sửa</span>
-              </button>
-              <button
-                type="button"
-                className="btn sm"
-                disabled={promotingId === selectedOffer.id}
-                onClick={() => handlePromoteToSku(selectedOffer)}
-              >
-                <Icon name="package" size={14} />
-                <span>{promotingId === selectedOffer.id ? 'Đang đồng bộ...' : 'Đẩy vào Danh mục SKU TMĐT'}</span>
-              </button>
-            </>
-          ) : (
-            <button type="button" className="btn ghost sm" onClick={() => onRequireLogin?.()}>
-              <Icon name="lock" size={14} />
-              <span>Đăng nhập Quản trị để sửa / đẩy SKU</span>
-            </button>
-          )
-        ) : null}
-      >
-        {selectedOffer && (
-          <>
-            <div className="drawer-section">
-              <div className="drawer-section-title">Phân tích Unit Economics (TQ -&gt; VN)</div>
-              <div className="kv-grid">
-                <div>
-                  <div className="kv-label">Landed Cost Lẻ (&lt;50kg)</div>
-                  <div className="kv-val mono">{fmtMoney(selectedOffer.landedCostRetailVnd)}</div>
-                </div>
-                <div>
-                  <div className="kv-label">Landed Cost Lô (&gt;500kg)</div>
-                  <div className="kv-val mono" style={{ color: 'var(--brand)' }}>{fmtMoney(selectedOffer.landedCostBulkVnd)}</div>
-                </div>
-                <div>
-                  <div className="kv-label">Giá vốn đang áp dụng</div>
-                  <div className="kv-val mono">{fmtMoney(selectedOffer.activeLandedCostVnd)}</div>
-                </div>
-                <div>
-                  <div className="kv-label">Giá TikTok VN / Mục tiêu</div>
-                  <div className="kv-val mono">
-                    {fmtMoney(selectedOffer.marketPriceTikTokVn)} / {fmtMoney(selectedOffer.targetSalePriceVnd)}
-                  </div>
-                </div>
-                <div>
-                  <div className="kv-label">Hệ số giá / Biên gộp</div>
-                  <div className="kv-val mono">
-                    {Number(selectedOffer.priceMultiple).toFixed(2)}x · {Number(selectedOffer.grossMarginPct).toFixed(1)}%
-                  </div>
-                </div>
-                <div>
-                  <div className="kv-label">Lãi ròng sau hoàn {getSafeReturnRatePct(returnRatePct)}%</div>
-                  <div className="kv-val mono" style={{ color: selectedOffer.netProfitVnd > 0 ? 'var(--ok)' : 'var(--err)' }}>
-                    {selectedOffer.netProfitVnd > 0 ? '+' : ''}{fmtMoney(selectedOffer.netProfitVnd)} ({Number(selectedOffer.netMarginPct).toFixed(1)}%)
-                  </div>
-                </div>
-                <div>
-                  <div className="kv-label">Tổn thất hoàn COD / đơn</div>
-                  <div className="kv-val mono">{fmtMoney(selectedOffer.returnLossPerOrderVnd)}</div>
-                </div>
-                <div>
-                  <div className="kv-label">Cân nặng / MOQ</div>
-                  <div className="kv-val mono">{selectedOffer.weightKg} kg · MOQ {selectedOffer.moq}</div>
-                </div>
-              </div>
-              <div style={{ marginTop: 8, fontSize: 12, color: 'var(--text-secondary)' }}>
-                <strong>Nhận định:</strong> {selectedOffer.verdictReason}
-              </div>
-            </div>
-
-            <div className="drawer-section">
-              <div className="drawer-section-title">Thông tin Nhà cung cấp &amp; Huy hiệu</div>
-              <div className="kv-grid">
-                <div>
-                  <div className="kv-label">Tên xưởng / Shop</div>
-                  <div className="kv-val">{selectedOffer.supplierName}</div>
-                </div>
-                <div>
-                  <div className="kv-label">Khu vực / Cụm xưởng</div>
-                  <div className="kv-val">{selectedOffer.supplierRegion}</div>
-                </div>
-                <div>
-                  <div className="kv-label">Nền tảng &amp; Huy hiệu</div>
-                  <div className="kv-val">{selectedOffer.sourcePlatform} · {selectedOffer.badgeTier}</div>
-                </div>
-                <div>
-                  <div className="kv-label">Uy tín / Thâm niên / Quay lại</div>
-                  <div className="kv-val mono">
-                    {Number(selectedOffer.trustScore).toFixed(1)} sao · {selectedOffer.yearsInBusiness} năm · {selectedOffer.repeatBuyerRatePct}%
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="drawer-section">
-              <div className="drawer-section-title">Từ khóa 1688 &amp; Liên kết Đối chiếu</div>
-              <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
-                <code className="code-box" style={{ flex: 1 }}>{selectedOffer.searchKeywordCn || 'Chưa có từ khóa'}</code>
-                <button
-                  type="button"
-                  className="btn ghost xs"
-                  onClick={() => handleCopyText(selectedOffer.searchKeywordCn, 'từ khóa 1688')}
-                >
-                  <Icon name="copy" size={13} />
-                  <span>Copy</span>
-                </button>
-              </div>
-              <div className="row">
-                {safeSourceLink && (
-                  <a className="btn ghost xs" href={safeSourceLink} target="_blank" rel="noopener noreferrer">
-                    <Icon name="externalLink" size={13} />
-                    <span>Mở tìm nguồn 1688</span>
-                  </a>
-                )}
-                {safeTikTokLink && (
-                  <a className="btn ghost xs" href={safeTikTokLink} target="_blank" rel="noopener noreferrer">
-                    <Icon name="externalLink" size={13} />
-                    <span>Đối chiếu TikTok VN</span>
-                  </a>
-                )}
-              </div>
-            </div>
-
-            <div className="drawer-section">
-              <div className="drawer-section-title">Điểm mạnh &amp; Điểm yếu Sản phẩm</div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                <div style={{ background: 'var(--ok-bg)', border: '1px solid var(--ok-border)', borderRadius: 8, padding: 10 }}>
-                  <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--ok)', marginBottom: 6 }}>Điểm mạnh</div>
-                  <ul style={{ margin: 0, paddingLeft: 16, fontSize: 12, display: 'flex', flexDirection: 'column', gap: 4 }}>
-                    {(selectedOffer.strengths || []).map((s, idx) => <li key={idx}>{s}</li>)}
-                  </ul>
-                </div>
-                <div style={{ background: 'var(--warn-bg)', border: '1px solid var(--warn-border)', borderRadius: 8, padding: 10 }}>
-                  <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--warn)', marginBottom: 6 }}>Điểm yếu &amp; Rủi ro</div>
-                  <ul style={{ margin: 0, paddingLeft: 16, fontSize: 12, display: 'flex', flexDirection: 'column', gap: 4 }}>
-                    {(selectedOffer.weaknesses || []).map((w, idx) => <li key={idx}>{w}</li>)}
-                  </ul>
-                </div>
-              </div>
-              {Array.isArray(selectedOffer.bestPlatforms) && selectedOffer.bestPlatforms.length > 0 && (
-                <div className="row" style={{ gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
-                  <span className="muted" style={{ fontSize: 11.5 }}>Kênh tối ưu:</span>
-                  {selectedOffer.bestPlatforms.map((bp) => (
-                    <span key={bp} className="badge primary" style={{ fontSize: 10.5 }}>{bp}</span>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {Array.isArray(selectedOffer.platformBenchmarks) && selectedOffer.platformBenchmarks.length > 0 && (
-              <div className="drawer-section">
-                <div className="drawer-section-title">Đối chiếu Độ uy tín &amp; Giá 5 Nền tảng TMĐT</div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
-                  {selectedOffer.platformBenchmarks.map((pb, idx) => (
-                    <div
-                      key={idx}
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'flex-start',
-                        gap: 10,
-                        padding: '8px 10px',
-                        borderRadius: 8,
-                        border: '1px solid var(--border)',
-                        background: 'var(--surface-subtle)'
-                      }}
-                    >
-                      <div style={{ minWidth: 0, flex: 1 }}>
-                        <div style={{ fontWeight: 700, fontSize: 12, lineHeight: 1.3 }}>{pb.platformName}</div>
-                        <div className="muted" style={{ fontSize: 10.8, lineHeight: 1.3, marginTop: 1 }}>{pb.roleLabel}</div>
-                        <span className="badge info" style={{ fontSize: 10, padding: '1.5px 6px', marginTop: 4, display: 'inline-block' }}>
-                          {pb.trustLevel}
-                        </span>
-                      </div>
-                      <div className="right" style={{ flexShrink: 0 }}>
-                        <div className="mono" style={{ fontWeight: 800, fontSize: 12.2, color: 'var(--text)' }}>
-                          {fmtMoney(pb.estimatedPriceVnd)}
-                        </div>
-                        <div className="muted" style={{ fontSize: 10.6, marginTop: 2 }}>{pb.leadTimeLabel}</div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            <div className="drawer-section">
-              <div className="drawer-section-title">Thao tác nhanh trên Hệ sinh thái</div>
-              <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-                <button
-                  type="button"
-                  className="btn xs"
-                  onClick={() => openVideoForSku(selectedOffer.skuCode)}
-                >
-                  <Icon name="play" size={13} />
-                  <span>Tạo Kịch bản &amp; Render Video</span>
-                </button>
-                <button
-                  type="button"
-                  className="btn ghost xs"
-                  onClick={() => {
-                    setSelectedOffer(null);
-                    if (onSelectSubView) onSelectSubView('pnl-ledger');
-                  }}
-                >
-                  <Icon name="calculator" size={13} />
-                  <span>Tính Thuế 2026 &amp; P&amp;L Lô hàng</span>
-                </button>
-                <button
-                  type="button"
-                  className="btn ghost xs"
-                  onClick={() => {
-                    setSelectedOffer(null);
-                    if (onSelectSubView) onSelectSubView('playbooks');
-                  }}
-                >
-                  <Icon name="shieldCheck" size={13} />
-                  <span>Đối chiếu Luật &amp; 35 App</span>
-                </button>
-              </div>
-            </div>
-
-            <div className="drawer-section">
-              <div className="drawer-section-title">Chiến lược Cost-Down &amp; Combo B2B</div>
-              <div style={{ fontSize: 12.5, marginBottom: 8 }}>
-                <strong>Hạ giá vốn:</strong> {selectedOffer.costDownStrategy || '—'}
-              </div>
-              <div style={{ fontSize: 12.5, marginBottom: 8 }}>
-                <strong>Ý tưởng Combo / B2B:</strong> {selectedOffer.comboIdea || '—'}
-              </div>
-              <div className="muted" style={{ fontSize: 12 }}>
-                <strong>Ghi chú thị trường:</strong> {selectedOffer.notes || '—'} · Cập nhật: {fmtDate(selectedOffer.updatedAt)}
-              </div>
-            </div>
-          </>
-        )}
-      </DetailDrawer>
+        cnyRate={Number(cnyRate) || 3550}
+        mode={mode}
+        channel={channel}
+        returnRatePct={getSafeReturnRatePct(returnRatePct)}
+        isAdmin={isAdmin}
+        promotingId={promotingId}
+        onRequireLogin={onRequireLogin}
+        onEdit={openEditModal}
+        onDelete={handleDeleteOffer}
+        onPromoteToSku={(offer) => handlePromoteToSku(offer)}
+        onJumpVideo={openVideoForSku}
+        onJumpLedger={() => {
+          setSelectedOffer(null);
+          if (onSelectSubView) onSelectSubView('pnl-ledger');
+        }}
+        onJumpPlaybooks={() => {
+          setSelectedOffer(null);
+          if (onSelectSubView) onSelectSubView('playbooks');
+        }}
+        notify={notify}
+      />
 
       {modalOpen && (
         <div className="modal-bg" onClick={() => setModalOpen(false)}>

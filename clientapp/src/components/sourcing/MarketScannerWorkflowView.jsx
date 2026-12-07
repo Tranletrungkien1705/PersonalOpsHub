@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../Icons';
 import KpiCard from '../KpiCard';
 import { api, fmtDate, fmtMoney } from '../../api/client';
+import { normalizeProbePayload, SOURCING_CATEGORIES } from '../../utils/sourcingProbe';
 
 const ORDER_PRESETS = [50, 150, 300, 1000];
 const MAX_WARMUP_RETRIES = 24;
@@ -33,6 +34,7 @@ const MODE_LABELS = {
 const CHANNEL_LABELS = {
   tiktok_affiliate: 'TikTok + KOC',
   tiktok_ads: 'TikTok Ads',
+  shopee_search: 'Shopee VN (Phí 2026 + PiShip)',
   shopee_mall: 'Shopee Mall',
   ads_landing: 'Ads Landing Page',
   b2b: 'B2B / Quà tặng'
@@ -104,6 +106,15 @@ export default function MarketScannerWorkflowView({
   const [simResult, setSimResult] = useState(null);
   const [simError, setSimError] = useState('');
   const [warmupAttempt, setWarmupAttempt] = useState(0);
+
+  // Live Multi-Source Competitor & Price Probe state
+  const [probeQuery, setProbeQuery] = useState('Đèn treo màn hình');
+  const [probeCategory, setProbeCategory] = useState('Tất cả');
+  const [probeLoading, setProbeLoading] = useState(false);
+  const [probeResult, setProbeResult] = useState(() =>
+    normalizeProbePayload(null, 'Đèn treo màn hình', 'Tất cả', offers)
+  );
+  const [probeError, setProbeError] = useState('');
 
   const simSectionRef = useRef(null);
   const simSeqRef = useRef(0);
@@ -323,6 +334,35 @@ export default function MarketScannerWorkflowView({
   }, [cnyRate, mode, channel, returnRatePct]);
 
   // ── Public Manual Market Scan Handler ───────────────────────────────────
+  async function handleProbeCompetitors(e, overrideQuery = null, overrideCategory = null) {
+    if (e) e.preventDefault();
+    if (probeLoading) return;
+    const qVal = (overrideQuery !== null ? overrideQuery : probeQuery).trim();
+    const catVal = overrideCategory !== null ? overrideCategory : probeCategory;
+    if (!qVal) {
+      notify?.('Vui lòng nhập từ khóa sản phẩm để quét đối thủ Live.', 'err');
+      return;
+    }
+    setProbeLoading(true);
+    setProbeError('');
+    try {
+      const res = await api.probeCompetitors({ q: qVal, category: catVal });
+      const normalized = normalizeProbePayload(res, qVal, catVal, offers);
+      setProbeResult(normalized);
+      notify?.(
+        `Đã quét Live "${qVal}": ${normalized.rssSignals.length} tin RSS & ${normalized.competitors.length} đối thủ VN.`,
+        'ok'
+      );
+    } catch (err) {
+      const msg = err?.message || 'Không gọi được API Quét đối thủ Live; hiển thị dữ liệu đối chiếu & 8 link tìm kiếm trực tiếp.';
+      setProbeError(msg);
+      setProbeResult(normalizeProbePayload(null, qVal, catVal, offers));
+      notify?.(msg, 'err');
+    } finally {
+      setProbeLoading(false);
+    }
+  }
+
   async function handleRunScanner() {
     if (runningScan) return;
     setRunningScan(true);
@@ -445,6 +485,233 @@ export default function MarketScannerWorkflowView({
           .wf-template-grid { grid-template-columns: 1fr; }
         }
       `}</style>
+
+      {/* ═══════════════════════════════════════════════════════════════════ */}
+      {/* TOP PANEL — TRA CỨU ĐỐI THỦ & GIÁ SÀN LIVE (ĐA NGUỒN)               */}
+      {/* ═══════════════════════════════════════════════════════════════════ */}
+      <section className="card" aria-label="Tra cứu Đối thủ và Giá sàn Live đa nguồn">
+        <div className="card-header" style={{ gap: 12 }}>
+          <div style={{ minWidth: 0, flex: '1 1 380px' }}>
+            <div className="row" style={{ gap: 7, marginBottom: 4 }}>
+              <span className="badge primary">
+                <Icon name="globe" size={12} />
+                <span>Live Competitor Probe</span>
+              </span>
+              <span className="badge info">RSS Thị trường + Đối thủ VN + Phí sàn 2026 + 8 Link quét</span>
+            </div>
+            <h2 className="card-title" style={{ fontSize: 16.5 }}>
+              <Icon name="search" size={18} />
+              <span>Tra cứu Đối thủ &amp; Giá sàn Live (Đa nguồn)</span>
+            </h2>
+            <p className="muted" style={{ margin: '3px 0 0' }}>
+              Nhập bất kỳ từ khóa sản phẩm &amp; ngành hàng để quét tín hiệu tin tức RSS thực, đối chiếu giá sàn đối thủ VN, khung phí sàn 2026 và mở nhanh 8 sàn TMĐT.
+            </p>
+          </div>
+        </div>
+
+        <form onSubmit={(e) => handleProbeCompetitors(e)} className="filter-bar" style={{ marginBottom: 12 }}>
+          <div className="f-item" style={{ flex: 2, minWidth: 240 }}>
+            <label htmlFor="probe-query">Từ khóa sản phẩm cần quét đối thủ *</label>
+            <input
+              id="probe-query"
+              type="text"
+              placeholder="VD: Đèn treo màn hình, Kệ gác chân công thái học, Máy hút bụi mini..."
+              value={probeQuery}
+              onChange={(e) => setProbeQuery(e.target.value)}
+            />
+          </div>
+          <div className="f-item" style={{ flex: 1, minWidth: 190 }}>
+            <label htmlFor="probe-cat">Ngành hàng tham chiếu</label>
+            <select
+              id="probe-cat"
+              value={probeCategory}
+              onChange={(e) => setProbeCategory(e.target.value)}
+            >
+              {SOURCING_CATEGORIES.map((c) => (
+                <option key={c} value={c}>{c}</option>
+              ))}
+            </select>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'flex-end' }}>
+            <button type="submit" className="btn" disabled={probeLoading} style={{ padding: '8px 16px' }}>
+              <span className={probeLoading ? 'ops-spin' : ''} style={{ display: 'inline-flex' }}>
+                <Icon name={probeLoading ? 'refresh' : 'zap'} size={15} />
+              </span>
+              <span>{probeLoading ? 'Đang quét đối thủ...' : 'Quét đối thủ Live'}</span>
+            </button>
+          </div>
+        </form>
+
+        <div className="row" style={{ gap: 6, marginBottom: 14 }}>
+          <span className="muted" style={{ fontSize: 11.5 }}>Gợi ý nhanh:</span>
+          {['Đèn treo màn hình', 'Giá đỡ laptop nhôm', 'Gác chân công thái học', 'Bơm lốp ô tô mini'].map((kw) => (
+            <button
+              key={kw}
+              type="button"
+              className="pill-tab"
+              style={{ padding: '3px 9px', fontSize: 11.5 }}
+              onClick={() => {
+                setProbeQuery(kw);
+                handleProbeCompetitors(null, kw, probeCategory);
+              }}
+            >
+              {kw}
+            </button>
+          ))}
+        </div>
+
+        {probeError && (
+          <div className="login-info-banner" style={{ marginBottom: 12 }}>
+            <Icon name="alertTriangle" size={15} />
+            <span>{probeError}</span>
+          </div>
+        )}
+
+        <div className="angle-grid-2" style={{ marginBottom: 14 }}>
+          {/* Live RSS Headlines */}
+          <div className="drawer-section" style={{ background: '#ffffff' }}>
+            <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
+              <div className="drawer-section-title" style={{ marginBottom: 0 }}>
+                Tín hiệu Thị trường &amp; Tin RSS Live ({probeResult.rssSignals.length})
+              </div>
+              <span className="muted tnum" style={{ fontSize: 11 }}>{fmtDate(probeResult.fetchedAt)}</span>
+            </div>
+            {probeResult.rssSignals.length === 0 ? (
+              <div className="muted" style={{ fontSize: 12.2, lineHeight: 1.5 }}>
+                Nhấn <strong>Quét đối thủ Live</strong> để kéo tin tức thị trường RSS trực tiếp theo từ khóa <strong>"{probeQuery}"</strong>.
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {probeResult.rssSignals.slice(0, 5).map((sig) => (
+                  <div
+                    key={sig.id}
+                    style={{
+                      padding: '8px 10px',
+                      borderRadius: 8,
+                      border: '1px solid var(--border)',
+                      background: 'var(--surface-subtle)'
+                    }}
+                  >
+                    <div className="row" style={{ justifyContent: 'space-between', marginBottom: 3 }}>
+                      <span className="badge info" style={{ fontSize: 10 }}>{sig.source}</span>
+                      {sig.publishedAt && <span className="muted" style={{ fontSize: 10.5 }}>{fmtDate(sig.publishedAt)}</span>}
+                    </div>
+                    <div style={{ fontWeight: 700, fontSize: 12.4, lineHeight: 1.35 }}>{sig.title}</div>
+                    {sig.url && (
+                      <a
+                        href={sig.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--brand)', textDecoration: 'none' }}
+                      >
+                        Đọc chi tiết ↗
+                      </a>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* 2026 Fee Baseline */}
+          <div className="drawer-section" style={{ background: '#ffffff' }}>
+            <div className="drawer-section-title">Khung Phí Sàn &amp; Thuế Tham chiếu 2026</div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {probeResult.feeBaseline.map((fb, idx) => (
+                <div
+                  key={`${fb.platform}-${idx}`}
+                  style={{
+                    padding: '8px 10px',
+                    borderRadius: 8,
+                    border: '1px solid var(--border)',
+                    background: 'var(--surface-subtle)'
+                  }}
+                >
+                  <div className="row" style={{ justifyContent: 'space-between', marginBottom: 2 }}>
+                    <strong style={{ fontSize: 12.5 }}>{fb.platform}</strong>
+                    <span className="badge primary" style={{ fontSize: 10.5 }}>{fb.fixedFee}</span>
+                  </div>
+                  <div style={{ fontSize: 11.8, fontWeight: 600, color: 'var(--text-secondary)' }}>{fb.paymentFee}</div>
+                  {fb.extraNote && <div className="muted" style={{ fontSize: 11.2, marginTop: 2 }}>{fb.extraNote}</div>}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* Named VN Competitor Table */}
+        <div style={{ marginBottom: 14 }}>
+          <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
+            <strong style={{ fontSize: 13.5 }}>Bảng Đối thủ Định danh &amp; Khoảng Giá sàn VN</strong>
+            <span className="muted" style={{ fontSize: 11.5 }}>{probeResult.competitors.length} điểm đối chiếu</span>
+          </div>
+          <div className="comp-table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Đối thủ / Shop</th>
+                  <th>Sàn</th>
+                  <th>Quy cách / Pack</th>
+                  <th className="right">Giá niêm yết</th>
+                  <th>Sản lượng / Đánh giá</th>
+                  <th>Khe hở cạnh tranh</th>
+                </tr>
+              </thead>
+              <tbody>
+                {probeResult.competitors.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="center muted" style={{ padding: 16 }}>
+                      Chưa có đối thủ khớp từ khóa. Nhấn <strong>Quét đối thủ Live</strong> hoặc kiểm tra 8 liên kết sàn bên dưới.
+                    </td>
+                  </tr>
+                ) : (
+                  probeResult.competitors.map((c) => (
+                    <tr key={c.id}>
+                      <td style={{ fontWeight: 700 }}>{c.shopName}</td>
+                      <td><span className="badge info">{c.platform}</span></td>
+                      <td className="muted" style={{ fontSize: 12 }}>{c.packSpec}</td>
+                      <td className="right mono tnum" style={{ fontWeight: 800, whiteSpace: 'nowrap' }}>
+                        {c.priceRangeLabel || (c.priceVnd > 0 ? fmtMoney(c.priceVnd) : '—')}
+                      </td>
+                      <td className="tnum" style={{ fontSize: 12 }}>
+                        <div>{c.monthlySales}</div>
+                        <div className="muted" style={{ fontSize: 11 }}>{c.rating}</div>
+                      </td>
+                      <td style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{c.weaknessGap}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        {/* 8 Direct Platform Deep-Search Links */}
+        <div>
+          <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
+            <strong style={{ fontSize: 13.2 }}>8 Liên kết Mở nhanh Tìm kiếm Trực tiếp Đa sàn</strong>
+            <span className="muted" style={{ fontSize: 11.5 }}>Từ khóa: {probeQuery || '—'}</span>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(185px, 1fr))', gap: 8 }}>
+            {probeResult.liveSearchLinks.map((lnk) => (
+              <a
+                key={lnk.key}
+                href={lnk.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn ghost sm"
+                style={{ justifyContent: 'space-between', padding: '8px 11px' }}
+              >
+                <span style={{ fontWeight: 700 }}>{lnk.label}</span>
+                <span className="row" style={{ gap: 4 }}>
+                  <span className="badge secondary" style={{ fontSize: 10, padding: '1px 6px' }}>{lnk.badge}</span>
+                  <Icon name="externalLink" size={12} />
+                </span>
+              </a>
+            ))}
+          </div>
+        </div>
+      </section>
 
       {/* ═══════════════════════════════════════════════════════════════════ */}
       {/* SECTION A — PUBLIC MARKET SCANNER JOB PANEL                         */}

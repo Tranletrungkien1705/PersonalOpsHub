@@ -162,6 +162,9 @@ public class SupplierOfferEvaluatedDto
     public decimal NetMarginPct { get; set; }
     public decimal MarketGapVnd { get; set; }
     public decimal ReturnLossPerOrderVnd { get; set; }
+    public decimal PlatformFeePctApplied { get; set; }
+    public decimal FixedOrderFeeVnd { get; set; }
+    public int SampleOrderQtyUsed { get; set; }
     public string Verdict { get; set; } = "COMBO / GOM LÔ";
     public string VerdictReason { get; set; } = string.Empty;
 
@@ -169,6 +172,104 @@ public class SupplierOfferEvaluatedDto
     public List<string> Weaknesses { get; set; } = new();
     public List<string> BestPlatforms { get; set; } = new();
     public List<PlatformBenchmarkDto> PlatformBenchmarks { get; set; } = new();
+    public MultiAngleAnalysisDto MultiAngle { get; set; } = new();
+}
+
+/// <summary>Phân tích đa chiều 360° (đối thủ thực tế VN, 4 kịch bản AOV/pack-size, lỗi 1-2★, Bull/Bear, pháp lý 2026 &amp; 8 link tìm kiếm sống).</summary>
+public class MultiAngleAnalysisDto
+{
+    public List<CompetitorBenchmarkDto> Competitors { get; set; } = new();
+    public List<ScenarioComparisonDto> Scenarios { get; set; } = new();
+    public List<BuyerPainPointDto> BuyerPainPoints { get; set; } = new();
+    public List<string> BullCase { get; set; } = new();
+    public List<string> BearCase { get; set; } = new();
+    public string GoCriteria { get; set; } = string.Empty;
+    public string StopLossCriteria { get; set; } = string.Empty;
+    public string PackSizeWarning { get; set; } = string.Empty;
+    public ComplianceOpsDto ComplianceOps { get; set; } = new();
+    public List<LiveSearchLinkDto> LiveSearchLinks { get; set; } = new();
+}
+
+/// <summary>Đối thủ đang bán thực tế tại thị trường VN (Shopee Mall / TikTok Shop / Lazada / Tiki / B2B).</summary>
+public class CompetitorBenchmarkDto
+{
+    public string CompetitorName { get; set; } = string.Empty;
+    public string Channel { get; set; } = string.Empty;
+    public string PriceRangeLabel { get; set; } = string.Empty;
+    public string TypicalPackSize { get; set; } = string.Empty;
+    public string MonthlyDemandSignal { get; set; } = string.Empty;
+    public string EdgeOverUs { get; set; } = string.Empty;
+    public string WeaknessToExploit { get; set; } = string.Empty;
+}
+
+/// <summary>So sánh P&amp;L theo 4 kịch bản bán hàng (Bán lẻ, Combo, Lô C/O Form E, B2B).</summary>
+public class ScenarioComparisonDto
+{
+    public string ScenarioCode { get; set; } = string.Empty;
+    public string Title { get; set; } = string.Empty;
+    public int PackSize { get; set; }
+    public decimal UnitLandedCostVnd { get; set; }
+    public decimal SalePriceVnd { get; set; }
+    public decimal PlatformAndAdsCostVnd { get; set; }
+    public decimal ReturnLossVnd { get; set; }
+    public decimal NetProfitPerOrderVnd { get; set; }
+    public decimal NetMarginPct { get; set; }
+    public string Verdict { get; set; } = string.Empty;
+    public string KeyInsight { get; set; } = string.Empty;
+}
+
+/// <summary>Điểm nghẽn 1-2 sao thực tế từ khách hàng Việt Nam và cách tạo lợi thế cạnh tranh.</summary>
+public class BuyerPainPointDto
+{
+    public string Complaint { get; set; } = string.Empty;
+    public string FrequencyLabel { get; set; } = string.Empty;
+    public string WinningCounterMove { get; set; } = string.Empty;
+}
+
+/// <summary>Khung pháp lý nhập khẩu, thuế GTGT/C/O Form E, kiểm tra chuyên ngành QCVN và phí sàn 2025-2026.</summary>
+public class ComplianceOpsDto
+{
+    public string HsCodeHint { get; set; } = string.Empty;
+    public string ImportDutyMfnVsFormE { get; set; } = string.Empty;
+    public string SpecializedInspection { get; set; } = string.Empty;
+    public string ShopeeFee2026 { get; set; } = string.Empty;
+    public string TikTokFee2026 { get; set; } = string.Empty;
+    public string LazadaFee2026 { get; set; } = string.Empty;
+    public string TypicalCodReturnBand { get; set; } = string.Empty;
+    public string PackagingAndWarrantyNote { get; set; } = string.Empty;
+}
+
+/// <summary>Liên kết tìm kiếm trực tiếp đa sàn được URL-encode sẵn.</summary>
+public class LiveSearchLinkDto
+{
+    public string Platform { get; set; } = string.Empty;
+    public string Label { get; set; } = string.Empty;
+    public string Url { get; set; } = string.Empty;
+    public string Purpose { get; set; } = string.Empty;
+}
+
+/// <summary>Tín hiệu tin tức/giá cả thị trường thu thập từ Google News VN RSS hoặc dữ liệu nền.</summary>
+public class CompetitorLiveSignalDto
+{
+    public string Title { get; set; } = string.Empty;
+    public string Source { get; set; } = string.Empty;
+    public string Url { get; set; } = string.Empty;
+    public string SignalTag { get; set; } = string.Empty;
+    public DateTime PublishedAtUtc { get; set; }
+}
+
+/// <summary>Kết quả dò đối thủ &amp; tín hiệu thị trường 2025-2026 cho từ khóa/ngành hàng.</summary>
+public class CompetitorProbeResponseDto
+{
+    public string Query { get; set; } = string.Empty;
+    public string MatchedCategory { get; set; } = string.Empty;
+    public DateTime FetchedAtUtc { get; set; }
+    public bool IsLive { get; set; }
+    public string LiveSourceSummary { get; set; } = string.Empty;
+    public List<CompetitorBenchmarkDto> Competitors { get; set; } = new();
+    public List<CompetitorLiveSignalDto> LiveSignals { get; set; } = new();
+    public ComplianceOpsDto MarketBaseline { get; set; } = new();
+    public List<LiveSearchLinkDto> SearchLinks { get; set; } = new();
 }
 
 /// <summary>Đối chiếu giá và độ tin cậy nguồn hàng đa nền tảng (1688, Taobao, TikTok, Shopee, Tổng kho VN).</summary>
