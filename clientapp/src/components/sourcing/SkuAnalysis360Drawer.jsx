@@ -230,16 +230,24 @@ export default function SkuAnalysis360Drawer({
     const packShipVnd = channel === 'ads_landing' ? 26000 : 2000;
     const returnLossBase = channel === 'ads_landing' ? 28000 : channel === 'shopee_search' ? 3000 : 18000;
 
-    const toEcon = (be, fallback) =>
-      be
-        ? {
-            salePrice: Number(be.salePriceVnd || 0),
-            totalLanded: Number(be.unitLandedCostVnd || 0) * Math.max(1, Number(be.packSize || 1)),
-            netProfit: Number(be.netProfitPerOrderVnd || 0),
-            netMarginPct: Number(be.netMarginPct || 0),
-            returnLoss: Number(be.returnLossVnd || 0)
-          }
-        : fallback;
+    const toEcon = (be, fallback) => {
+      if (!be) return fallback;
+      const orderRevenue = Number(be.salePriceVnd || 0);
+      const orderLanded = Number(be.unitLandedCostVnd || 0) * Math.max(1, Number(be.packSize || 1));
+      const netProfit = Number(be.netProfitPerOrderVnd || 0);
+      const netMarginPct = Number(be.netMarginPct || 0);
+      const roiPct = orderLanded > 0 ? Number(((netProfit / orderLanded) * 100).toFixed(1)) : 0;
+      const priceMultiple = orderLanded > 0 ? Number((orderRevenue / orderLanded).toFixed(2)) : 0;
+      return {
+        orderRevenue,
+        orderLanded,
+        netProfit,
+        netMarginPct,
+        roiPct,
+        priceMultiple,
+        returnLoss: Number(be.returnLossVnd || 0)
+      };
+    };
 
     const s1Fallback = computeScenarioEconomics({
       landedVnd: retailLanded,
@@ -287,7 +295,9 @@ export default function SkuAnalysis360Drawer({
       returnRatePct: 1.5,
       codReturnLossVnd: 0
     });
-    const s4 = toEcon(byCode('SC-B2B'), s4Fallback);
+    const beB2b = byCode('SC-B2B');
+    const b2bQty = Math.max(1, Number(beB2b?.packSize || 50));
+    const s4 = toEcon(beB2b, s4Fallback);
 
     return [
       {
@@ -319,12 +329,12 @@ export default function SkuAnalysis360Drawer({
       },
       {
         id: 'b2b-lot',
-        title: '4. Lô B2B Doanh nghiệp / Quà tặng (20 bộ)',
+        title: `4. Lô B2B Doanh nghiệp / Quà tặng (${b2bQty} sp)`,
         badge: '0% Phí sàn',
         badgeTone: 'success',
         desc: 'Bán sỉ/in logo doanh nghiệp qua Email & Zalo; không mất 14% phí sàn, hoàn đơn ~1%.',
         econ: s4,
-        extra: `Lãi cả đơn B2B 20 sp: ${fmtMoney(s4.netProfit)}`
+        extra: `Lãi cả đơn B2B ${b2bQty} sp: ${fmtMoney(s4.netProfit)}`
       }
     ];
   }, [offer, channel, returnRatePct, comboQty, comboSalePrice, simAdsPct, simReturnPct]);
