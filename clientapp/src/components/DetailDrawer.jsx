@@ -1,0 +1,53 @@
+import React, { useEffect } from 'react';
+import Icon from './Icons';
+
+export default function DetailDrawer({ open, onClose, eyebrow, title, subtitle, badge, children, footer }) {
+  useEffect(() => {
+    if (!open) return undefined;
+    function onKeyDown(e) {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
+
+  if (!open) return null;
+
+  return (
+    <div className="drawer-backdrop" onClick={onClose} role="presentation">
+      <aside
+        className="drawer-panel"
+        role="dialog"
+        aria-modal="true"
+        aria-label={title || 'Chi tiết bản ghi'}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="drawer-header">
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <div className="row" style={{ gap: 6, marginBottom: 4 }}>
+              {eyebrow && <span className="drawer-eyebrow">{eyebrow}</span>}
+              {badge}
+            </div>
+            <h2 className="drawer-title">{title}</h2>
+            {subtitle && <div className="drawer-subtitle">{subtitle}</div>}
+          </div>
+          <button
+            type="button"
+            className="btn gray xs drawer-close"
+            onClick={onClose}
+            aria-label="Đóng chi tiết"
+            title="Đóng (ESC)"
+          >
+            <Icon name="x" size={16} />
+          </button>
+        </div>
+
+        <div className="drawer-body">{children}</div>
+
+        {footer && <div className="drawer-footer">{footer}</div>}
+      </aside>
+    </div>
+  );
+}

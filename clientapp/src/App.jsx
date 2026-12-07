@@ -3,6 +3,7 @@ import Topbar, { TOP_TABS } from './components/Topbar';
 import Sidebar from './components/Sidebar';
 import CommandPalette from './components/CommandPalette';
 import Toast from './components/Toast';
+import Icon from './components/Icons';
 import DashboardPage from './pages/DashboardPage';
 import JobsPage from './pages/JobsPage';
 import PartTimeEmailPage from './pages/PartTimeEmailPage';
@@ -58,42 +59,40 @@ export default function App() {
     dashboard: {
       title: 'Tổng quan Điều hành',
       items: [
-        { id: 'overview', label: 'Command Dashboard', icon: '🏠' },
-        { id: 'quick-jobs', label: 'Chạy nhanh Job', icon: '⚡', count: kpis.activeJobs },
-        { id: 'quick-wf', label: 'Chạy nhanh Workflow', icon: '🔄', count: kpis.activeWorkflows }
+        { id: 'overview', label: 'Bảng điều khiển', iconName: 'dashboard' },
+        { id: 'launchpad', label: 'Chạy nhanh 1 chạm', iconName: 'zap', count: (kpis.activeJobs || 0) + (kpis.activeWorkflows || 0) }
       ]
     },
     jobs: {
       title: 'Quản lý Job Cá nhân',
       items: [
-        { id: 'scheduler', label: 'Lập lịch & Runner', icon: '⏱️', count: kpis.totalJobs },
-        { id: 'logs', label: 'Lịch sử thực thi', icon: '📜', count: kpis.totalJobRuns },
-        { id: 'macro', label: 'Job Quét Kinh tế Vĩ mô', icon: '🌐' }
+        { id: 'scheduler', label: 'Lập lịch & Danh sách Job', iconName: 'clock', count: kpis.totalJobs },
+        { id: 'logs', label: 'Lịch sử thực thi', iconName: 'history', count: kpis.totalJobRuns },
+        { id: 'macro', label: 'Quét Kinh tế Vĩ mô', iconName: 'globe' }
       ]
     },
     'parttime-email': {
       title: 'Việc làm & Email',
       items: [
-        { id: 'all', label: 'Toàn bộ Radar & Email', icon: '🎯' },
-        { id: 'job-radar', label: 'Radar Part-time / Remote', icon: '💼', count: kpis.totalLeads },
-        { id: 'email-campaigns', label: 'Chiến dịch Email & Mẫu', icon: '✉️', count: kpis.contactsCount }
+        { id: 'job-radar', label: 'Radar Việc Part-time', iconName: 'briefcase', count: kpis.totalLeads },
+        { id: 'email-campaigns', label: 'Chiến dịch Email', iconName: 'mail', count: kpis.emailLogsCount },
+        { id: 'contacts-templates', label: 'Danh bạ & Mẫu Email', iconName: 'users', count: kpis.contactsCount }
       ]
     },
     workflows: {
       title: 'Workflow TMĐT',
       items: [
-        { id: 'studio', label: 'Tất cả Studio & SKU', icon: '⚙️', count: kpis.activeWorkflows },
-        { id: 'sku-profit', label: 'Tính Lãi ròng SKU', icon: '🧮' },
-        { id: 'orders', label: 'Đơn hàng Đa kênh', icon: '🧾', count: kpis.pendingOrders },
-        { id: 'wf-logs', label: 'Nhật ký Workflow', icon: '📋', count: kpis.totalWorkflowRuns }
+        { id: 'studio', label: 'Studio Workflow TMĐT', iconName: 'gitBranch', count: kpis.activeWorkflows },
+        { id: 'sku-profit', label: 'Danh mục SKU & Lãi ròng', iconName: 'package' },
+        { id: 'orders', label: 'Đơn hàng Đa kênh', iconName: 'shoppingBag', count: kpis.pendingOrders },
+        { id: 'wf-logs', label: 'Nhật ký Workflow', iconName: 'listChecks', count: kpis.totalWorkflowRuns }
       ]
     },
     utilities: {
       title: 'Tiện ích & API Free',
       items: [
-        { id: 'all-utils', label: 'API Free & Ghi chú', icon: '🧰' },
-        { id: 'free-apis', label: 'Kho API Key Free ($0)', icon: '🔑', count: 12 },
-        { id: 'notes', label: 'Ghi chú nhanh cá nhân', icon: '📌' }
+        { id: 'free-apis', label: 'Kho API Miễn phí ($0)', iconName: 'key', count: 12 },
+        { id: 'notes', label: 'Ghi chú cá nhân', iconName: 'stickyNote' }
       ]
     }
   }), [kpis]);
@@ -105,14 +104,20 @@ export default function App() {
   }
 
   const commands = [
-    { id: 'cmd-dash', label: 'Về Tổng quan (Command Dashboard)', hint: 'Tổng quan', action: () => handleSelectTab('dashboard', 'overview') },
-    { id: 'cmd-jobs', label: 'Mở Quản lý Job & Lịch sử chạy', hint: 'Quản lý Job', action: () => handleSelectTab('jobs', 'scheduler') },
-    { id: 'cmd-radar', label: 'Mở Radar Việc làm Part-time / Remote', hint: 'Việc làm', action: () => handleSelectTab('parttime-email', 'job-radar') },
-    { id: 'cmd-email', label: 'Mở Chiến dịch Email Khách hàng & Dry-Run', hint: 'Email Studio', action: () => handleSelectTab('parttime-email', 'email-campaigns') },
-    { id: 'cmd-wf', label: 'Mở Studio Workflow Kinh doanh TMĐT', hint: 'Workflow TMĐT', action: () => handleSelectTab('workflows', 'studio') },
-    { id: 'cmd-sku', label: 'Mở Máy tính Lãi ròng SKU TMĐT', hint: 'Lãi ròng SKU', action: () => handleSelectTab('workflows', 'sku-profit') },
-    { id: 'cmd-api', label: 'Mở Kho API Free ($0/tháng): Bản đồ, CloudAMQP, Brevo', hint: 'API Free', action: () => handleSelectTab('utilities', 'free-apis') },
-    { id: 'cmd-notes', label: 'Mở Sổ Ghi chú nhanh cá nhân', hint: 'Ghi chú', action: () => handleSelectTab('utilities', 'notes') }
+    { id: 'cmd-dash', label: 'Bảng điều khiển Tổng quan', hint: 'Tổng quan', iconName: 'dashboard', action: () => handleSelectTab('dashboard', 'overview') },
+    { id: 'cmd-launch', label: 'Chạy nhanh 1 chạm (Launchpad)', hint: 'Tổng quan', iconName: 'zap', action: () => handleSelectTab('dashboard', 'launchpad') },
+    { id: 'cmd-jobs', label: 'Lập lịch & Danh sách Job', hint: 'Quản lý Job', iconName: 'clock', action: () => handleSelectTab('jobs', 'scheduler') },
+    { id: 'cmd-job-logs', label: 'Lịch sử thực thi Job', hint: 'Quản lý Job', iconName: 'history', action: () => handleSelectTab('jobs', 'logs') },
+    { id: 'cmd-macro', label: 'Quét Kinh tế Vĩ mô', hint: 'Quản lý Job', iconName: 'globe', action: () => handleSelectTab('jobs', 'macro') },
+    { id: 'cmd-radar', label: 'Radar Việc Part-time / Remote', hint: 'Việc làm & Email', iconName: 'briefcase', action: () => handleSelectTab('parttime-email', 'job-radar') },
+    { id: 'cmd-email', label: 'Chiến dịch Email & Sandboxed Preview', hint: 'Việc làm & Email', iconName: 'mail', action: () => handleSelectTab('parttime-email', 'email-campaigns') },
+    { id: 'cmd-contacts', label: 'Danh bạ Khách hàng & Mẫu Email', hint: 'Việc làm & Email', iconName: 'users', action: () => handleSelectTab('parttime-email', 'contacts-templates') },
+    { id: 'cmd-wf', label: 'Studio Workflow TMĐT', hint: 'Workflow TMĐT', iconName: 'gitBranch', action: () => handleSelectTab('workflows', 'studio') },
+    { id: 'cmd-sku', label: 'Danh mục SKU & Mô phỏng Lãi ròng', hint: 'Workflow TMĐT', iconName: 'package', action: () => handleSelectTab('workflows', 'sku-profit') },
+    { id: 'cmd-orders', label: 'Đơn hàng Đa kênh', hint: 'Workflow TMĐT', iconName: 'shoppingBag', action: () => handleSelectTab('workflows', 'orders') },
+    { id: 'cmd-wf-logs', label: 'Nhật ký Workflow TMĐT', hint: 'Workflow TMĐT', iconName: 'listChecks', action: () => handleSelectTab('workflows', 'wf-logs') },
+    { id: 'cmd-api', label: 'Kho API Miễn phí ($0)', hint: 'Tiện ích & API Free', iconName: 'key', action: () => handleSelectTab('utilities', 'free-apis') },
+    { id: 'cmd-notes', label: 'Ghi chú & Checklist cá nhân', hint: 'Tiện ích & API Free', iconName: 'stickyNote', action: () => handleSelectTab('utilities', 'notes') }
   ];
 
   const activeMenu = subMenus[activeTab] || subMenus.dashboard;
@@ -147,11 +152,13 @@ export default function App() {
               <strong>{activeSubLabel}</strong>
             </div>
             <div className="row">
-              <span className="badge primary">
-                {health.dbConnected ? '● DB Connected' : '○ DB Warmup'} ({health.provider})
+              <span className={`badge ${health.dbConnected ? 'primary' : 'warning'}`}>
+                <span className="dot-live" />
+                <span>{health.dbConnected ? 'DB Connected' : 'DB Warmup'} ({health.provider})</span>
               </span>
               <button type="button" className="btn ghost xs" onClick={refreshDashboard}>
-                ↻ Đồng bộ số liệu
+                <Icon name="refresh" size={13} />
+                <span>Đồng bộ số liệu</span>
               </button>
             </div>
           </div>
@@ -159,6 +166,7 @@ export default function App() {
           <div className="content-body">
             {activeTab === 'dashboard' && (
               <DashboardPage
+                subView={subView}
                 data={dashData}
                 onRefresh={refreshDashboard}
                 onNavigate={handleSelectTab}

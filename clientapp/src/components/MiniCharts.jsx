@@ -23,7 +23,7 @@ export function ChannelRevenueChart({ channelStats = [] }) {
                 {fmtMoney(c.revenue)} · <strong style={{ color: 'var(--ok)' }}>+{fmtMoney(c.netProfit)}</strong> ({profitPct}%)
               </span>
             </div>
-            <div style={{ height: 10, borderRadius: 99, background: '#f1f5f9', overflow: 'hidden', position: 'relative' }}>
+            <div style={{ height: 9, borderRadius: 99, background: '#f1f5f9', overflow: 'hidden', position: 'relative' }}>
               <div
                 style={{
                   width: `${revPct}%`,
@@ -56,14 +56,15 @@ export function JobWorkflowSparkBars({ jobs = [], workflows = [] }) {
         <span className="badge primary">Job chạy: {totalJobRuns} lượt</span>
         <span className="badge success">Workflow chạy: {totalWfRuns} lượt</span>
       </div>
-      <svg viewBox="0 0 360 110" width="100%" height="110" style={{ display: 'block' }}>
+      <svg viewBox="0 0 360 110" width="100%" height="110" style={{ display: 'block' }} role="img" aria-label="Biểu đồ tần suất chạy Job và Workflow">
         {jobs.slice(0, 6).map((j, idx) => {
           const h = Math.max(10, Math.round(((j.totalRuns || 1) / maxVal) * 72));
           const x = 10 + idx * 28;
           return (
             <g key={`j-${j.id}`}>
-              <rect x={x} y={84 - h} width={18} height={h} rx={4} fill="#0f766e" opacity="0.9" />
-              <text x={x + 9} y={100} textAnchor="middle" fontSize="9" fill="#64748b">J{idx + 1}</text>
+              <title>{`${j.name}: ${j.totalRuns || 0} lượt`}</title>
+              <rect x={x} y={84 - h} width={18} height={h} rx={4} fill="#0f766e" opacity="0.92" />
+              <text x={x + 9} y={100} textAnchor="middle" fontSize="9.5" fill="#64748b">J{idx + 1}</text>
             </g>
           );
         })}
@@ -73,8 +74,9 @@ export function JobWorkflowSparkBars({ jobs = [], workflows = [] }) {
           const x = 198 + idx * 30;
           return (
             <g key={`w-${w.id}`}>
+              <title>{`${w.name}: ${w.totalRuns || 0} lượt`}</title>
               <rect x={x} y={84 - h} width={20} height={h} rx={4} fill="#14b8a6" />
-              <text x={x + 10} y={100} textAnchor="middle" fontSize="9" fill="#64748b">W{idx + 1}</text>
+              <text x={x + 10} y={100} textAnchor="middle" fontSize="9.5" fill="#64748b">W{idx + 1}</text>
             </g>
           );
         })}

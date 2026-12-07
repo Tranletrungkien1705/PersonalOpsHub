@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import Icon from './Icons';
 
 export default function CommandPalette({ open, onClose, commands }) {
   const [query, setQuery] = useState('');
@@ -21,21 +22,27 @@ export default function CommandPalette({ open, onClose, commands }) {
 
   return (
     <div className="modal-bg" onClick={onClose}>
-      <div className="modal cmd-modal" onClick={(e) => e.stopPropagation()}>
-        <input
-          ref={inputRef}
-          className="cmd-input"
-          placeholder="Gõ lệnh, tên trang, hoặc tác vụ muốn chạy ngay..."
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Escape') onClose();
-            if (e.key === 'Enter' && list.length > 0) {
-              list[0].action();
-              onClose();
-            }
-          }}
-        />
+      <div className="modal cmd-modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="Bảng lệnh nhanh">
+        <div className="cmd-head">
+          <Icon name="search" size={16} className="muted" />
+          <input
+            ref={inputRef}
+            className="cmd-input"
+            placeholder="Gõ lệnh, tên màn hình hoặc nghiệp vụ..."
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') onClose();
+              if (e.key === 'Enter' && list.length > 0) {
+                list[0].action();
+                onClose();
+              }
+            }}
+          />
+          <button type="button" className="btn gray xs" onClick={onClose} aria-label="Đóng">
+            <Icon name="x" size={14} />
+          </button>
+        </div>
         <div className="cmd-list">
           {list.length === 0 ? (
             <div className="muted" style={{ padding: 14 }}>Không tìm thấy lệnh phù hợp.</div>
@@ -50,7 +57,10 @@ export default function CommandPalette({ open, onClose, commands }) {
                   onClose();
                 }}
               >
-                <span>{cmd.label}</span>
+                <span className="row" style={{ gap: 8 }}>
+                  <Icon name={cmd.iconName || 'zap'} size={15} />
+                  <span>{cmd.label}</span>
+                </span>
                 <span className="badge secondary">{cmd.hint}</span>
               </button>
             ))

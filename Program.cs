@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
+using Microsoft.AspNetCore.HttpOverrides;
 using PersonalOpsHub.Data;
 using PersonalOpsHub.Interfaces;
 using PersonalOpsHub.Services;
@@ -60,6 +61,13 @@ builder.Services.AddHttpClient("ExternalOps", client =>
     }
 });
 
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.KnownNetworks.Clear();
+    options.KnownProxies.Clear();
+});
+
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
@@ -69,6 +77,8 @@ builder.Services.AddCors(opt =>
 });
 
 var app = builder.Build();
+
+app.UseForwardedHeaders();
 
 static async Task InitializeDatabaseAsync(IServiceProvider services, ILogger logger)
 {
