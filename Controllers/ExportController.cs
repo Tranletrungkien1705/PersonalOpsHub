@@ -1,3 +1,4 @@
+using System.Text;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using PersonalOpsHub.Data;
@@ -14,13 +15,22 @@ public class ExportController : ControllerBase
 {
     private const string XlsxMimeType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
     private const string PdfMimeType = "application/pdf";
+    private const string XmlMimeType = "application/xml";
 
+    private readonly AppDbContext _db;
     private readonly OpsExportService _export;
+    private readonly Tt78HiloXmlService _tt78Xml;
     private readonly DatabaseReadyState _readyState;
 
-    public ExportController(OpsExportService export, DatabaseReadyState readyState)
+    public ExportController(
+        AppDbContext db,
+        OpsExportService export,
+        Tt78HiloXmlService tt78Xml,
+        DatabaseReadyState readyState)
     {
+        _db = db;
         _export = export;
+        _tt78Xml = tt78Xml;
         _readyState = readyState;
     }
 
@@ -116,6 +126,45 @@ public class ExportController : ControllerBase
 
         var fileName = $"PersonalOps_QuyetToanLo_{id}_{DateTime.UtcNow.AddHours(7):yyyyMMdd}.pdf";
         return File(bytes, PdfMimeType, fileName);
+    }
+
+    [HttpGet("batches/{id:int}/tt78-hilo.xml")]
+    [AllowAnonymous]
+    public async Task<IActionResult> ExportBatchTt78HiloXml(int id, CancellationToken ct = default)
+    {
+        if (!_readyState.IsReady)
+        {
+            return StatusCode(StatusCodes.Status503ServiceUnavailable,
+                new { message = "Cơ sở dữ liệu đang khởi tạo, vui lòng thử lại sau vài giây." });
+        }
+
+        var result = await _tt78Xml.BuildForBatchAsync(_db, id, ct);
+        if (result == null)
+        {
+            return NotFound(new { message = $"Không tìm thấy lô hàng #{id}." });
+        }
+
+        var fileName = $"PersonalOps_TT78_Hilo_{result.DocumentCode}.xml";
+        return File(Encoding.UTF8.GetBytes(result.Xml), XmlMimeType, fileName);
+    }
+
+    [HttpGet("batches/{id:int}/tt78-hilo-preview")]
+    [AllowAnonymous]
+    public async Task<IActionResult> PreviewBatchTt78Hilo(int id, CancellationToken ct = default)
+    {
+        if (!_readyState.IsReady)
+        {
+            return StatusCode(StatusCodes.Status503ServiceUnavailable,
+                new { message = "Cơ sở dữ liệu đang khởi tạo, vui lòng thử lại sau vài giây." });
+        }
+
+        var result = await _tt78Xml.BuildForBatchAsync(_db, id, ct);
+        if (result == null)
+        {
+            return NotFound(new { message = $"Không tìm thấy lô hàng #{id}." });
+        }
+
+        return Ok(result);
     }
 
     [HttpGet("playbooks-law.pdf")]

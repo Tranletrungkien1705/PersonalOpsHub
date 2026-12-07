@@ -44,6 +44,7 @@ builder.Services.AddScoped<IJobRunnerService, JobRunnerService>();
 builder.Services.AddScoped<IWorkflowEngineService, WorkflowEngineService>();
 builder.Services.AddScoped<EcosystemBridgeService>();
 builder.Services.AddScoped<OpsExportService>();
+builder.Services.AddSingleton<Tt78HiloXmlService>();
 
 // Lưu trữ DataProtection Keys bền vững trong Neon PostgreSQL / SQLite qua Render Free restarts
 builder.Services.AddSingleton<IXmlRepository, DbXmlKeyRepository>();

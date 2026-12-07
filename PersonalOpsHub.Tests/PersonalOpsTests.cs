@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
+using System.Xml;
 using ClosedXML.Excel;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -2797,5 +2798,71 @@ public class PersonalOpsTests
     {
         Assert.True(bytes.Length >= 5);
         Assert.Equal("%PDF-", Encoding.ASCII.GetString(bytes, 0, 5));
+    }
+
+    [Fact]
+    public void NumberToVietnameseWords_FormatsExactCurrencyText()
+    {
+        Assert.Equal("Bốn trăm bốn mươi chín nghìn đồng chẵn./.", Tt78HiloXmlService.NumberToVietnameseWords(449_000));
+        Assert.Equal("Một triệu không trăm linh năm nghìn đồng chẵn./.", Tt78HiloXmlService.NumberToVietnameseWords(1_005_000));
+        Assert.Equal("Không đồng chẵn./.", Tt78HiloXmlService.NumberToVietnameseWords(0));
+    }
+
+    [Fact]
+    public async Task Tt78HiloEndpoints_GenerateSignedXmlAndPassAll12Checks_ForBatches()
+    {
+        var testDbPath = Path.Combine(Path.GetTempPath(), $"personalops_tt78_{Guid.NewGuid():N}.db");
+        try
+        {
+            await using var factory = CreateTestFactory(testDbPath);
+            using var anon = factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false });
+
+            var ledgerJson = await anon.GetFromJsonAsync<JsonElement>("/api/v1/ledger/batches");
+            var firstBatchId = ledgerJson.GetProperty("batches")[0].GetProperty("id").GetInt32();
+
+            // 1. Batch XML
+            var xmlResp = await anon.GetAsync($"/api/v1/export/batches/{firstBatchId}/tt78-hilo.xml");
+            Assert.Equal(HttpStatusCode.OK, xmlResp.StatusCode);
+            Assert.Equal("application/xml", xmlResp.Content.Headers.ContentType?.MediaType);
+            var xmlStr = await xmlResp.Content.ReadAsStringAsync();
+
+            var xmlDoc = new XmlDocument { PreserveWhitespace = true };
+            xmlDoc.LoadXml(xmlStr);
+            Assert.Equal("HDon", xmlDoc.DocumentElement?.Name);
+            Assert.Equal("2.1.0", xmlDoc.SelectSingleNode("/HDon/DLHDon/TTChung/PBan")?.InnerText);
+            Assert.NotNull(xmlDoc.SelectSingleNode("/HDon/DSCKS/NBan/*[local-name()='Signature']"));
+            var words = xmlDoc.SelectSingleNode("/HDon/DLHDon/NDHDon/TToan/TgTTTBChu")?.InnerText ?? string.Empty;
+            Assert.Contains("đồng", words, StringComparison.OrdinalIgnoreCase);
+
+            Assert.Equal(HttpStatusCode.NotFound, (await anon.GetAsync("/api/v1/export/batches/999999/tt78-hilo.xml")).StatusCode);
+
+            // 2. Batch Preview JSON
+            var previewResp = await anon.GetAsync($"/api/v1/export/batches/{firstBatchId}/tt78-hilo-preview");
+            Assert.Equal(HttpStatusCode.OK, previewResp.StatusCode);
+            using var pDoc = JsonDocument.Parse(await previewResp.Content.ReadAsStringAsync());
+            var root = pDoc.RootElement;
+            Assert.True(root.GetProperty("valid").GetBoolean());
+            Assert.True(root.GetProperty("signatureVerified").GetBoolean());
+            Assert.Equal("https://uatapitctn.hilo.com.vn/api/einvoicesolution/send", root.GetProperty("hiloEndpoint").GetString());
+
+            var checks = root.GetProperty("checks");
+            Assert.Equal(12, checks.GetArrayLength());
+            foreach (var check in checks.EnumerateArray())
+            {
+                Assert.True(check.GetProperty("passed").GetBoolean());
+            }
+
+            var env = root.GetProperty("hiloEnvelope");
+            Assert.Equal("2.1.0", env.GetProperty("PBan").GetString());
+            Assert.Equal(200, env.GetProperty("MLTDiep").GetInt32());
+            Assert.Equal(1, env.GetProperty("SLuong").GetInt32());
+            Assert.Equal(1, env.GetProperty("XmlData").GetArrayLength());
+            Assert.False(string.IsNullOrWhiteSpace(env.GetProperty("XmlData")[0].GetProperty("Xml").GetString()));
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (File.Exists(testDbPath)) File.Delete(testDbPath);
+        }
     }
 }

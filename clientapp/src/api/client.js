@@ -290,6 +290,8 @@ export const api = {
       downloadBinaryFile(`/api/v1/export/ledger.xlsx${buildQueryString(params)}`, 'PersonalOps_SoCaiLoHang.xlsx'),
     batchPnlPdf: (id) =>
       downloadBinaryFile(`/api/v1/export/batches/${id}/pnl.pdf`, `PersonalOps_QuyetToanLo_${id}.pdf`),
+    batchTt78XmlUrl: (id) => `/api/v1/export/batches/${id}/tt78-hilo.xml`,
+    batchTt78Preview: (id) => request(`/api/v1/export/batches/${id}/tt78-hilo-preview`),
     playbooksLawPdf: () =>
       downloadBinaryFile('/api/v1/export/playbooks-law.pdf', 'PersonalOps_SoTay_12Playbook_Luat2026.pdf'),
     jobsXlsx: () =>
