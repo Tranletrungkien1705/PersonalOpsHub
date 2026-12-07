@@ -5,7 +5,7 @@ namespace PersonalOpsHub.Services;
 
 /// <summary>
 /// Tính toán Unit Economics thực chiến TQ -> VN (1688, Tổng kho VN, TikTok Affiliate, Shopee Search, Ads Landing Page)
-/// áp dụng biểu phí sàn 2025–2026 (hoa hồng theo ngành + 6% phí xử lý giao dịch + 3.000đ phí hạ tầng/xử lý đơn + 2.000đ PiShip Shopee),
+/// áp dụng biểu phí sàn 2025–2026 (hoa hồng theo ngành + 6% phí xử lý giao dịch + 3.000đ phí hạ tầng/xử lý đơn + 2.000đ PiShip Shopee + 18% KOC/GMV Max TikTok / 12% Ads+Voucher Xtra Shopee),
 /// phân bổ đúng phí ship nội địa TQ theo số lượng đơn mẫu/lô thay vì dồn 100% lên 1 đơn vị nhỏ.
 /// </summary>
 public class SourcingCalculatorService : ISourcingCalculatorService
@@ -81,12 +81,12 @@ public class SourcingCalculatorService : ISourcingCalculatorService
                     or "Đồ chơi Giáo dục & STEM" or "Quà tặng Doanh nghiệp B2B" => 0.130m,
                 "Thời trang & Phụ kiện (Không size)" => 0.135m,
                 "Vật dụng văn phòng" => 0.140m,
-                "Chăm sóc cá nhân" => 0.160m,
+                "Chăm sóc cá nhân" => 0.155m,
                 _ => 0.135m
             };
 
-            // Shopee 2025-2026: Commission (đã gộp FSX) + 6% phí giao dịch + 3.000đ hạ tầng + 2.000đ PiShip (khách trả ship chiều đi, shop chịu 2.000đ đóng gói; PiShip miễn 100% ship hoàn, giữ 3.000đ hao hụt kiểm hoàn)
-            return new ChannelCostProfile(commission + 0.06m, 5000m, 0.06m, 2000m, 3000m);
+            // Shopee 2025-2026: Commission (3.5%-15.5%) + 6% phí giao dịch + 3.000đ hạ tầng + 2.000đ PiShip + 12% Shopee Ads & Voucher Xtra (8% Ads + 4% Voucher) + 2.000đ đóng gói + 3.000đ hao hụt kiểm hoàn
+            return new ChannelCostProfile(commission + 0.06m, 5000m, 0.12m, 2000m, 3000m);
         }
 
         // tiktok_affiliate (TikTok Shop VN 2025-2026)
@@ -103,8 +103,8 @@ public class SourcingCalculatorService : ISourcingCalculatorService
             _ => 0.135m
         };
 
-        // TikTok Shop 2025-2026: Commission + 6% phí giao dịch + 3.000đ phí xử lý đơn hàng (khách trả ship chiều đi, shop chịu 2.000đ đóng gói + 18.000đ ship hoàn Non-Mall)
-        return new ChannelCostProfile(ttCommission + 0.06m, 3000m, 0.08m, 2000m, 18000m);
+        // TikTok Shop 2025-2026: Commission (8.5%-15%) + 6% phí giao dịch + 3.000đ phí xử lý đơn hàng + 18% KOC Affiliate & GMV Max Ads (10% KOC + 8% Ads/Voucher) + 2.000đ đóng gói + 18.000đ ship hoàn Non-Mall
+        return new ChannelCostProfile(ttCommission + 0.06m, 3000m, 0.18m, 2000m, 18000m);
     }
 
     public SupplierOfferEvaluatedDto Evaluate(SupplierOffer offer, SourcingEvalOptions options)

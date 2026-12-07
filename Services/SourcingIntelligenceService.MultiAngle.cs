@@ -729,11 +729,13 @@ public sealed partial class SourcingIntelligenceService
             returnRate,
             offer.IsRedOceanTrap);
 
-        // 2. SC-COMBO (Đóng hộp 20 cho hàng <25k, set 3 cho <120k, combo 2 cho >=120k)
-        var comboPack = salePrice < 25000m ? 20 : (salePrice < 120000m ? 3 : 2);
-        var comboSale = salePrice < 25000m
-            ? Math.Max(99000m, Math.Round(salePrice * 20m / 1000m, 0) * 1000m - 1000m)
-            : Math.Round(salePrice * comboPack * 0.88m / 1000m, 0) * 1000m - 1000m;
+        // 2. SC-COMBO (Đóng hộp 24 cho hàng <10k, hộp 12 cho <25k, set 3 cho <120k, combo 2 cho >=120k)
+        var comboPack = salePrice < 10000m ? 24 : (salePrice < 25000m ? 12 : (salePrice < 120000m ? 3 : 2));
+        var comboSale = salePrice < 10000m
+            ? Math.Max(129000m, Math.Round(salePrice * comboPack / 1000m, 0) * 1000m - 1000m)
+            : (salePrice < 25000m
+                ? Math.Max(119000m, Math.Round(salePrice * comboPack * 0.92m / 1000m, 0) * 1000m - 1000m)
+                : Math.Round(salePrice * comboPack * 0.88m / 1000m, 0) * 1000m - 1000m);
         var unitForCombo = comboPack >= 10 ? dto.LandedCostBulkVnd : Math.Round(dto.LandedCostRetailVnd * 0.94m, 0, MidpointRounding.AwayFromZero);
         var comboLandedTotal = Math.Round(unitForCombo * comboPack, 0, MidpointRounding.AwayFromZero);
         var scCombo = ComputeD2CScenario(

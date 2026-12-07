@@ -27,6 +27,22 @@ public static partial class SourcingSeeder
             await db.SaveChangesAsync(ct);
         }
 
+        const string trayNote = "Khay nhựa cồng kềnh 1.15kg: giá vốn lẻ sát giá sàn 69k, cộng phí sàn 20% + 3k hạ tầng + hoàn COD 15% chắc chắn lỗ nếu không đi cont ghép bộ.";
+        const string standNote = "AOV 39k quá thấp: phí hạ tầng 3.000đ + phí sàn 20% + Ads/KOC + hoàn COD 15% ăn sạch biên lợi nhuận.";
+        var staleTraps = await db.SupplierOffers
+            .Where(x => (x.SkuCode == "OFF-TRAP-TRAY" && x.Notes.Contains("~105k"))
+                     || (x.SkuCode == "OFF-TRAP-PLASTIC-STAND" && x.Notes.Contains("đóng gói 18k")))
+            .ToListAsync(ct);
+        if (staleTraps.Count > 0)
+        {
+            foreach (var trap in staleTraps)
+            {
+                trap.Notes = trap.SkuCode == "OFF-TRAP-TRAY" ? trayNote : standNote;
+                trap.UpdatedAt = now;
+            }
+            await db.SaveChangesAsync(ct);
+        }
+
         if (!await db.SourcingMarketScanLogs.AnyAsync(ct))
         {
             var initialHighlights = JsonSerializer.Serialize(new[]
@@ -201,7 +217,7 @@ public static partial class SourcingSeeder
             CostDownStrategy = "Hàng cồng kềnh tính thể tích (D*R*C/7000). Nếu lấy về VN bắt buộc tìm tổng kho Sán Đầu ghép cont hoặc xưởng nhựa Bình Dương.",
             ComboIdea = "Tránh cạnh tranh đơn lẻ 69k; chỉ dùng làm quà tặng kèm khi mua Kệ nâng màn hình.",
             IsRedOceanTrap = true,
-            Notes = "Landed cost lẻ ~105k (gồm ship nội địa TQ + 1.15kg cước lẻ) cao hơn hẳn giá TikTok Shop VN 69k.",
+            Notes = "Khay nhựa cồng kềnh 1.15kg: giá vốn lẻ sát giá sàn 69k, cộng phí sàn 20% + 3k hạ tầng + hoàn COD 15% chắc chắn lỗ nếu không đi cont ghép bộ.",
             UpdatedAt = now.AddHours(-3)
         },
         new()
@@ -230,7 +246,7 @@ public static partial class SourcingSeeder
             CostDownStrategy = "Shop Cross-border TQ bán thẳng 35k-39k freeship. Bỏ mã nhựa này, chuyển sang giá đỡ hợp kim nhôm CNC xoay 360 độ.",
             ComboIdea = "Không bán lẻ; chuyển sang Combo Lót bàn da + Giá đỡ nhôm CNC.",
             IsRedOceanTrap = true,
-            Notes = "AOV <100k đ không đủ gánh phí sàn 14% + đóng gói 18k + hoàn đơn 15%.",
+            Notes = "AOV 39k quá thấp: phí hạ tầng 3.000đ + phí sàn 20% + Ads/KOC + hoàn COD 15% ăn sạch biên lợi nhuận.",
             UpdatedAt = now.AddHours(-4)
         },
         new()

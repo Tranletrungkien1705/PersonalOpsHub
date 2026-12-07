@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../components/Icons';
 import KpiCard from '../components/KpiCard';
+import PaginationBar from '../components/PaginationBar';
 import ShipmentLedgerView from '../components/sourcing/ShipmentLedgerView';
 import PlaybooksEcosystemView from '../components/sourcing/PlaybooksEcosystemView';
 import MarketScannerWorkflowView from '../components/sourcing/MarketScannerWorkflowView';
@@ -221,6 +222,8 @@ export default function SuppliersSourcingPage({
   const [promotingId, setPromotingId] = useState(null);
 
   const [selectedOffer, setSelectedOffer] = useState(null);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(15);
   const [videoSkuCode, setVideoSkuCode] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState(null);
@@ -419,6 +422,10 @@ export default function SuppliersSourcingPage({
   }
 
   useEffect(() => {
+    setPage(1);
+  }, [categoryFilter, platformFilter, verdictFilter, sortBy, searchQuery, mode, channel]);
+
+  useEffect(() => {
     loadOffers(false);
     return () => {
       if (debounceRef.current) clearTimeout(debounceRef.current);
@@ -475,6 +482,14 @@ export default function SuppliersSourcingPage({
     []
   );
   const doneStepsCount = allChecklistSteps.filter((s) => Boolean(checklist[s.id])).length;
+
+  const totalSupplierItems = items.length;
+  const totalSupplierPages = Math.max(1, Math.ceil(totalSupplierItems / pageSize));
+  const currentPage = Math.min(page, totalSupplierPages);
+  const pagedItems = useMemo(() => {
+    const start = (currentPage - 1) * pageSize;
+    return items.slice(start, start + pageSize);
+  }, [items, currentPage, pageSize]);
 
   function openCreateModal() {
     if (!isAdmin) {
@@ -771,17 +786,17 @@ export default function SuppliersSourcingPage({
         <div className="econ-bar-item">
           <span className="econ-bar-label">Chế độ nhập &amp; cước TQ-VN</span>
           <select value={mode} onChange={(e) => setMode(e.target.value)} aria-label="Chế độ nhập hàng">
-            <option value="retail">Lẻ &lt;50kg (30.000đ/kg, phí 2%)</option>
-            <option value="bulk">Lô &gt;500kg (18.000đ/kg, -12% xưởng)</option>
-            <option value="vn_warehouse">Tổng kho VN / Ghép cont (16.000đ/kg)</option>
+            <option value="retail">Lẻ &lt;50kg (26k/kg · chia ship kiện)</option>
+            <option value="bulk">Lô &gt;500kg (18k/kg · giảm -12%)</option>
+            <option value="vn_warehouse">Tổng kho VN (Giao 24h)</option>
           </select>
         </div>
         <div className="econ-bar-item">
           <span className="econ-bar-label">Kênh bán &amp; Chi phí Ads</span>
           <select value={channel} onChange={(e) => setChannel(e.target.value)} aria-label="Kênh bán">
-            <option value="tiktok_affiliate">TikTok Shop / Affiliate (14% sàn + 8% Ads)</option>
-            <option value="shopee_search">Shopee VN (Phí 2026 + PiShip)</option>
-            <option value="ads_landing">Ads Landing Page (2% cổng TT + 26% Ads)</option>
+            <option value="tiktok_affiliate">TikTok Shop 2026 (HH + 6% + 3k + KOC/Ads 18%)</option>
+            <option value="shopee_search">Shopee VN 2026 (HH + 6% + 3k + PiShip + Ads 12%)</option>
+            <option value="ads_landing">Landing Page Ads (2% cổng + 26% Ads + 26k ship)</option>
           </select>
         </div>
         <div className="econ-bar-item">
@@ -951,6 +966,15 @@ export default function SuppliersSourcingPage({
         </div>
 
         <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+          <div className="card-header" style={{ padding: '11px 16px', marginBottom: 0 }}>
+            <h2 className="card-title" style={{ fontSize: 14 }}>
+              <Icon name="listChecks" size={15} />
+              <span>Danh sách Nguồn hàng &amp; Giá vốn ({totalSupplierItems} SKU)</span>
+            </h2>
+            <span className="badge primary tnum">
+              Trang {currentPage}/{totalSupplierPages} · {pageSize} SKU/trang
+            </span>
+          </div>
           <div className="table-wrap" style={{ border: 'none', borderRadius: 0 }}>
             <table className="sourcing-table">
               <thead>
@@ -966,7 +990,7 @@ export default function SuppliersSourcingPage({
                 </tr>
               </thead>
               <tbody>
-                {items.length === 0 ? (
+                {pagedItems.length === 0 ? (
                   <tr>
                     <td colSpan={8} className="center muted" style={{ padding: 28 }}>
                       {loading || warmingUp ? (
@@ -980,7 +1004,7 @@ export default function SuppliersSourcingPage({
                     </td>
                   </tr>
                 ) : (
-                  items.map((o) => (
+                  pagedItems.map((o) => (
                     <tr
                       key={o.id}
                       className={`row-clickable ${o.isRedOceanTrap ? 'trap-row' : ''}`}
@@ -1024,7 +1048,7 @@ export default function SuppliersSourcingPage({
                         <div style={{ fontWeight: 800, color: 'var(--text)' }}>{fmtMoney(o.activeLandedCostVnd)}</div>
                         <div className="muted" style={{ fontSize: 10.5 }}>
                           {o.factoryPriceCny > 0
-                            ? `${Number(o.factoryPriceCny).toFixed(1)}¥ (+${Number(o.domesticCnShipCny).toFixed(0)}¥) · Lô ${fmtMoney(o.landedCostBulkVnd)}`
+                            ? `${Number(o.factoryPriceCny).toFixed(1)}¥ (+${Number(o.domesticCnShipCny).toFixed(0)}¥/kiện) · Lô ${fmtMoney(o.landedCostBulkVnd)}`
                             : `Kho VN · MOQ ${o.moq} · ${o.weightKg}kg`}
                         </div>
                       </td>
@@ -1080,6 +1104,17 @@ export default function SuppliersSourcingPage({
               </tbody>
             </table>
           </div>
+          <PaginationBar
+            page={currentPage}
+            pageSize={pageSize}
+            totalItems={totalSupplierItems}
+            onPageChange={setPage}
+            onPageSizeChange={(next) => {
+              setPageSize(next);
+              setPage(1);
+            }}
+            itemLabel="SKU"
+          />
         </div>
       </>
     );
@@ -1419,6 +1454,17 @@ export default function SuppliersSourcingPage({
               </tbody>
             </table>
           </div>
+          <PaginationBar
+            page={currentPage}
+            pageSize={pageSize}
+            totalItems={totalSupplierItems}
+            onPageChange={setPage}
+            onPageSizeChange={(next) => {
+              setPageSize(next);
+              setPage(1);
+            }}
+            itemLabel="SKU"
+          />
         </div>
 
         <div className="dash-grid-equal">

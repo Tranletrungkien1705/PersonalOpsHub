@@ -120,6 +120,7 @@ export default function MarketScannerWorkflowView({
   const simSeqRef = useRef(0);
   const hasAutoSimulatedRef = useRef(false);
   const prevEconomicsRef = useRef({ cnyRate, mode, channel, returnRatePct });
+  const probeAbortRef = useRef(null);
 
   // ── Initial Load (Public Scanner + 4 Workflows) with cancellation ─────────
   useEffect(() => {
@@ -333,33 +334,71 @@ export default function MarketScannerWorkflowView({
     }
   }, [cnyRate, mode, channel, returnRatePct]);
 
+  // ── Auto-trigger Live Competitor Probe ONCE on initial mount ────────────
+  useEffect(() => {
+    const controller = new AbortController();
+    handleRunProbe(null, 'Đèn treo màn hình', 'Tất cả', {
+      signal: controller.signal,
+      silent: true
+    });
+    return () => {
+      controller.abort();
+    };
+  }, []);
+
   // ── Public Manual Market Scan Handler ───────────────────────────────────
-  async function handleProbeCompetitors(e, overrideQuery = null, overrideCategory = null) {
+  async function handleRunProbe(e, overrideQuery = null, overrideCategory = null, opts = {}) {
     if (e) e.preventDefault();
-    if (probeLoading) return;
+    const { signal: externalSignal = null, silent = false } = opts;
     const qVal = (overrideQuery !== null ? overrideQuery : probeQuery).trim();
     const catVal = overrideCategory !== null ? overrideCategory : probeCategory;
     if (!qVal) {
-      notify?.('Vui lòng nhập từ khóa sản phẩm để quét đối thủ Live.', 'err');
+      if (!silent) notify?.('Vui lòng nhập từ khóa sản phẩm để quét đối thủ Live.', 'err');
       return;
     }
+
+    if (probeAbortRef.current) probeAbortRef.current.abort();
+    const controller = new AbortController();
+    probeAbortRef.current = controller;
+
+    const onExternalAbort = () => controller.abort();
+    if (externalSignal) {
+      if (externalSignal.aborted) {
+        controller.abort();
+        return;
+      }
+      externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+
     setProbeLoading(true);
     setProbeError('');
     try {
-      const res = await api.probeCompetitors({ q: qVal, category: catVal });
+      const res = await api.probeCompetitors(
+        { q: qVal, category: catVal },
+        { signal: controller.signal }
+      );
+      if (controller.signal.aborted) return;
       const normalized = normalizeProbePayload(res, qVal, catVal, offers);
       setProbeResult(normalized);
-      notify?.(
-        `Đã quét Live "${qVal}": ${normalized.rssSignals.length} tin RSS & ${normalized.competitors.length} đối thủ VN.`,
-        'ok'
-      );
+      if (!silent) {
+        notify?.(
+          `Đã quét Live "${qVal}": ${normalized.rssSignals.length} tin RSS & ${normalized.competitors.length} đối thủ VN.`,
+          'ok'
+        );
+      }
     } catch (err) {
+      if (err?.name === 'AbortError' || controller.signal.aborted) return;
       const msg = err?.message || 'Không gọi được API Quét đối thủ Live; hiển thị dữ liệu đối chiếu & 8 link tìm kiếm trực tiếp.';
       setProbeError(msg);
       setProbeResult(normalizeProbePayload(null, qVal, catVal, offers));
-      notify?.(msg, 'err');
+      if (!silent) notify?.(msg, 'err');
     } finally {
-      setProbeLoading(false);
+      if (externalSignal) {
+        externalSignal.removeEventListener('abort', onExternalAbort);
+      }
+      if (probeAbortRef.current === controller) {
+        setProbeLoading(false);
+      }
     }
   }
 
@@ -509,7 +548,7 @@ export default function MarketScannerWorkflowView({
           </div>
         </div>
 
-        <form onSubmit={(e) => handleProbeCompetitors(e)} className="filter-bar" style={{ marginBottom: 12 }}>
+        <form onSubmit={(e) => handleRunProbe(e)} className="filter-bar" style={{ marginBottom: 12 }}>
           <div className="f-item" style={{ flex: 2, minWidth: 240 }}>
             <label htmlFor="probe-query">Từ khóa sản phẩm cần quét đối thủ *</label>
             <input
@@ -552,7 +591,7 @@ export default function MarketScannerWorkflowView({
               style={{ padding: '3px 9px', fontSize: 11.5 }}
               onClick={() => {
                 setProbeQuery(kw);
-                handleProbeCompetitors(null, kw, probeCategory);
+                handleRunProbe(null, kw, probeCategory);
               }}
             >
               {kw}
@@ -578,7 +617,16 @@ export default function MarketScannerWorkflowView({
             </div>
             {probeResult.rssSignals.length === 0 ? (
               <div className="muted" style={{ fontSize: 12.2, lineHeight: 1.5 }}>
-                Nhấn <strong>Quét đối thủ Live</strong> để kéo tin tức thị trường RSS trực tiếp theo từ khóa <strong>"{probeQuery}"</strong>.
+                {probeLoading ? (
+                  <span className="row" style={{ gap: 7 }}>
+                    <span className="ops-spin" style={{ display: 'inline-flex' }}>
+                      <Icon name="refresh" size={14} />
+                    </span>
+                    <span>Đang quét tín hiệu thị trường RSS Live cho từ khóa <strong>"{probeQuery}"</strong>...</span>
+                  </span>
+                ) : (
+                  <>Nhấn <strong>Quét đối thủ Live</strong> để kéo tin tức thị trường RSS trực tiếp theo từ khóa <strong>"{probeQuery}"</strong>.</>
+                )}
               </div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -639,60 +687,98 @@ export default function MarketScannerWorkflowView({
           </div>
         </div>
 
-        {/* Named VN Competitor Table */}
-        <div style={{ marginBottom: 14 }}>
+        {/* Named VN Competitor Cards (zero-overflow matching SkuAnalysis360Drawer) */}
+        <div style={{ marginBottom: 14, minWidth: 0 }}>
           <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
             <strong style={{ fontSize: 13.5 }}>Bảng Đối thủ Định danh &amp; Khoảng Giá sàn VN</strong>
             <span className="muted" style={{ fontSize: 11.5 }}>{probeResult.competitors.length} điểm đối chiếu</span>
           </div>
-          <div className="comp-table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Đối thủ / Shop</th>
-                  <th>Sàn</th>
-                  <th>Quy cách / Pack</th>
-                  <th className="right">Giá niêm yết</th>
-                  <th>Sản lượng / Đánh giá</th>
-                  <th>Khe hở cạnh tranh</th>
-                </tr>
-              </thead>
-              <tbody>
-                {probeResult.competitors.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} className="center muted" style={{ padding: 16 }}>
-                      Chưa có đối thủ khớp từ khóa. Nhấn <strong>Quét đối thủ Live</strong> hoặc kiểm tra 8 liên kết sàn bên dưới.
-                    </td>
-                  </tr>
-                ) : (
-                  probeResult.competitors.map((c) => (
-                    <tr key={c.id}>
-                      <td style={{ fontWeight: 700 }}>{c.shopName}</td>
-                      <td><span className="badge info">{c.platform}</span></td>
-                      <td className="muted" style={{ fontSize: 12 }}>{c.packSpec}</td>
-                      <td className="right mono tnum" style={{ fontWeight: 800, whiteSpace: 'nowrap' }}>
+          {probeResult.competitors.length === 0 ? (
+            <div
+              className="center muted"
+              style={{
+                padding: 16,
+                border: '1px solid var(--border)',
+                borderRadius: 10,
+                background: 'var(--surface-subtle)'
+              }}
+            >
+              {probeLoading
+                ? 'Đang tải danh sách đối thủ định danh...'
+                : <>Chưa có đối thủ khớp từ khóa. Nhấn <strong>Quét đối thủ Live</strong> hoặc kiểm tra 8 liên kết sàn bên dưới.</>}
+            </div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10, minWidth: 0 }}>
+              {probeResult.competitors.map((c) => (
+                <div
+                  key={c.id}
+                  style={{
+                    border: '1px solid var(--border)',
+                    borderRadius: 10,
+                    padding: '12px 14px',
+                    background: 'var(--surface-subtle)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 8,
+                    minWidth: 0,
+                    overflowWrap: 'anywhere'
+                  }}
+                >
+                  <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap', minWidth: 0 }}>
+                    <div style={{ minWidth: 0, flex: '1 1 220px', overflowWrap: 'anywhere' }}>
+                      <div className="row" style={{ gap: 7, flexWrap: 'wrap', marginBottom: 3 }}>
+                        <strong style={{ fontSize: 13.5, color: 'var(--text)' }}>{c.shopName}</strong>
+                        <span className="badge info" style={{ fontSize: 10.5 }}>{c.platform}</span>
+                      </div>
+                      <div className="muted" style={{ fontSize: 11.8 }}>
+                        Quy cách: <strong style={{ color: 'var(--text-secondary)' }}>{c.packSpec}</strong>
+                        {c.monthlySales ? ` · ${c.monthlySales}` : ''}
+                        {c.rating ? ` · ${c.rating}` : ''}
+                      </div>
+                    </div>
+                    <div style={{ textAlign: 'right', minWidth: 0, maxWidth: '100%' }}>
+                      <div className="kv-label">Khoảng giá thực tế</div>
+                      <div
+                        className="mono tnum"
+                        style={{
+                          fontWeight: 800,
+                          fontSize: 13.5,
+                          color: 'var(--brand)',
+                          overflowWrap: 'anywhere',
+                          whiteSpace: 'normal'
+                        }}
+                      >
                         {c.priceRangeLabel || (c.priceVnd > 0 ? fmtMoney(c.priceVnd) : '—')}
-                      </td>
-                      <td className="tnum" style={{ fontSize: 12 }}>
-                        <div>{c.monthlySales}</div>
-                        <div className="muted" style={{ fontSize: 11 }}>{c.rating}</div>
-                      </td>
-                      <td style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{c.weaknessGap}</td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
+                      </div>
+                    </div>
+                  </div>
+                  <div
+                    style={{
+                      background: '#ecfdf5',
+                      border: '1px solid #a7f3d0',
+                      borderRadius: 8,
+                      padding: '8px 10px',
+                      fontSize: 12,
+                      lineHeight: 1.45,
+                      color: '#064e3b',
+                      overflowWrap: 'anywhere'
+                    }}
+                  >
+                    <strong style={{ color: '#065f46' }}>Điểm yếu đối thủ &amp; Khe hở ta đánh vào:</strong> {c.weaknessGap}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* 8 Direct Platform Deep-Search Links */}
-        <div>
+        <div style={{ minWidth: 0 }}>
           <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
             <strong style={{ fontSize: 13.2 }}>8 Liên kết Mở nhanh Tìm kiếm Trực tiếp Đa sàn</strong>
             <span className="muted" style={{ fontSize: 11.5 }}>Từ khóa: {probeQuery || '—'}</span>
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(185px, 1fr))', gap: 8 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 8 }}>
             {probeResult.liveSearchLinks.map((lnk) => (
               <a
                 key={lnk.key}
@@ -700,10 +786,18 @@ export default function MarketScannerWorkflowView({
                 target="_blank"
                 rel="noopener noreferrer"
                 className="btn ghost sm"
-                style={{ justifyContent: 'space-between', padding: '8px 11px' }}
+                style={{
+                  justifyContent: 'space-between',
+                  padding: '8px 11px',
+                  minWidth: 0,
+                  whiteSpace: 'normal',
+                  flexWrap: 'wrap',
+                  gap: 6,
+                  overflowWrap: 'anywhere'
+                }}
               >
-                <span style={{ fontWeight: 700 }}>{lnk.label}</span>
-                <span className="row" style={{ gap: 4 }}>
+                <span style={{ fontWeight: 700, minWidth: 0, overflowWrap: 'anywhere' }}>{lnk.label}</span>
+                <span className="row" style={{ gap: 4, flexShrink: 0 }}>
                   <span className="badge secondary" style={{ fontSize: 10, padding: '1px 6px' }}>{lnk.badge}</span>
                   <Icon name="externalLink" size={12} />
                 </span>

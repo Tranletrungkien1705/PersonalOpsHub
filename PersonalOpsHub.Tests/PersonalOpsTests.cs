@@ -1080,7 +1080,7 @@ public class PersonalOpsTests
         Assert.Equal(100000m, vnWarehouseEval.ActiveLandedCostVnd);
         Assert.Equal("NÊN LÀM", vnWarehouseEval.Verdict);
 
-        // Branch 2: ads_landing (2% platform fee + 26% ads + 26k ship) vs tiktok_affiliate (14% + 8% + 18k)
+        // Branch 2: ads_landing (2% platform fee + 26% ads + 26k ship) vs tiktok_affiliate (10.5%+6% + 18% + 18k)
         var cnOffer = new SupplierOffer
         {
             SkuCode = "ADS-LAND-TEST",
@@ -2552,13 +2552,13 @@ public class PersonalOpsTests
         Assert.Equal("LOẠI", unflaggedEval.Verdict);
         Assert.True(unflaggedEval.NetProfitVnd < 0m);
 
-        // 5. Category-aware Shopee fees: Auto lowest (3.5% + 6% = 9.5%), Beauty highest (16% + 6% = 22%)
+        // 5. Category-aware Shopee fees: Auto lowest (3.5% + 6% = 9.5%), Beauty highest (15.5% + 6% = 21.5%)
         var autoOffer = await db.SupplierOffers.FirstAsync(x => x.Category == "Phụ kiện Ô tô & Du lịch");
         var careOffer = await db.SupplierOffers.FirstAsync(x => x.Category == "Chăm sóc cá nhân");
         var autoShopee = calc.Evaluate(autoOffer, calc.NormalizeOptions(3550m, "bulk", "shopee_search", 10m));
         var careShopee = calc.Evaluate(careOffer, calc.NormalizeOptions(3550m, "bulk", "shopee_search", 10m));
         Assert.Equal(9.5m, autoShopee.PlatformFeePctApplied);
-        Assert.Equal(22.0m, careShopee.PlatformFeePctApplied);
+        Assert.Equal(21.5m, careShopee.PlatformFeePctApplied);
         Assert.Equal(5000m, autoShopee.FixedOrderFeeVnd);
     }
 
@@ -2611,6 +2611,14 @@ public class PersonalOpsTests
         var penEval = calc.Evaluate(all.First(x => x.SkuCode == "OFF-TRAP-PEN"), opts);
         Assert.Contains(penEval.MultiAngle.Competitors, c => c.CompetitorName.Contains("Thiên Long"));
         Assert.False(string.IsNullOrWhiteSpace(penEval.MultiAngle.PackSizeWarning));
+        var penCombo = penEval.MultiAngle.Scenarios.First(s => s.ScenarioCode == "SC-COMBO");
+        Assert.Equal(24, penCombo.PackSize);
+        Assert.True(penCombo.NetProfitPerOrderVnd > 0m, $"Expected SC-COMBO positive profit, got {penCombo.NetProfitPerOrderVnd}");
+
+        var trapTray = all.First(x => x.SkuCode == "OFF-TRAP-TRAY");
+        var trapStand = all.First(x => x.SkuCode == "OFF-TRAP-PLASTIC-STAND");
+        Assert.DoesNotContain("~105k", trapTray.Notes);
+        Assert.DoesNotContain("đóng gói 18k", trapStand.Notes);
     }
 
     [Fact]

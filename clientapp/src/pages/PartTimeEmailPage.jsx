@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import Icon from '../components/Icons';
 import DetailDrawer from '../components/DetailDrawer';
+import PaginationBar from '../components/PaginationBar';
 import { api, fmtDate, fmtMoney } from '../api/client';
 import { safeHttpUrl } from '../utils/safety';
 
@@ -36,6 +37,13 @@ export default function PartTimeEmailPage({ subView, notify, onAnyChange }) {
   const [segFilter, setSegFilter] = useState('Tất cả');
   const [previewLog, setPreviewLog] = useState(null);
   const [selectedContact, setSelectedContact] = useState(null);
+
+  const [leadsPage, setLeadsPage] = useState(1);
+  const [leadsPageSize, setLeadsPageSize] = useState(10);
+  const [emailLogsPage, setEmailLogsPage] = useState(1);
+  const [emailLogsPageSize, setEmailLogsPageSize] = useState(10);
+  const [contactsPage, setContactsPage] = useState(1);
+  const [contactsPageSize, setContactsPageSize] = useState(10);
 
   const [campaignForm, setCampaignForm] = useState({
     templateCode: 'TPL_VOUCHER_RETURN',
@@ -83,6 +91,8 @@ export default function PartTimeEmailPage({ subView, notify, onAnyChange }) {
   }
 
   useEffect(() => {
+    setLeadsPage(1);
+    setContactsPage(1);
     loadAll();
   }, [leadStatus, segFilter]);
 
@@ -174,6 +184,24 @@ export default function PartTimeEmailPage({ subView, notify, onAnyChange }) {
     });
   }, [activeTemplate, campaignForm.offerCode, campaignForm.productName]);
 
+  const safeLeadsPage = Math.min(leadsPage, Math.max(1, Math.ceil(leads.length / leadsPageSize)));
+  const pagedLeads = useMemo(() => {
+    const start = (safeLeadsPage - 1) * leadsPageSize;
+    return leads.slice(start, start + leadsPageSize);
+  }, [leads, safeLeadsPage, leadsPageSize]);
+
+  const safeEmailLogsPage = Math.min(emailLogsPage, Math.max(1, Math.ceil(emailLogs.length / emailLogsPageSize)));
+  const pagedEmailLogs = useMemo(() => {
+    const start = (safeEmailLogsPage - 1) * emailLogsPageSize;
+    return emailLogs.slice(start, start + emailLogsPageSize);
+  }, [emailLogs, safeEmailLogsPage, emailLogsPageSize]);
+
+  const safeContactsPage = Math.min(contactsPage, Math.max(1, Math.ceil(contacts.length / contactsPageSize)));
+  const pagedContacts = useMemo(() => {
+    const start = (safeContactsPage - 1) * contactsPageSize;
+    return contacts.slice(start, start + contactsPageSize);
+  }, [contacts, safeContactsPage, contactsPageSize]);
+
   return (
     <div data-view={subView}>
       {subView === 'job-radar' && (
@@ -224,30 +252,36 @@ export default function PartTimeEmailPage({ subView, notify, onAnyChange }) {
                   id="lead-search"
                   value={leadQuery}
                   onChange={(e) => setLeadQuery(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && loadAll()}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      setLeadsPage(1);
+                      loadAll();
+                    }
+                  }}
                   placeholder="VD: .NET, React, Remote..."
                 />
               </div>
-              <button type="button" className="btn ghost" onClick={loadAll}>
+              <button type="button" className="btn ghost" onClick={() => { setLeadsPage(1); loadAll(); }}>
                 <Icon name="search" size={14} />
                 <span>Tìm kiếm</span>
               </button>
             </div>
 
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Công việc &amp; Công ty</th>
-                    <th>Khu vực / Lương</th>
-                    <th>Match Score</th>
-                    <th>Nguồn</th>
-                    <th>Trạng thái</th>
-                    <th className="right">Ứng tuyển</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {leads.map((l) => {
+            <div style={{ border: '1px solid var(--border)', borderRadius: 'var(--radius)', overflow: 'hidden', background: '#fff' }}>
+              <div className="table-wrap" style={{ border: 'none', borderRadius: 0 }}>
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Công việc &amp; Công ty</th>
+                      <th>Khu vực / Lương</th>
+                      <th>Match Score</th>
+                      <th>Nguồn</th>
+                      <th>Trạng thái</th>
+                      <th className="right">Ứng tuyển</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {pagedLeads.map((l) => {
                     const applyHref = safeHttpUrl(l.applyUrl || l.ApplyUrl);
                     return (
                       <tr
@@ -304,8 +338,20 @@ export default function PartTimeEmailPage({ subView, notify, onAnyChange }) {
                       </tr>
                     );
                   })}
-                </tbody>
-              </table>
+                  </tbody>
+                </table>
+              </div>
+              <PaginationBar
+                page={safeLeadsPage}
+                pageSize={leadsPageSize}
+                totalItems={leads.length}
+                onPageChange={setLeadsPage}
+                onPageSizeChange={(next) => {
+                  setLeadsPageSize(next);
+                  setLeadsPage(1);
+                }}
+                itemLabel="cơ hội"
+              />
             </div>
           </div>
         </>
@@ -450,20 +496,21 @@ export default function PartTimeEmailPage({ subView, notify, onAnyChange }) {
                 <span>Nhật ký gửi Email / Dry-Run ({emailLogs.length})</span>
               </h2>
             </div>
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Thời điểm</th>
-                    <th>Người nhận</th>
-                    <th>Chiến dịch</th>
-                    <th>Tiêu đề đã trộn biến</th>
-                    <th>Chế độ</th>
-                    <th className="right">Xem trước</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {emailLogs.map((log) => (
+            <div style={{ border: '1px solid var(--border)', borderRadius: 'var(--radius)', overflow: 'hidden', background: '#fff' }}>
+              <div className="table-wrap" style={{ border: 'none', borderRadius: 0 }}>
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Thời điểm</th>
+                      <th>Người nhận</th>
+                      <th>Chiến dịch</th>
+                      <th>Tiêu đề đã trộn biến</th>
+                      <th>Chế độ</th>
+                      <th className="right">Xem trước</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {pagedEmailLogs.map((log) => (
                     <tr key={log.id}>
                       <td className="mono">{fmtDate(log.sentAt)}</td>
                       <td>
@@ -485,8 +532,20 @@ export default function PartTimeEmailPage({ subView, notify, onAnyChange }) {
                       </td>
                     </tr>
                   ))}
-                </tbody>
-              </table>
+                  </tbody>
+                </table>
+              </div>
+              <PaginationBar
+                page={safeEmailLogsPage}
+                pageSize={emailLogsPageSize}
+                totalItems={emailLogs.length}
+                onPageChange={setEmailLogsPage}
+                onPageSizeChange={(next) => {
+                  setEmailLogsPageSize(next);
+                  setEmailLogsPage(1);
+                }}
+                itemLabel="email"
+              />
             </div>
           </div>
         </>
@@ -521,18 +580,19 @@ export default function PartTimeEmailPage({ subView, notify, onAnyChange }) {
                   {SEGMENTS.map((s) => <option key={s} value={s}>{s}</option>)}
                 </select>
               </div>
-              <div className="table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Khách hàng</th>
-                      <th>Phân khúc</th>
-                      <th>Kênh</th>
-                      <th className="right">Tổng chi tiêu</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {contacts.map((c) => (
+              <div style={{ border: '1px solid var(--border)', borderRadius: 'var(--radius)', overflow: 'hidden', background: '#fff' }}>
+                <div className="table-wrap" style={{ border: 'none', borderRadius: 0 }}>
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Khách hàng</th>
+                        <th>Phân khúc</th>
+                        <th>Kênh</th>
+                        <th className="right">Tổng chi tiêu</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {pagedContacts.map((c) => (
                       <tr key={c.id} className="row-clickable" onClick={() => setSelectedContact(c)}>
                         <td>
                           <div style={{ fontWeight: 600 }}>{c.fullName}</div>
@@ -543,8 +603,20 @@ export default function PartTimeEmailPage({ subView, notify, onAnyChange }) {
                         <td className="right mono">{fmtMoney(c.totalSpent)}</td>
                       </tr>
                     ))}
-                  </tbody>
-                </table>
+                    </tbody>
+                  </table>
+                </div>
+                <PaginationBar
+                  page={safeContactsPage}
+                  pageSize={contactsPageSize}
+                  totalItems={contacts.length}
+                  onPageChange={setContactsPage}
+                  onPageSizeChange={(next) => {
+                    setContactsPageSize(next);
+                    setContactsPage(1);
+                  }}
+                  itemLabel="khách hàng"
+                />
               </div>
             </div>
 

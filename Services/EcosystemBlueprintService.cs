@@ -367,7 +367,7 @@ public sealed class EcosystemBlueprintService
             Domain = "crm_loyalty",
             DomainLabel = "Khách hàng, CSKH & Loyalty",
             RoleSummary = "Động cơ gửi thông báo đa kênh ZNS, Email CSKH, SMS OTP và cảnh báo trạng thái đơn hàng/dịch vụ.",
-            LiveUrl = "https://mininotify-yw4g.onrender.com",
+            LiveUrl = "https://mininotify-take.onrender.com",
             HealthPath = "/healthz",
             SupportsDirectSync = false
         },

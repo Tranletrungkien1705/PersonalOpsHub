@@ -349,8 +349,9 @@ public sealed partial class SourcingIntelligenceService
             ? Math.Max(1, SafeCeilToInt(sampleBudget / int.MaxValue >= eval.NetProfitVnd ? int.MaxValue : sampleBudget / eval.NetProfitVnd))
             : 0;
 
+        var feeProfile = SourcingCalculatorService.ResolveChannelCostProfile(offer.Category, options.Channel);
         var savingIfReducedReturn = Math.Round(
-            orders * (Math.Max(0m, options.ReturnRatePct - 8m) / 100m) * (28000m + salePrice * (options.Channel == "ads_landing" ? 0.26m : (options.Channel == "shopee_search" ? 0.06m : 0.08m))),
+            orders * (Math.Max(0m, options.ReturnRatePct - 8m) / 100m) * (28000m + salePrice * feeProfile.AdsPct),
             0,
             MidpointRounding.AwayFromZero);
 
@@ -682,8 +683,8 @@ public sealed partial class SourcingIntelligenceService
     private static string FormatChannelLabel(string channel) => channel switch
     {
         "ads_landing" => "Landing Page Ads (Phí 2% + Ads 26%)",
-        "shopee_search" => "Shopee Search 2026 (Ngành + 6% GD + 3k hạ tầng + 2k PiShip)",
-        _ => "TikTok Shop Affiliate 2026 (Ngành + 6% GD + 3k xử lý + 8% KOC)"
+        "shopee_search" => "Shopee Search 2026 (Ngành + 6% GD + 3k hạ tầng + 2k PiShip + 12% Ads/Voucher)",
+        _ => "TikTok Shop Affiliate 2026 (Ngành + 6% GD + 3k xử lý + 18% KOC/Ads)"
     };
 
     private static string Truncate(string value, int maxLen)

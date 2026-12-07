@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import Icon from '../components/Icons';
 import DetailDrawer from '../components/DetailDrawer';
+import PaginationBar from '../components/PaginationBar';
 import { api, fmtDate } from '../api/client';
 import { formatJsonPretty } from '../utils/safety';
 
@@ -41,6 +42,13 @@ export default function JobsPage({ subView, notify, onAnyChange }) {
   const [selectedLog, setSelectedLog] = useState(null);
   const [selectedMacro, setSelectedMacro] = useState(null);
 
+  const [jobsPage, setJobsPage] = useState(1);
+  const [jobsPageSize, setJobsPageSize] = useState(10);
+  const [logsPage, setLogsPage] = useState(1);
+  const [logsPageSize, setLogsPageSize] = useState(10);
+  const [macroPage, setMacroPage] = useState(1);
+  const [macroPageSize, setMacroPageSize] = useState(10);
+
   async function loadAll() {
     try {
       const [j, l, m, macroJobs] = await Promise.all([
@@ -59,8 +67,13 @@ export default function JobsPage({ subView, notify, onAnyChange }) {
   }
 
   useEffect(() => {
+    setJobsPage(1);
     loadAll();
   }, [typeFilter]);
+
+  useEffect(() => {
+    setLogsPage(1);
+  }, [logStatusFilter]);
 
   async function handleRun(job) {
     setRunningId(job.id);
@@ -140,7 +153,28 @@ export default function JobsPage({ subView, notify, onAnyChange }) {
     }
   }
 
-  const filteredLogs = logs.filter((l) => logStatusFilter === 'Tất cả' || l.status === logStatusFilter);
+  const filteredLogs = useMemo(
+    () => logs.filter((l) => logStatusFilter === 'Tất cả' || l.status === logStatusFilter),
+    [logs, logStatusFilter]
+  );
+
+  const safeJobsPage = Math.min(jobsPage, Math.max(1, Math.ceil(jobs.length / jobsPageSize)));
+  const pagedJobs = useMemo(() => {
+    const start = (safeJobsPage - 1) * jobsPageSize;
+    return jobs.slice(start, start + jobsPageSize);
+  }, [jobs, safeJobsPage, jobsPageSize]);
+
+  const safeLogsPage = Math.min(logsPage, Math.max(1, Math.ceil(filteredLogs.length / logsPageSize)));
+  const pagedLogs = useMemo(() => {
+    const start = (safeLogsPage - 1) * logsPageSize;
+    return filteredLogs.slice(start, start + logsPageSize);
+  }, [filteredLogs, safeLogsPage, logsPageSize]);
+
+  const safeMacroPage = Math.min(macroPage, Math.max(1, Math.ceil(macros.length / macroPageSize)));
+  const pagedMacros = useMemo(() => {
+    const start = (safeMacroPage - 1) * macroPageSize;
+    return macros.slice(start, start + macroPageSize);
+  }, [macros, safeMacroPage, macroPageSize]);
 
   return (
     <div data-view={subView}>
@@ -170,7 +204,12 @@ export default function JobsPage({ subView, notify, onAnyChange }) {
                   id="job-search"
                   value={q}
                   onChange={(e) => setQ(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && loadAll()}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      setJobsPage(1);
+                      loadAll();
+                    }
+                  }}
                   placeholder="VD: Part-time, Webhook, Email..."
                 />
               </div>
@@ -181,26 +220,27 @@ export default function JobsPage({ subView, notify, onAnyChange }) {
                   {JOB_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
                 </select>
               </div>
-              <button type="button" className="btn ghost" onClick={loadAll}>
+              <button type="button" className="btn ghost" onClick={() => { setJobsPage(1); loadAll(); }}>
                 <Icon name="search" size={14} />
                 <span>Lọc</span>
               </button>
             </div>
 
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Mã &amp; Tên Job</th>
-                    <th>Loại Executor</th>
-                    <th>Lịch chạy</th>
-                    <th>Lần chạy cuối</th>
-                    <th>Trạng thái</th>
-                    <th className="right">Thao tác</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {jobs.map((j) => (
+            <div style={{ border: '1px solid var(--border)', borderRadius: 'var(--radius)', overflow: 'hidden', background: '#fff' }}>
+              <div className="table-wrap" style={{ border: 'none', borderRadius: 0 }}>
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Mã &amp; Tên Job</th>
+                      <th>Loại Executor</th>
+                      <th>Lịch chạy</th>
+                      <th>Lần chạy cuối</th>
+                      <th>Trạng thái</th>
+                      <th className="right">Thao tác</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {pagedJobs.map((j) => (
                     <tr
                       key={j.id}
                       className="row-clickable"
@@ -254,8 +294,20 @@ export default function JobsPage({ subView, notify, onAnyChange }) {
                       </td>
                     </tr>
                   ))}
-                </tbody>
-              </table>
+                  </tbody>
+                </table>
+              </div>
+              <PaginationBar
+                page={safeJobsPage}
+                pageSize={jobsPageSize}
+                totalItems={jobs.length}
+                onPageChange={setJobsPage}
+                onPageSizeChange={(next) => {
+                  setJobsPageSize(next);
+                  setJobsPage(1);
+                }}
+                itemLabel="Job"
+              />
             </div>
           </div>
         </>
@@ -296,21 +348,22 @@ export default function JobsPage({ subView, notify, onAnyChange }) {
               ))}
             </div>
 
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Thời điểm</th>
-                    <th>Tên Job</th>
-                    <th>Kích hoạt</th>
-                    <th>Trạng thái</th>
-                    <th className="right">Xử lý</th>
-                    <th className="right">Độ trễ</th>
-                    <th>Tóm tắt kết quả</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredLogs.map((l) => (
+            <div style={{ border: '1px solid var(--border)', borderRadius: 'var(--radius)', overflow: 'hidden', background: '#fff' }}>
+              <div className="table-wrap" style={{ border: 'none', borderRadius: 0 }}>
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Thời điểm</th>
+                      <th>Tên Job</th>
+                      <th>Kích hoạt</th>
+                      <th>Trạng thái</th>
+                      <th className="right">Xử lý</th>
+                      <th className="right">Độ trễ</th>
+                      <th>Tóm tắt kết quả</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {pagedLogs.map((l) => (
                     <tr
                       key={l.id}
                       className="row-clickable"
@@ -337,8 +390,20 @@ export default function JobsPage({ subView, notify, onAnyChange }) {
                       </td>
                     </tr>
                   )}
-                </tbody>
-              </table>
+                  </tbody>
+                </table>
+              </div>
+              <PaginationBar
+                page={safeLogsPage}
+                pageSize={logsPageSize}
+                totalItems={filteredLogs.length}
+                onPageChange={setLogsPage}
+                onPageSizeChange={(next) => {
+                  setLogsPageSize(next);
+                  setLogsPage(1);
+                }}
+                itemLabel="nhật ký"
+              />
             </div>
           </div>
         </>
@@ -442,21 +507,22 @@ export default function JobsPage({ subView, notify, onAnyChange }) {
                 <span>Bảng Snapshots Vĩ mô ({macros.length})</span>
               </h2>
             </div>
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Quốc gia</th>
-                    <th>Mã chỉ số</th>
-                    <th>Kỳ</th>
-                    <th className="right">Giá trị</th>
-                    <th>Nguồn</th>
-                    <th>Nhận định</th>
-                    <th className="right">Cập nhật</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {macros.map((m) => (
+            <div style={{ border: '1px solid var(--border)', borderRadius: 'var(--radius)', overflow: 'hidden', background: '#fff' }}>
+              <div className="table-wrap" style={{ border: 'none', borderRadius: 0 }}>
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Quốc gia</th>
+                      <th>Mã chỉ số</th>
+                      <th>Kỳ</th>
+                      <th className="right">Giá trị</th>
+                      <th>Nguồn</th>
+                      <th>Nhận định</th>
+                      <th className="right">Cập nhật</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {pagedMacros.map((m) => (
                     <tr
                       key={m.id}
                       className="row-clickable"
@@ -472,8 +538,20 @@ export default function JobsPage({ subView, notify, onAnyChange }) {
                       <td className="right mono">{fmtDate(m.capturedAt)}</td>
                     </tr>
                   ))}
-                </tbody>
-              </table>
+                  </tbody>
+                </table>
+              </div>
+              <PaginationBar
+                page={safeMacroPage}
+                pageSize={macroPageSize}
+                totalItems={macros.length}
+                onPageChange={setMacroPage}
+                onPageSizeChange={(next) => {
+                  setMacroPageSize(next);
+                  setMacroPage(1);
+                }}
+                itemLabel="chỉ số"
+              />
             </div>
           </div>
         </>

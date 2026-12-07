@@ -1,6 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Icon, { getStepActionIcon } from '../components/Icons';
 import DetailDrawer from '../components/DetailDrawer';
+import PaginationBar from '../components/PaginationBar';
 import { api, fmtDate, fmtMoney } from '../api/client';
 import { normalizeStepResult, normalizeWorkflowStep, parseJsonArraySafe } from '../utils/safety';
 
@@ -67,6 +68,13 @@ export default function WorkflowsPage({ subView, notify, onAnyChange }) {
   const [selectedOrder, setSelectedOrder] = useState(null);
   const [selectedWfLog, setSelectedWfLog] = useState(null);
 
+  const [skuPage, setSkuPage] = useState(1);
+  const [skuPageSize, setSkuPageSize] = useState(10);
+  const [orderPage, setOrderPage] = useState(1);
+  const [orderPageSize, setOrderPageSize] = useState(10);
+  const [wfLogPage, setWfLogPage] = useState(1);
+  const [wfLogPageSize, setWfLogPageSize] = useState(10);
+
   async function loadAll() {
     try {
       const [wfs, logs, prods, ords, allProds] = await Promise.all([
@@ -87,6 +95,8 @@ export default function WorkflowsPage({ subView, notify, onAnyChange }) {
   }
 
   useEffect(() => {
+    setSkuPage(1);
+    setOrderPage(1);
     loadAll();
   }, [channelFilter, orderStatusFilter]);
 
@@ -312,6 +322,24 @@ export default function WorkflowsPage({ subView, notify, onAnyChange }) {
     notify(`Đã nạp thông số ${p.sku} vào Máy tính Lãi ròng.`, 'ok');
   }
 
+  const safeSkuPage = Math.min(skuPage, Math.max(1, Math.ceil(products.length / skuPageSize)));
+  const pagedProducts = useMemo(() => {
+    const start = (safeSkuPage - 1) * skuPageSize;
+    return products.slice(start, start + skuPageSize);
+  }, [products, safeSkuPage, skuPageSize]);
+
+  const safeOrderPage = Math.min(orderPage, Math.max(1, Math.ceil(orders.length / orderPageSize)));
+  const pagedOrders = useMemo(() => {
+    const start = (safeOrderPage - 1) * orderPageSize;
+    return orders.slice(start, start + orderPageSize);
+  }, [orders, safeOrderPage, orderPageSize]);
+
+  const safeWfLogPage = Math.min(wfLogPage, Math.max(1, Math.ceil(wfLogs.length / wfLogPageSize)));
+  const pagedWfLogs = useMemo(() => {
+    const start = (safeWfLogPage - 1) * wfLogPageSize;
+    return wfLogs.slice(start, start + wfLogPageSize);
+  }, [wfLogs, safeWfLogPage, wfLogPageSize]);
+
   return (
     <div data-view={subView}>
       {subView === 'studio' && (
@@ -469,20 +497,21 @@ export default function WorkflowsPage({ subView, notify, onAnyChange }) {
                 </h2>
               </div>
 
-              <div className="table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>SKU &amp; Sản phẩm</th>
-                      <th className="right">Giá vốn</th>
-                      <th className="right">Giá bán</th>
-                      <th className="right">Phí + Ship + Ads</th>
-                      <th className="right">Lãi ròng</th>
-                      <th className="right">Tồn</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {products.map((p) => {
+              <div style={{ border: '1px solid var(--border)', borderRadius: 'var(--radius)', overflow: 'hidden', background: '#fff' }}>
+                <div className="table-wrap" style={{ border: 'none', borderRadius: 0 }}>
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>SKU &amp; Sản phẩm</th>
+                        <th className="right">Giá vốn</th>
+                        <th className="right">Giá bán</th>
+                        <th className="right">Phí + Ship + Ads</th>
+                        <th className="right">Lãi ròng</th>
+                        <th className="right">Tồn</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {pagedProducts.map((p) => {
                       const feeAmt = (p.salePrice * p.platformFeePercent) / 100 + p.shippingFee + p.adsCostPerUnit;
                       const lowStock = p.stockQty <= p.reorderPoint;
                       return (
@@ -515,8 +544,20 @@ export default function WorkflowsPage({ subView, notify, onAnyChange }) {
                         </tr>
                       );
                     })}
-                  </tbody>
-                </table>
+                    </tbody>
+                  </table>
+                </div>
+                <PaginationBar
+                  page={safeSkuPage}
+                  pageSize={skuPageSize}
+                  totalItems={products.length}
+                  onPageChange={setSkuPage}
+                  onPageSizeChange={(next) => {
+                    setSkuPageSize(next);
+                    setSkuPage(1);
+                  }}
+                  itemLabel="SKU"
+                />
               </div>
             </div>
 
@@ -668,22 +709,23 @@ export default function WorkflowsPage({ subView, notify, onAnyChange }) {
               ))}
             </div>
 
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Mã đơn &amp; Kênh</th>
-                    <th>Khách hàng</th>
-                    <th>Sản phẩm</th>
-                    <th className="right">SL</th>
-                    <th className="right">Doanh thu</th>
-                    <th className="right">Lãi ròng</th>
-                    <th>Trạng thái</th>
-                    <th>Ghi chú / Đánh giá</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {orders.map((o) => (
+            <div style={{ border: '1px solid var(--border)', borderRadius: 'var(--radius)', overflow: 'hidden', background: '#fff' }}>
+              <div className="table-wrap" style={{ border: 'none', borderRadius: 0 }}>
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Mã đơn &amp; Kênh</th>
+                      <th>Khách hàng</th>
+                      <th>Sản phẩm</th>
+                      <th className="right">SL</th>
+                      <th className="right">Doanh thu</th>
+                      <th className="right">Lãi ròng</th>
+                      <th>Trạng thái</th>
+                      <th>Ghi chú / Đánh giá</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {pagedOrders.map((o) => (
                     <tr
                       key={o.id}
                       className="row-clickable"
@@ -723,8 +765,20 @@ export default function WorkflowsPage({ subView, notify, onAnyChange }) {
                       </td>
                     </tr>
                   ))}
-                </tbody>
-              </table>
+                  </tbody>
+                </table>
+              </div>
+              <PaginationBar
+                page={safeOrderPage}
+                pageSize={orderPageSize}
+                totalItems={orders.length}
+                onPageChange={setOrderPage}
+                onPageSizeChange={(next) => {
+                  setOrderPageSize(next);
+                  setOrderPage(1);
+                }}
+                itemLabel="đơn hàng"
+              />
             </div>
           </div>
         </>
@@ -749,21 +803,22 @@ export default function WorkflowsPage({ subView, notify, onAnyChange }) {
           </div>
 
           <div className="card">
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Thời gian</th>
-                    <th>Workflow</th>
-                    <th>Kích hoạt</th>
-                    <th>Bước</th>
-                    <th className="right">Độ trễ</th>
-                    <th>Trạng thái</th>
-                    <th>Tóm tắt tác động</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {wfLogs.map((l) => (
+            <div style={{ border: '1px solid var(--border)', borderRadius: 'var(--radius)', overflow: 'hidden', background: '#fff' }}>
+              <div className="table-wrap" style={{ border: 'none', borderRadius: 0 }}>
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Thời gian</th>
+                      <th>Workflow</th>
+                      <th>Kích hoạt</th>
+                      <th>Bước</th>
+                      <th className="right">Độ trễ</th>
+                      <th>Trạng thái</th>
+                      <th>Tóm tắt tác động</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {pagedWfLogs.map((l) => (
                     <tr
                       key={l.id}
                       className="row-clickable"
@@ -779,8 +834,20 @@ export default function WorkflowsPage({ subView, notify, onAnyChange }) {
                       <td>{l.summary}</td>
                     </tr>
                   ))}
-                </tbody>
-              </table>
+                  </tbody>
+                </table>
+              </div>
+              <PaginationBar
+                page={safeWfLogPage}
+                pageSize={wfLogPageSize}
+                totalItems={wfLogs.length}
+                onPageChange={setWfLogPage}
+                onPageSizeChange={(next) => {
+                  setWfLogPageSize(next);
+                  setWfLogPage(1);
+                }}
+                itemLabel="nhật ký"
+              />
             </div>
           </div>
         </>

@@ -28,8 +28,8 @@ function getVerdictBadgeClass(verdict) {
 
 function getDefaultAdsPct(channel) {
   if (channel === 'ads_landing') return 26;
-  if (channel === 'shopee_search') return 6;
-  return 8;
+  if (channel === 'shopee_search') return 12;
+  return 18;
 }
 
 function getDefaultPlatFeePct(channel) {
@@ -566,25 +566,27 @@ export default function SkuAnalysis360Drawer({
                   borderRadius: 10,
                   background: 'var(--warn-bg)',
                   border: '1px solid var(--warn-border)',
-                  color: '#92400e'
+                  color: '#92400e',
+                  minWidth: 0
                 }}
                 role="note"
               >
                 <Icon name="alertTriangle" size={17} />
-                <div style={{ fontSize: 12.5, lineHeight: 1.45 }}>
+                <div style={{ fontSize: 12.5, lineHeight: 1.45, minWidth: 0, flex: 1, overflowWrap: 'anywhere' }}>
                   <strong>Cảnh báo đối chiếu Quy cách / Pack-size:</strong> {packSizeWarning}
                 </div>
               </div>
 
               {/* Named VN Competitor Table */}
-              <div className="drawer-section" style={{ background: '#ffffff' }}>
-                <div className="row" style={{ justifyContent: 'space-between', marginBottom: 10 }}>
-                  <div className="drawer-section-title" style={{ marginBottom: 0 }}>
+              <div className="drawer-section" style={{ background: '#ffffff', minWidth: 0 }}>
+                <div className="row" style={{ justifyContent: 'space-between', marginBottom: 10, flexWrap: 'wrap', gap: 8 }}>
+                  <div className="drawer-section-title" style={{ marginBottom: 0, minWidth: 0 }}>
                     Bảng Đối thủ Định danh tại Thị trường VN
                   </div>
                   <button
                     type="button"
                     className="btn sm"
+                    style={{ whiteSpace: 'normal', maxWidth: '100%' }}
                     disabled={probeLoading}
                     onClick={handleLiveProbe}
                   >
@@ -593,7 +595,7 @@ export default function SkuAnalysis360Drawer({
                   </button>
                 </div>
 
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10, minWidth: 0 }}>
                   {competitorRows.map((c) => (
                     <div
                       key={c.id}
@@ -604,29 +606,40 @@ export default function SkuAnalysis360Drawer({
                         background: 'var(--surface-subtle)',
                         display: 'flex',
                         flexDirection: 'column',
-                        gap: 8
+                        gap: 8,
+                        minWidth: 0,
+                        overflowWrap: 'anywhere'
                       }}
                     >
-                      <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap' }}>
-                        <div style={{ minWidth: 0, flex: 1 }}>
-                          <div className="row" style={{ gap: 7, flexWrap: 'wrap', marginBottom: 3 }}>
-                            <strong style={{ fontSize: 13.5, color: 'var(--text)' }}>{c.shopName}</strong>
-                            <span className="badge info" style={{ fontSize: 10.5 }}>{c.platform}</span>
+                      <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap', minWidth: 0 }}>
+                        <div style={{ minWidth: 0, flex: '1 1 200px', overflowWrap: 'anywhere' }}>
+                          <div className="row" style={{ gap: 7, flexWrap: 'wrap', marginBottom: 3, minWidth: 0 }}>
+                            <strong style={{ fontSize: 13.5, color: 'var(--text)', overflowWrap: 'anywhere' }}>{c.shopName}</strong>
+                            <span className="badge info" style={{ fontSize: 10.5, overflowWrap: 'anywhere' }}>{c.platform}</span>
                           </div>
-                          <div className="muted" style={{ fontSize: 11.8 }}>
+                          <div className="muted" style={{ fontSize: 11.8, overflowWrap: 'anywhere' }}>
                             Quy cách: <strong style={{ color: 'var(--text-secondary)' }}>{c.packSpec}</strong>
                             {c.monthlySales ? ` · ${c.monthlySales}` : ''}
                             {c.rating ? ` · ${c.rating}` : ''}
                           </div>
                         </div>
-                        <div style={{ textAlign: 'right' }}>
+                        <div style={{ textAlign: 'right', minWidth: 0, maxWidth: '100%' }}>
                           <div className="kv-label">Khoảng giá thực tế</div>
-                          <div className="mono tnum" style={{ fontWeight: 800, fontSize: 13.5, color: 'var(--brand)' }}>
+                          <div
+                            className="mono tnum"
+                            style={{
+                              fontWeight: 800,
+                              fontSize: 13.5,
+                              color: 'var(--brand)',
+                              overflowWrap: 'anywhere',
+                              whiteSpace: 'normal'
+                            }}
+                          >
                             {c.priceRangeLabel || (c.priceVnd > 0 ? fmtMoney(c.priceVnd) : '—')}
                           </div>
                         </div>
                       </div>
-                      <div style={{ background: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: 8, padding: '8px 10px', fontSize: 12, lineHeight: 1.45, color: '#064e3b' }}>
+                      <div style={{ background: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: 8, padding: '8px 10px', fontSize: 12, lineHeight: 1.45, color: '#064e3b', overflowWrap: 'anywhere' }}>
                         <strong style={{ color: '#065f46' }}>Điểm yếu đối thủ &amp; Khe hở ta đánh vào:</strong> {c.weaknessGap}
                       </div>
                     </div>
@@ -634,14 +647,14 @@ export default function SkuAnalysis360Drawer({
                 </div>
 
                 {probeError && (
-                  <div className="muted" style={{ marginTop: 8, fontSize: 11.8, color: 'var(--warn)' }}>
+                  <div className="muted" style={{ marginTop: 8, fontSize: 11.8, color: 'var(--warn)', overflowWrap: 'anywhere' }}>
                     {probeError}
                   </div>
                 )}
 
                 {probeData && probeData.rssSignals.length > 0 && (
-                  <div style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid var(--border)' }}>
-                    <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
+                  <div style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid var(--border)', minWidth: 0 }}>
+                    <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8, flexWrap: 'wrap', gap: 6 }}>
                       <strong style={{ fontSize: 12.5, color: 'var(--brand)' }}>
                         Tín hiệu thị trường Live RSS ({probeData.rssSignals.length} tin mới nhất)
                       </strong>
@@ -657,18 +670,20 @@ export default function SkuAnalysis360Drawer({
                             border: '1px solid var(--border)',
                             borderRadius: 9,
                             padding: '9px 11px',
-                            background: 'var(--surface-subtle)'
+                            background: 'var(--surface-subtle)',
+                            minWidth: 0,
+                            overflowWrap: 'anywhere'
                           }}
                         >
-                          <div className="row" style={{ justifyContent: 'space-between', marginBottom: 4 }}>
-                            <span className="badge secondary" style={{ fontSize: 10.5 }}>{sig.source}</span>
+                          <div className="row" style={{ justifyContent: 'space-between', marginBottom: 4, flexWrap: 'wrap', gap: 6 }}>
+                            <span className="badge secondary" style={{ fontSize: 10.5, overflowWrap: 'anywhere' }}>{sig.source}</span>
                             {sig.publishedAt && <span className="muted" style={{ fontSize: 10.5 }}>{fmtDate(sig.publishedAt)}</span>}
                           </div>
-                          <div style={{ fontWeight: 700, fontSize: 12.3, lineHeight: 1.35, marginBottom: 4 }}>
+                          <div style={{ fontWeight: 700, fontSize: 12.3, lineHeight: 1.35, marginBottom: 4, overflowWrap: 'anywhere' }}>
                             {sig.title}
                           </div>
                           {sig.snippet && (
-                            <div className="muted" style={{ fontSize: 11.5, lineHeight: 1.35, marginBottom: 5 }}>
+                            <div className="muted" style={{ fontSize: 11.5, lineHeight: 1.35, marginBottom: 5, overflowWrap: 'anywhere' }}>
                               {sig.snippet}
                             </div>
                           )}
@@ -677,7 +692,7 @@ export default function SkuAnalysis360Drawer({
                               href={sig.url}
                               target="_blank"
                               rel="noopener noreferrer"
-                              style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--brand)', textDecoration: 'none' }}
+                              style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--brand)', textDecoration: 'none', overflowWrap: 'anywhere' }}
                             >
                               Mở nguồn tin ↗
                             </a>
@@ -690,7 +705,7 @@ export default function SkuAnalysis360Drawer({
               </div>
 
               {/* 6-Platform 3x2 Price Comparison Grid */}
-              <div className="drawer-section" style={{ background: '#ffffff' }}>
+              <div className="drawer-section" style={{ background: '#ffffff', minWidth: 0 }}>
                 <div className="drawer-section-title">
                   Đối chiếu Giá &amp; Độ tin cậy 6 Nền tảng (3×2)
                 </div>
@@ -706,24 +721,26 @@ export default function SkuAnalysis360Drawer({
                         display: 'flex',
                         flexDirection: 'column',
                         justifyContent: 'space-between',
-                        gap: 6
+                        gap: 6,
+                        minWidth: 0,
+                        overflowWrap: 'anywhere'
                       }}
                     >
-                      <div>
-                        <div className="row" style={{ justifyContent: 'space-between', gap: 6, marginBottom: 4 }}>
-                          <strong style={{ fontSize: 12.5, lineHeight: 1.3 }}>{pb.platformName}</strong>
+                      <div style={{ minWidth: 0 }}>
+                        <div className="row" style={{ justifyContent: 'space-between', gap: 6, marginBottom: 4, flexWrap: 'wrap', minWidth: 0 }}>
+                          <strong style={{ fontSize: 12.5, lineHeight: 1.3, overflowWrap: 'anywhere' }}>{pb.platformName}</strong>
                         </div>
-                        <div className="muted" style={{ fontSize: 11, marginBottom: 5 }}>{pb.roleLabel}</div>
-                        <div className="mono tnum" style={{ fontSize: 15, fontWeight: 800, color: 'var(--brand)' }}>
+                        <div className="muted" style={{ fontSize: 11, marginBottom: 5, overflowWrap: 'anywhere' }}>{pb.roleLabel}</div>
+                        <div className="mono tnum" style={{ fontSize: 15, fontWeight: 800, color: 'var(--brand)', overflowWrap: 'anywhere' }}>
                           {fmtMoney(pb.estimatedPriceVnd)}
                         </div>
                       </div>
-                      <div>
-                        <div className="row" style={{ gap: 5, marginBottom: 4 }}>
-                          <span className="badge info" style={{ fontSize: 10 }}>{pb.trustLevel}</span>
-                          <span className="badge secondary" style={{ fontSize: 10 }}>{pb.leadTimeLabel}</span>
+                      <div style={{ minWidth: 0 }}>
+                        <div className="row" style={{ gap: 5, marginBottom: 4, flexWrap: 'wrap', minWidth: 0 }}>
+                          <span className="badge info" style={{ fontSize: 10, maxWidth: '100%', overflowWrap: 'anywhere' }}>{pb.trustLevel}</span>
+                          <span className="badge secondary" style={{ fontSize: 10, maxWidth: '100%', overflowWrap: 'anywhere' }}>{pb.leadTimeLabel}</span>
                         </div>
-                        <div className="muted" style={{ fontSize: 11.2, lineHeight: 1.35 }}>{pb.note}</div>
+                        <div className="muted" style={{ fontSize: 11.2, lineHeight: 1.35, overflowWrap: 'anywhere' }}>{pb.note}</div>
                       </div>
                     </div>
                   ))}
@@ -731,11 +748,11 @@ export default function SkuAnalysis360Drawer({
               </div>
 
               {/* 8 Direct 1-Click Platform Search Buttons */}
-              <div className="drawer-section" style={{ background: '#ffffff' }}>
+              <div className="drawer-section" style={{ background: '#ffffff', minWidth: 0 }}>
                 <div className="drawer-section-title">
                   8 Liên kết Quét Đối thủ &amp; Nguồn gốc 1-Click
                 </div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(185px, 1fr))', gap: 8 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 8, minWidth: 0 }}>
                   {eightSearchLinks.map((lnk) => (
                     <a
                       key={lnk.key}
@@ -743,10 +760,18 @@ export default function SkuAnalysis360Drawer({
                       target="_blank"
                       rel="noopener noreferrer"
                       className="btn ghost sm"
-                      style={{ justifyContent: 'space-between', padding: '8px 11px' }}
+                      style={{
+                        justifyContent: 'space-between',
+                        padding: '8px 11px',
+                        minWidth: 0,
+                        whiteSpace: 'normal',
+                        flexWrap: 'wrap',
+                        gap: 6,
+                        overflowWrap: 'anywhere'
+                      }}
                     >
-                      <span style={{ fontWeight: 700 }}>{lnk.label}</span>
-                      <span className="row" style={{ gap: 4 }}>
+                      <span style={{ fontWeight: 700, minWidth: 0, overflowWrap: 'anywhere' }}>{lnk.label}</span>
+                      <span className="row" style={{ gap: 4, flexShrink: 0 }}>
                         <span className="badge secondary" style={{ fontSize: 10, padding: '1px 6px' }}>{lnk.badge}</span>
                         <Icon name="externalLink" size={12} />
                       </span>

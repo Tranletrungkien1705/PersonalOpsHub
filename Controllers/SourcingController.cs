@@ -620,8 +620,8 @@ public class SourcingController : ControllerBase
         var (ecomChannel, platformFeePct, shipFee, adsCost) = options.Channel switch
         {
             "ads_landing" => ("Website", evaluated.PlatformFeePctApplied, 26000m, Math.Round(salePrice * 0.26m, 0, MidpointRounding.AwayFromZero)),
-            "shopee_search" => ("Shopee", evaluated.PlatformFeePctApplied, 14000m + evaluated.FixedOrderFeeVnd, Math.Round(salePrice * 0.06m, 0, MidpointRounding.AwayFromZero)),
-            _ => ("TikTok Shop", evaluated.PlatformFeePctApplied, 18000m + evaluated.FixedOrderFeeVnd, Math.Round(salePrice * 0.08m, 0, MidpointRounding.AwayFromZero))
+            "shopee_search" => ("Shopee", evaluated.PlatformFeePctApplied, 14000m + evaluated.FixedOrderFeeVnd, Math.Round(salePrice * 0.12m, 0, MidpointRounding.AwayFromZero)),
+            _ => ("TikTok Shop", evaluated.PlatformFeePctApplied, 18000m + evaluated.FixedOrderFeeVnd, Math.Round(salePrice * 0.18m, 0, MidpointRounding.AwayFromZero))
         };
 
         try
