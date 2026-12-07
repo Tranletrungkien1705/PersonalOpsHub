@@ -38,6 +38,25 @@ const SORTS = [
 ];
 
 const TEST_14D_STORAGE_KEY = 'personalopshub.sourcing.test14d.v1';
+const MAX_WARMUP_RETRIES = 24;
+const MAX_TRANSIENT_RETRIES = 6;
+const WARMUP_RETRY_DELAY_MS = 2500;
+
+function isTransientColdStartError(err) {
+  if (!err || err.name === 'AbortError') return false;
+  const msg = String(err.message || '').toLowerCase();
+  return (
+    err instanceof TypeError ||
+    msg.includes('502') ||
+    msg.includes('503') ||
+    msg.includes('504') ||
+    msg.includes('bad gateway') ||
+    msg.includes('service unavailable') ||
+    msg.includes('failed to fetch') ||
+    msg.includes('network') ||
+    msg.includes('load failed')
+  );
+}
 
 const TEST_14D_PHASES = [
   {
@@ -198,6 +217,7 @@ export default function SuppliersSourcingPage({
   const [allOffers, setAllOffers] = useState([]);
   const [summary, setSummary] = useState(null);
   const [warmingUp, setWarmingUp] = useState(false);
+  const [warmupAttempt, setWarmupAttempt] = useState(0);
   const [loading, setLoading] = useState(false);
   const [promotingId, setPromotingId] = useState(null);
 
@@ -226,7 +246,9 @@ export default function SuppliersSourcingPage({
   const summarySeqRef = useRef(0);
 
   const warmupRetryTimerRef = useRef(null);
-  const warmupRetriedRef = useRef(false);
+  const warmupAttemptsRef = useRef(0);
+  const itemsRef = useRef([]);
+  const isMountedRef = useRef(true);
 
   function getEconParams() {
     return {
@@ -237,14 +259,18 @@ export default function SuppliersSourcingPage({
     };
   }
 
-  function scheduleWarmupRetry() {
-    if (warmupRetriedRef.current) return;
-    warmupRetriedRef.current = true;
-    if (warmupRetryTimerRef.current) clearTimeout(warmupRetryTimerRef.current);
+  function scheduleWarmupRetry(maxRetries = MAX_WARMUP_RETRIES) {
+    if (!isMountedRef.current) return;
+    if (warmupRetryTimerRef.current) return;
+    if (warmupAttemptsRef.current >= maxRetries) return;
+    warmupAttemptsRef.current += 1;
+    setWarmupAttempt(warmupAttemptsRef.current);
     warmupRetryTimerRef.current = setTimeout(() => {
+      warmupRetryTimerRef.current = null;
+      if (!isMountedRef.current) return;
       loadOffers(true);
       loadSummary(true);
-    }, 2500);
+    }, WARMUP_RETRY_DELAY_MS);
   }
 
   async function loadOffers(immediate = false) {
@@ -272,13 +298,20 @@ export default function SuppliersSourcingPage({
         if (supRes?.warmingUp === true) {
           setWarmingUp(true);
           setItems([]);
+          itemsRef.current = [];
           scheduleWarmupRetry();
           return;
         }
 
-        warmupRetriedRef.current = false;
+        warmupAttemptsRef.current = 0;
+        setWarmupAttempt(0);
         setWarmingUp(false);
+        if (warmupRetryTimerRef.current) {
+          clearTimeout(warmupRetryTimerRef.current);
+          warmupRetryTimerRef.current = null;
+        }
         const newItems = supRes?.items || [];
+        itemsRef.current = newItems;
         setItems(newItems);
 
         const isDefaultFilters =
@@ -296,7 +329,16 @@ export default function SuppliersSourcingPage({
         }
       } catch (err) {
         if (err?.name !== 'AbortError' && reqId === reqSeqRef.current) {
-          notify(err.message || 'Không tải được dữ liệu nguồn hàng.', 'err');
+          if (
+            itemsRef.current.length === 0 &&
+            isTransientColdStartError(err) &&
+            warmupAttemptsRef.current < MAX_TRANSIENT_RETRIES
+          ) {
+            setWarmingUp(true);
+            scheduleWarmupRetry(MAX_TRANSIENT_RETRIES);
+          } else {
+            notify(err.message || 'Không tải được dữ liệu nguồn hàng.', 'err');
+          }
         }
       } finally {
         if (!controller.signal.aborted && reqId === reqSeqRef.current) {
@@ -342,6 +384,8 @@ export default function SuppliersSourcingPage({
           return;
         }
 
+        warmupAttemptsRef.current = 0;
+        setWarmupAttempt(0);
         setWarmingUp(false);
         setSummary(sumRes?.summary || null);
         if (allRes?.items) {
@@ -354,7 +398,16 @@ export default function SuppliersSourcingPage({
         }
       } catch (err) {
         if (err?.name !== 'AbortError' && reqId === summarySeqRef.current) {
-          notify(err.message || 'Không tải được tổng hợp Unit Economics.', 'err');
+          if (
+            itemsRef.current.length === 0 &&
+            isTransientColdStartError(err) &&
+            warmupAttemptsRef.current < MAX_TRANSIENT_RETRIES
+          ) {
+            setWarmingUp(true);
+            scheduleWarmupRetry(MAX_TRANSIENT_RETRIES);
+          } else {
+            notify(err.message || 'Không tải được tổng hợp Unit Economics.', 'err');
+          }
         }
       }
     };
@@ -384,6 +437,7 @@ export default function SuppliersSourcingPage({
 
   useEffect(() => {
     let cancelled = false;
+    isMountedRef.current = true;
     api.getLiveFx()
       .then((fx) => {
         if (!cancelled && fx) setLiveFx(fx);
@@ -393,7 +447,11 @@ export default function SuppliersSourcingPage({
       });
     return () => {
       cancelled = true;
-      if (warmupRetryTimerRef.current) clearTimeout(warmupRetryTimerRef.current);
+      isMountedRef.current = false;
+      if (warmupRetryTimerRef.current) {
+        clearTimeout(warmupRetryTimerRef.current);
+        warmupRetryTimerRef.current = null;
+      }
     };
   }, []);
 
@@ -665,12 +723,19 @@ export default function SuppliersSourcingPage({
       >
         <span className="row" style={{ gap: 8, fontSize: 12.5, fontWeight: 600 }}>
           <Icon name="clock" size={15} />
-          <span>Cơ sở dữ liệu đang khởi tạo sau cold-boot, hệ thống tự động tải lại sau 2,5 giây...</span>
+          <span>
+            Cơ sở dữ liệu đang khởi tạo sau cold-boot, hệ thống tự động tải lại mỗi 2,5 giây
+            {warmupAttempt > 0 ? ` (lần thử ${warmupAttempt}/${MAX_WARMUP_RETRIES})` : ''}...
+          </span>
         </span>
         <button
           type="button"
           className="btn ghost xs"
           onClick={() => {
+            if (warmupRetryTimerRef.current) {
+              clearTimeout(warmupRetryTimerRef.current);
+              warmupRetryTimerRef.current = null;
+            }
             loadOffers(true);
             loadSummary(true);
           }}
@@ -914,7 +979,14 @@ export default function SuppliersSourcingPage({
                 {items.length === 0 ? (
                   <tr>
                     <td colSpan={8} className="center muted" style={{ padding: 28 }}>
-                      {loading || warmingUp ? 'Đang tính toán Unit Economics...' : 'Không có nguồn hàng khớp bộ lọc hiện tại.'}
+                      {loading || warmingUp ? (
+                        <span className="row" style={{ justifyContent: 'center', gap: 8 }}>
+                          <Icon name="refresh" size={15} />
+                          <span>Đang đánh thức dữ liệu từ máy chủ (tự động thử lại mỗi 2,5 giây)...</span>
+                        </span>
+                      ) : (
+                        'Không có nguồn hàng khớp bộ lọc hiện tại.'
+                      )}
                     </td>
                   </tr>
                 ) : (

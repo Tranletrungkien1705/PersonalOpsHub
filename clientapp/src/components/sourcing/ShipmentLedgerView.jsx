@@ -4,6 +4,26 @@ import KpiCard from '../KpiCard';
 import { api, fmtDate, fmtMoney } from '../../api/client';
 import { safeHttpUrl } from '../../utils/safety';
 
+const MAX_WARMUP_RETRIES = 24;
+const MAX_TRANSIENT_RETRIES = 6;
+const WARMUP_RETRY_DELAY_MS = 2500;
+
+function isTransientColdStartError(err) {
+  if (!err || err.name === 'AbortError') return false;
+  const msg = String(err.message || '').toLowerCase();
+  return (
+    err instanceof TypeError ||
+    msg.includes('502') ||
+    msg.includes('503') ||
+    msg.includes('504') ||
+    msg.includes('bad gateway') ||
+    msg.includes('service unavailable') ||
+    msg.includes('failed to fetch') ||
+    msg.includes('network') ||
+    msg.includes('load failed')
+  );
+}
+
 const TAX_REGIME_OPTIONS = [
   { value: 'ALL', label: 'Tất cả chế độ thuế' },
   { value: 'INDIVIDUAL_EXEMPT_1B', label: 'Cá nhân / HKD <= 1 tỷ (Miễn thuế)' },
@@ -282,8 +302,11 @@ export default function ShipmentLedgerView({
 }) {
   // Overview & master-detail state
   const [overview, setOverview] = useState(null);
+  const [warmingUp, setWarmingUp] = useState(false);
+  const [warmupAttempt, setWarmupAttempt] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const overviewRef = useRef(null);
   const [q, setQ] = useState('');
   const [stageFilter, setStageFilter] = useState('');
   const [taxEntityFilter, setTaxEntityFilter] = useState('ALL');
@@ -359,9 +382,14 @@ export default function ShipmentLedgerView({
   // ── 1. Load ledger overview when filters or reloadTick change ──────────────
   useEffect(() => {
     let cancelled = false;
-    const timer = setTimeout(async () => {
-      setLoading(true);
-      setError('');
+    let warmupTimer = null;
+    let attempt = 0;
+
+    async function fetchOverview(isRetry = false) {
+      if (!isRetry) {
+        setLoading(true);
+        setError('');
+      }
       try {
         const params = {};
         if (stageFilter) params.stage = Number(stageFilter);
@@ -370,6 +398,7 @@ export default function ShipmentLedgerView({
 
         const data = await api.getLedgerBatches(params);
         if (cancelled) return;
+        overviewRef.current = data;
         setOverview(data);
 
         const list = data?.batches || [];
@@ -382,16 +411,53 @@ export default function ShipmentLedgerView({
             return exists ? prev : list[0].id;
           });
         }
+
+        if (data?.warmingUp === true) {
+          setWarmingUp(true);
+          if (attempt < MAX_WARMUP_RETRIES) {
+            attempt += 1;
+            setWarmupAttempt(attempt);
+            warmupTimer = setTimeout(() => {
+              if (!cancelled) fetchOverview(true);
+            }, WARMUP_RETRY_DELAY_MS);
+          }
+        } else {
+          attempt = 0;
+          setWarmupAttempt(0);
+          setWarmingUp(false);
+          setError('');
+        }
       } catch (err) {
-        if (!cancelled) setError(err.message || 'Không thể tải Sổ cái Lô hàng.');
+        if (cancelled) return;
+        const currentBatches = overviewRef.current?.batches || [];
+        if (
+          currentBatches.length === 0 &&
+          isTransientColdStartError(err) &&
+          attempt < MAX_TRANSIENT_RETRIES
+        ) {
+          attempt += 1;
+          setWarmupAttempt(attempt);
+          setWarmingUp(true);
+          warmupTimer = setTimeout(() => {
+            if (!cancelled) fetchOverview(true);
+          }, WARMUP_RETRY_DELAY_MS);
+        } else {
+          setWarmingUp(false);
+          setError(err.message || 'Không thể tải Sổ cái Lô hàng.');
+        }
       } finally {
         if (!cancelled) setLoading(false);
       }
+    }
+
+    const timer = setTimeout(() => {
+      if (!cancelled) fetchOverview(false);
     }, 180);
 
     return () => {
       cancelled = true;
       clearTimeout(timer);
+      if (warmupTimer) clearTimeout(warmupTimer);
     };
   }, [q, stageFilter, taxEntityFilter, reloadTick]);
 
@@ -733,6 +799,8 @@ export default function ShipmentLedgerView({
   return (
     <div className="slv-root">
       <style>{`
+        @keyframes slvSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+        .slv-spin { animation: slvSpin 0.9s linear infinite; display: inline-flex; }
         .slv-root { display: flex; flex-direction: column; gap: 14px; max-width: 100%; overflow-x: hidden; }
         .slv-kpi-6 { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
         @media (max-width: 1380px) { .slv-kpi-6 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
@@ -865,10 +933,21 @@ export default function ShipmentLedgerView({
         />
       </div>
 
-      {overview?.warmingUp && (
-        <div className="login-info-banner">
-          <Icon name="clock" size={16} />
-          <span>Cơ sở dữ liệu đang khởi tạo dữ liệu mẫu. Vui lòng nhấn làm mới sau vài giây.</span>
+      {(warmingUp || overview?.warmingUp) && (
+        <div className="login-info-banner" role="status" style={{ justifyContent: 'space-between', gap: 10 }}>
+          <span className="row" style={{ gap: 8 }}>
+            <span className="slv-spin">
+              <Icon name="refresh" size={16} />
+            </span>
+            <span>
+              Đang đánh thức dữ liệu Sổ cái Lô hàng từ máy chủ, tự động thử lại mỗi 2,5 giây
+              {warmupAttempt > 0 ? ` (lần thử ${warmupAttempt}/${MAX_WARMUP_RETRIES})` : ''}...
+            </span>
+          </span>
+          <button type="button" className="btn xs ghost" onClick={() => setReloadTick((t) => t + 1)}>
+            <Icon name="refresh" size={12} />
+            <span>Thử lại ngay</span>
+          </button>
         </div>
       )}
 

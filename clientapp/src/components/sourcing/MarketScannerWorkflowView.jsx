@@ -4,6 +4,25 @@ import KpiCard from '../KpiCard';
 import { api, fmtDate, fmtMoney } from '../../api/client';
 
 const ORDER_PRESETS = [50, 150, 300, 1000];
+const MAX_WARMUP_RETRIES = 24;
+const MAX_TRANSIENT_RETRIES = 6;
+const WARMUP_RETRY_DELAY_MS = 2500;
+
+function isTransientColdStartError(err) {
+  if (!err || err.name === 'AbortError') return false;
+  const msg = String(err.message || '').toLowerCase();
+  return (
+    err instanceof TypeError ||
+    msg.includes('502') ||
+    msg.includes('503') ||
+    msg.includes('504') ||
+    msg.includes('bad gateway') ||
+    msg.includes('service unavailable') ||
+    msg.includes('failed to fetch') ||
+    msg.includes('network') ||
+    msg.includes('load failed')
+  );
+}
 
 const MODE_LABELS = {
   retail: 'Nhập lẻ test',
@@ -84,6 +103,7 @@ export default function MarketScannerWorkflowView({
   const [simulating, setSimulating] = useState(false);
   const [simResult, setSimResult] = useState(null);
   const [simError, setSimError] = useState('');
+  const [warmupAttempt, setWarmupAttempt] = useState(0);
 
   const simSectionRef = useRef(null);
   const simSeqRef = useRef(0);
@@ -95,8 +115,8 @@ export default function MarketScannerWorkflowView({
     let cancelled = false;
     let warmupTimer = null;
 
-    async function loadInitial(isRetry = false) {
-      if (!isRetry) {
+    async function loadInitial(attempt = 0) {
+      if (attempt === 0) {
         setScannerLoading(true);
         setWorkflowsLoading(true);
       }
@@ -112,13 +132,27 @@ export default function MarketScannerWorkflowView({
         const data = scanRes.value;
         setScanner(data);
         setCooldownSecondsLeft(Math.max(0, Number(data.cooldownRemainingSeconds) || 0));
-        if (data.warmingUp && !isRetry) {
-          warmupTimer = setTimeout(() => {
-            if (!cancelled) loadInitial(true);
-          }, 2500);
+        if (data.warmingUp) {
+          if (attempt < MAX_WARMUP_RETRIES) {
+            const nextAttempt = attempt + 1;
+            setWarmupAttempt(nextAttempt);
+            warmupTimer = setTimeout(() => {
+              if (!cancelled) loadInitial(nextAttempt);
+            }, WARMUP_RETRY_DELAY_MS);
+          }
+        } else {
+          setWarmupAttempt(0);
         }
       } else if (scanRes.status === 'rejected') {
-        notify?.(scanRes.reason?.message || 'Không tải được trạng thái Job Quét thị trường.', 'err');
+        if (attempt < MAX_TRANSIENT_RETRIES && isTransientColdStartError(scanRes.reason)) {
+          const nextAttempt = attempt + 1;
+          setWarmupAttempt(nextAttempt);
+          warmupTimer = setTimeout(() => {
+            if (!cancelled) loadInitial(nextAttempt);
+          }, WARMUP_RETRY_DELAY_MS);
+        } else {
+          notify?.(scanRes.reason?.message || 'Không tải được trạng thái Job Quét thị trường.', 'err');
+        }
       }
       setScannerLoading(false);
 
@@ -131,12 +165,14 @@ export default function MarketScannerWorkflowView({
           );
         }
       } else if (wfRes.status === 'rejected') {
-        notify?.(wfRes.reason?.message || 'Không tải được danh sách Workflow SKU.', 'err');
+        if (!(attempt < MAX_TRANSIENT_RETRIES && isTransientColdStartError(wfRes.reason))) {
+          notify?.(wfRes.reason?.message || 'Không tải được danh sách Workflow SKU.', 'err');
+        }
       }
       setWorkflowsLoading(false);
     }
 
-    loadInitial(false);
+    loadInitial(0);
 
     return () => {
       cancelled = true;
@@ -471,7 +507,7 @@ export default function MarketScannerWorkflowView({
           </div>
         </div>
 
-        {scanner?.warmingUp && (
+        {(scanner?.warmingUp || (!scanner && warmupAttempt > 0)) && (
           <div
             role="status"
             style={{
@@ -490,8 +526,13 @@ export default function MarketScannerWorkflowView({
             }}
           >
             <span className="row" style={{ gap: 7 }}>
-              <Icon name="clock" size={15} />
-              <span>{scanner?.message || 'Hệ thống đang khởi tạo dữ liệu quét thị trường, tự động đồng bộ lại sau 2,5 giây...'}</span>
+              <span className="ops-spin" style={{ display: 'inline-flex' }}>
+                <Icon name="refresh" size={15} />
+              </span>
+              <span>
+                {scanner?.message || 'Hệ thống đang khởi tạo dữ liệu quét thị trường, tự động đồng bộ lại mỗi 2,5 giây'}
+                {warmupAttempt > 0 ? ` (lần thử ${warmupAttempt}/${MAX_WARMUP_RETRIES})` : ''}...
+              </span>
             </span>
           </div>
         )}
