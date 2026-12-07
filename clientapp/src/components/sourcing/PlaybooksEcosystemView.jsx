@@ -323,6 +323,7 @@ export default function PlaybooksEcosystemView({ notify, onNavigateSubView }) {
   const [appSearch, setAppSearch] = useState('');
   const [appDomain, setAppDomain] = useState('Tất cả');
   const [syncOnly, setSyncOnly] = useState(false);
+  const [exportingLawPdf, setExportingLawPdf] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -538,13 +539,33 @@ export default function PlaybooksEcosystemView({ notify, onNavigateSubView }) {
               Tra cứu 12 Playbook chuẩn hóa theo Nghị định &amp; Thông tư hiện hành, bóc tách 14 luồng nghiệp vụ đầu-cuối (MiniHTC · MiniService · MiniDMS...) và mở nhanh toàn bộ 35 ứng dụng hệ sinh thái.
             </p>
           </div>
-          <div className="row">
+          <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
             {totalCheckedOverall.total > 0 && (
               <span className="badge success" title="Tiến độ học & kiểm tra bước lưu trên trình duyệt">
                 <Icon name="checkCircle" size={13} />
                 Đã nắm {totalCheckedOverall.done}/{totalCheckedOverall.total} bước
               </span>
             )}
+            <button
+              type="button"
+              className="btn sm"
+              disabled={exportingLawPdf}
+              onClick={async () => {
+                if (exportingLawPdf) return;
+                setExportingLawPdf(true);
+                try {
+                  await api.export.playbooksLawPdf();
+                  notify?.('Đã tải Sổ tay 12 Playbook & Luật 2026 (.pdf).', 'ok');
+                } catch (err) {
+                  notify?.(err?.message || 'Không thể tải Sổ tay Luật PDF.', 'err');
+                } finally {
+                  setExportingLawPdf(false);
+                }
+              }}
+            >
+              <Icon name="download" size={14} />
+              <span>{exportingLawPdf ? 'Đang tạo PDF...' : 'Tải Sổ tay Luật 2026 (.pdf)'}</span>
+            </button>
             <button
               type="button"
               className="btn ghost sm"

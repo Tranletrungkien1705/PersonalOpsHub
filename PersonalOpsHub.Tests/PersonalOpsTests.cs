@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
+using ClosedXML.Excel;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.DataProtection.Repositories;
@@ -2656,5 +2657,145 @@ public class PersonalOpsTests
             SqliteConnection.ClearAllPools();
             if (File.Exists(testDbPath)) File.Delete(testDbPath);
         }
+    }
+
+    [Fact]
+    public async Task ExportEndpoints_ProduceValidRealXlsxAndPdf_AndEnforceAdminAuthOnJobs()
+    {
+        const string xlsxMime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+        const string pdfMime = "application/pdf";
+
+        var testDbPath = Path.Combine(Path.GetTempPath(), $"personalops_export_{Guid.NewGuid():N}.db");
+        try
+        {
+            await using var factory = CreateTestFactory(testDbPath);
+            using var anon = factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false });
+
+            // 1. Public: GET /api/v1/export/sourcing.xlsx (full 117 SKUs)
+            var sourcingResp = await anon.GetAsync("/api/v1/export/sourcing.xlsx?cnyRate=3550&mode=retail&channel=tiktok_affiliate&returnRatePct=15");
+            Assert.Equal(HttpStatusCode.OK, sourcingResp.StatusCode);
+            Assert.Equal(xlsxMime, sourcingResp.Content.Headers.ContentType?.MediaType);
+            var sourcingBytes = await sourcingResp.Content.ReadAsByteArrayAsync();
+            AssertZipMagic(sourcingBytes);
+            using (var ms = new MemoryStream(sourcingBytes))
+            using (var wb = new XLWorkbook(ms))
+            {
+                Assert.Equal(3, wb.Worksheets.Count);
+                Assert.NotNull(wb.Worksheet("NguonHang_1688"));
+                Assert.NotNull(wb.Worksheet("SoSanh_6San"));
+                Assert.NotNull(wb.Worksheet("TongHop_15Nganh"));
+                Assert.Equal(118, wb.Worksheet("NguonHang_1688").RowsUsed().Count());
+                Assert.Equal(1 + (117 * 6), wb.Worksheet("SoSanh_6San").RowsUsed().Count());
+                Assert.Equal(16, wb.Worksheet("TongHop_15Nganh").RowsUsed().Count());
+            }
+
+            // 1b. Filtered sourcing.xlsx
+            var filteredResp = await anon.GetAsync("/api/v1/export/sourcing.xlsx?category=V%E1%BA%ADt%20d%E1%BB%A5ng%20v%C4%83n%20ph%C3%B2ng&verdict=N%C3%8AN%20L%C3%80M");
+            Assert.Equal(HttpStatusCode.OK, filteredResp.StatusCode);
+            var filteredBytes = await filteredResp.Content.ReadAsByteArrayAsync();
+            using (var ms = new MemoryStream(filteredBytes))
+            using (var wb = new XLWorkbook(ms))
+            {
+                var skuRows = wb.Worksheet("NguonHang_1688").RowsUsed().Count();
+                Assert.True(skuRows >= 2 && skuRows < 118);
+                Assert.Equal(16, wb.Worksheet("TongHop_15Nganh").RowsUsed().Count());
+            }
+
+            // 2. Public: GET /api/v1/export/sku/{id}/report.pdf (200 on valid, 404 on invalid)
+            var supJson = await anon.GetFromJsonAsync<JsonElement>("/api/v1/sourcing/suppliers");
+            var firstSkuId = supJson.GetProperty("items")[0].GetProperty("id").GetInt32();
+
+            var skuPdfResp = await anon.GetAsync($"/api/v1/export/sku/{firstSkuId}/report.pdf?cnyRate=3550&mode=retail&channel=tiktok_affiliate&returnRatePct=15");
+            Assert.Equal(HttpStatusCode.OK, skuPdfResp.StatusCode);
+            Assert.Equal(pdfMime, skuPdfResp.Content.Headers.ContentType?.MediaType);
+            var skuPdfBytes = await skuPdfResp.Content.ReadAsByteArrayAsync();
+            AssertPdfMagic(skuPdfBytes);
+            Assert.True(skuPdfBytes.Length > 5000);
+
+            var sku404 = await anon.GetAsync("/api/v1/export/sku/999999/report.pdf");
+            Assert.Equal(HttpStatusCode.NotFound, sku404.StatusCode);
+
+            // 3. Public: GET /api/v1/export/ledger.xlsx
+            var ledgerResp = await anon.GetAsync("/api/v1/export/ledger.xlsx");
+            Assert.Equal(HttpStatusCode.OK, ledgerResp.StatusCode);
+            Assert.Equal(xlsxMime, ledgerResp.Content.Headers.ContentType?.MediaType);
+            var ledgerBytes = await ledgerResp.Content.ReadAsByteArrayAsync();
+            AssertZipMagic(ledgerBytes);
+            using (var ms = new MemoryStream(ledgerBytes))
+            using (var wb = new XLWorkbook(ms))
+            {
+                Assert.Equal(4, wb.Worksheets.Count);
+                Assert.NotNull(wb.Worksheet("LoHang_TongHop"));
+                Assert.NotNull(wb.Worksheet("SoSanh_7CheDoThue"));
+                Assert.NotNull(wb.Worksheet("ButToanKep_TT133"));
+                Assert.NotNull(wb.Worksheet("ChiPhi_TonKho"));
+                var batchCount = wb.Worksheet("LoHang_TongHop").RowsUsed().Count() - 1;
+                Assert.True(batchCount >= 1);
+                Assert.Equal(1 + (batchCount * 7), wb.Worksheet("SoSanh_7CheDoThue").RowsUsed().Count());
+                Assert.Equal(1 + (batchCount * 7), wb.Worksheet("ButToanKep_TT133").RowsUsed().Count());
+                Assert.True(wb.Worksheet("ChiPhi_TonKho").RowsUsed().Count() >= 2);
+            }
+
+            // 4. Public: GET /api/v1/export/batches/{id}/pnl.pdf (200 on valid, 404 on invalid)
+            var ledgerJson = await anon.GetFromJsonAsync<JsonElement>("/api/v1/ledger/batches");
+            var firstBatchId = ledgerJson.GetProperty("batches")[0].GetProperty("id").GetInt32();
+
+            var batchPdfResp = await anon.GetAsync($"/api/v1/export/batches/{firstBatchId}/pnl.pdf");
+            Assert.Equal(HttpStatusCode.OK, batchPdfResp.StatusCode);
+            Assert.Equal(pdfMime, batchPdfResp.Content.Headers.ContentType?.MediaType);
+            var batchPdfBytes = await batchPdfResp.Content.ReadAsByteArrayAsync();
+            AssertPdfMagic(batchPdfBytes);
+            Assert.True(batchPdfBytes.Length > 5000);
+
+            var batch404 = await anon.GetAsync("/api/v1/export/batches/999999/pnl.pdf");
+            Assert.Equal(HttpStatusCode.NotFound, batch404.StatusCode);
+
+            // 5. Public: GET /api/v1/export/playbooks-law.pdf
+            var pbPdfResp = await anon.GetAsync("/api/v1/export/playbooks-law.pdf");
+            Assert.Equal(HttpStatusCode.OK, pbPdfResp.StatusCode);
+            Assert.Equal(pdfMime, pbPdfResp.Content.Headers.ContentType?.MediaType);
+            var pbPdfBytes = await pbPdfResp.Content.ReadAsByteArrayAsync();
+            AssertPdfMagic(pbPdfBytes);
+            Assert.True(pbPdfBytes.Length > 10000);
+
+            // 6. Admin-only: GET /api/v1/export/jobs.xlsx (401 unauthenticated, 200 authenticated)
+            var jobsUnauth = await anon.GetAsync("/api/v1/export/jobs.xlsx");
+            Assert.Equal(HttpStatusCode.Unauthorized, jobsUnauth.StatusCode);
+
+            using var admin = await CreateAuthenticatedClientAsync(factory);
+            var jobsResp = await admin.GetAsync("/api/v1/export/jobs.xlsx");
+            Assert.Equal(HttpStatusCode.OK, jobsResp.StatusCode);
+            Assert.Equal(xlsxMime, jobsResp.Content.Headers.ContentType?.MediaType);
+            var jobsBytes = await jobsResp.Content.ReadAsByteArrayAsync();
+            AssertZipMagic(jobsBytes);
+            using (var ms = new MemoryStream(jobsBytes))
+            using (var wb = new XLWorkbook(ms))
+            {
+                Assert.Equal(2, wb.Worksheets.Count);
+                Assert.NotNull(wb.Worksheet("LichTrinh_Jobs"));
+                Assert.NotNull(wb.Worksheet("NhatKy_ThucThi"));
+                Assert.True(wb.Worksheet("LichTrinh_Jobs").RowsUsed().Count() >= 2);
+            }
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (File.Exists(testDbPath)) File.Delete(testDbPath);
+        }
+    }
+
+    private static void AssertZipMagic(byte[] bytes)
+    {
+        Assert.True(bytes.Length >= 4);
+        Assert.Equal(0x50, bytes[0]);
+        Assert.Equal(0x4B, bytes[1]);
+        Assert.Equal(0x03, bytes[2]);
+        Assert.Equal(0x04, bytes[3]);
+    }
+
+    private static void AssertPdfMagic(byte[] bytes)
+    {
+        Assert.True(bytes.Length >= 5);
+        Assert.Equal("%PDF-", Encoding.ASCII.GetString(bytes, 0, 5));
     }
 }

@@ -128,6 +128,7 @@ export default function SkuAnalysis360Drawer({
   const [comboSalePrice, setComboSalePrice] = useState(399000);
   const [simAdsPct, setSimAdsPct] = useState(getDefaultAdsPct(channel));
   const [simReturnPct, setSimReturnPct] = useState(returnRatePct);
+  const [exportingPdf, setExportingPdf] = useState(false);
 
   useEffect(() => {
     if (!offer) return;
@@ -496,7 +497,27 @@ export default function SkuAnalysis360Drawer({
 
   const footerNode = offer ? (
     <div style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
-      <div className="row" style={{ gap: 6 }}>
+      <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+        <button
+          type="button"
+          className="btn ghost xs"
+          disabled={exportingPdf}
+          onClick={async () => {
+            if (!offer?.id || exportingPdf) return;
+            setExportingPdf(true);
+            try {
+              await api.export.skuReportPdf(offer.id, { cnyRate, mode, channel, returnRatePct });
+              notify?.(`Đã tải Báo cáo 360° (.pdf) cho ${offer.skuCode}.`, 'ok');
+            } catch (err) {
+              notify?.(err?.message || 'Không thể tải báo cáo PDF SKU.', 'err');
+            } finally {
+              setExportingPdf(false);
+            }
+          }}
+        >
+          <Icon name="download" size={13} />
+          <span>{exportingPdf ? 'Đang tạo PDF...' : 'Tải Báo cáo 360° (.pdf)'}</span>
+        </button>
         <button type="button" className="btn ghost xs" onClick={() => onJumpVideo?.(offer.skuCode)}>
           <Icon name="play" size={13} />
           <span>Render Video</span>

@@ -12,6 +12,9 @@ using Microsoft.AspNetCore.RateLimiting;
 using PersonalOpsHub.Data;
 using PersonalOpsHub.Interfaces;
 using PersonalOpsHub.Services;
+using QuestPDF.Infrastructure;
+
+QuestPDF.Settings.License = LicenseType.Community;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -40,6 +43,7 @@ builder.Services.AddScoped<IEmailCampaignService, EmailCampaignService>();
 builder.Services.AddScoped<IJobRunnerService, JobRunnerService>();
 builder.Services.AddScoped<IWorkflowEngineService, WorkflowEngineService>();
 builder.Services.AddScoped<EcosystemBridgeService>();
+builder.Services.AddScoped<OpsExportService>();
 
 // Lưu trữ DataProtection Keys bền vững trong Neon PostgreSQL / SQLite qua Render Free restarts
 builder.Services.AddSingleton<IXmlRepository, DbXmlKeyRepository>();

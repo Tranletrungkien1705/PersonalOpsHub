@@ -370,6 +370,8 @@ export default function ShipmentLedgerView({
   const [createOpen, setCreateOpen] = useState(false);
   const [batchForm, setBatchForm] = useState(INITIAL_BATCH_FORM);
   const [creatingBatch, setCreatingBatch] = useState(false);
+  const [exportingLedgerXlsx, setExportingLedgerXlsx] = useState(false);
+  const [exportingBatchPdf, setExportingBatchPdf] = useState(false);
 
   const notifyRef = useRef(notify);
   useEffect(() => {
@@ -884,6 +886,36 @@ export default function ShipmentLedgerView({
     }
   }
 
+  async function handleExportLedgerXlsx() {
+    if (exportingLedgerXlsx) return;
+    setExportingLedgerXlsx(true);
+    try {
+      await api.export.ledgerXlsx({
+        stage: stageFilter ? Number(stageFilter) : undefined,
+        taxEntity: taxEntityFilter && taxEntityFilter !== 'ALL' ? taxEntityFilter : undefined,
+        q: q.trim() || undefined
+      });
+      notify?.('Đã tải xuống file Excel Sổ cái Lô hàng (.xlsx).', 'ok');
+    } catch (err) {
+      notify?.(err?.message || 'Không thể xuất Excel Sổ cái Lô hàng.', 'err');
+    } finally {
+      setExportingLedgerXlsx(false);
+    }
+  }
+
+  async function handleExportBatchPdf() {
+    if (!activeBatch?.id || exportingBatchPdf) return;
+    setExportingBatchPdf(true);
+    try {
+      await api.export.batchPnlPdf(activeBatch.id);
+      notify?.(`Đã tải Phiếu P&L & Thuế 2026 (.pdf) cho lô ${activeBatch.batchCode}.`, 'ok');
+    } catch (err) {
+      notify?.(err?.message || 'Không thể xuất PDF phiếu P&L lô hàng.', 'err');
+    } finally {
+      setExportingBatchPdf(false);
+    }
+  }
+
   const b = activeBatch?.breakdown || {};
 
   return (
@@ -1060,15 +1092,27 @@ export default function ShipmentLedgerView({
               <div style={{ fontWeight: 800, fontSize: 14, color: 'var(--text)' }}>Danh sách Lô hàng</div>
               <div className="muted" style={{ fontSize: 11.5 }}>{batches.length} lô khớp bộ lọc</div>
             </div>
-            <button
-              type="button"
-              className="btn xs"
-              onClick={() => requireAdminAction(() => setCreateOpen(true))}
-              title={isAdmin ? 'Tạo lô hàng nhập khẩu mới' : 'Đăng nhập Admin để tạo lô mới'}
-            >
-              <Icon name={isAdmin ? 'plus' : 'lock'} size={13} />
-              <span>Tạo lô mới</span>
-            </button>
+            <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn ghost xs"
+                disabled={exportingLedgerXlsx}
+                onClick={handleExportLedgerXlsx}
+                title="Xuất toàn bộ Sổ cái Lô hàng (4 sheet Excel)"
+              >
+                <Icon name="download" size={13} />
+                <span>{exportingLedgerXlsx ? 'Đang xuất...' : 'Xuất Excel Sổ Lô (.xlsx)'}</span>
+              </button>
+              <button
+                type="button"
+                className="btn xs"
+                onClick={() => requireAdminAction(() => setCreateOpen(true))}
+                title={isAdmin ? 'Tạo lô hàng nhập khẩu mới' : 'Đăng nhập Admin để tạo lô mới'}
+              >
+                <Icon name={isAdmin ? 'plus' : 'lock'} size={13} />
+                <span>Tạo lô mới</span>
+              </button>
+            </div>
           </div>
 
           <div className="input-icon-wrap">
@@ -1215,7 +1259,27 @@ export default function ShipmentLedgerView({
                       <strong>{b.taxRegimeLabel || shortRegimeLabel(activeBatch.taxEntityType)}</strong>
                     </div>
                   </div>
-                  <div className="row" style={{ gap: 8 }}>
+                  <div className="row" style={{ gap: 10, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                    <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        className="btn ghost xs"
+                        disabled={exportingLedgerXlsx}
+                        onClick={handleExportLedgerXlsx}
+                      >
+                        <Icon name="download" size={13} />
+                        <span>{exportingLedgerXlsx ? 'Đang xuất...' : 'Xuất Excel Sổ Lô (.xlsx)'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="btn ghost xs"
+                        disabled={exportingBatchPdf}
+                        onClick={handleExportBatchPdf}
+                      >
+                        <Icon name="download" size={13} />
+                        <span>{exportingBatchPdf ? 'Đang tạo PDF...' : 'Tải Phiếu P&L & Thuế (.pdf)'}</span>
+                      </button>
+                    </div>
                     <div style={{ textAlign: 'right' }}>
                       <div className="muted" style={{ fontSize: 11 }}>Lãi ròng sau thuế lô hàng</div>
                       <div

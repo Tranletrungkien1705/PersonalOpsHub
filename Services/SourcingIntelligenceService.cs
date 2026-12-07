@@ -680,6 +680,91 @@ public sealed partial class SourcingIntelligenceService
         };
     }
 
+    private static readonly string[] CategoryOrder =
+    {
+        "Vật dụng văn phòng",
+        "Công nghệ & Desk Setup",
+        "Gia dụng thông minh",
+        "Chăm sóc cá nhân",
+        "Phụ kiện Ô tô & Du lịch",
+        "Thú cưng & Học tập",
+        "Mẹ & Bé",
+        "Sức khỏe & Thể thao",
+        "Thời trang & Phụ kiện (Không size)",
+        "Smart Home & Decor",
+        "Cắm trại & Outdoor",
+        "Dụng cụ DIY & Sửa chữa",
+        "Thiết bị Livestream & Creator",
+        "Quà tặng Doanh nghiệp B2B",
+        "Đồ chơi Giáo dục & STEM"
+    };
+
+    public SourcingSummaryResponse BuildSummary(IReadOnlyList<SupplierOfferEvaluatedDto> evaluated)
+    {
+        var winners = evaluated.Where(x => x.Verdict == "NÊN LÀM").ToList();
+        var combos = evaluated.Where(x => x.Verdict == "COMBO / GOM LÔ").ToList();
+        var traps = evaluated.Where(x => x.Verdict == "LOẠI").ToList();
+
+        var grouped = evaluated
+            .GroupBy(x => x.Category)
+            .Select(g =>
+            {
+                var list = g.ToList();
+                var winCount = list.Count(x => x.Verdict == "NÊN LÀM");
+                var comboCount = list.Count(x => x.Verdict == "COMBO / GOM LÔ");
+                var trapCount = list.Count(x => x.Verdict == "LOẠI");
+                var nonTrap = list.Where(x => !x.IsRedOceanTrap).ToList();
+                var metricPool = nonTrap.Count > 0 ? nonTrap : list;
+
+                var catDto = new SourcingCategorySummaryDto
+                {
+                    Category = g.Key,
+                    TotalOffers = list.Count,
+                    WinnerCount = winCount,
+                    ComboOrBulkCount = comboCount,
+                    TrapCount = trapCount,
+                    WinnerRatePct = list.Count > 0
+                        ? Math.Round((winCount * 100m) / list.Count, 1, MidpointRounding.AwayFromZero)
+                        : 0m,
+                    CheapestLandedCostVnd = list.Min(x => x.ActiveLandedCostVnd),
+                    BestNetMarginPct = list.Max(x => x.NetMarginPct),
+                    AvgNetMarginPct = Math.Round(metricPool.Average(x => x.NetMarginPct), 1, MidpointRounding.AwayFromZero),
+                    AvgPriceMultiple = Math.Round(metricPool.Average(x => x.PriceMultiple), 2, MidpointRounding.AwayFromZero)
+                };
+                EnrichCategorySummary(catDto);
+                return catDto;
+            })
+            .OrderBy(c =>
+            {
+                var idx = Array.IndexOf(CategoryOrder, c.Category);
+                return idx >= 0 ? idx : 99;
+            })
+            .ThenBy(c => c.Category)
+            .ToList();
+
+        var topWinners = winners
+            .OrderByDescending(x => x.NetMarginPct)
+            .ThenByDescending(x => x.TrustScore)
+            .Take(5)
+            .ToList();
+
+        return new SourcingSummaryResponse
+        {
+            TotalOffers = evaluated.Count,
+            WinnerCount = winners.Count,
+            ComboOrBulkCount = combos.Count,
+            TrapCount = traps.Count,
+            AvgWinnerMarginPct = winners.Count > 0
+                ? Math.Round(winners.Average(x => x.NetMarginPct), 1, MidpointRounding.AwayFromZero)
+                : 0m,
+            CheapestWinnerLandedVnd = winners.Count > 0
+                ? winners.Min(x => x.ActiveLandedCostVnd)
+                : 0m,
+            Categories = grouped,
+            TopWinners = topWinners
+        };
+    }
+
     private static string FormatChannelLabel(string channel) => channel switch
     {
         "ads_landing" => "Landing Page Ads (Phí 2% + Ads 26%)",

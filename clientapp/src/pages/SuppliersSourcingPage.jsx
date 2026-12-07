@@ -220,6 +220,7 @@ export default function SuppliersSourcingPage({
   const [warmupAttempt, setWarmupAttempt] = useState(0);
   const [loading, setLoading] = useState(false);
   const [promotingId, setPromotingId] = useState(null);
+  const [exportingXlsx, setExportingXlsx] = useState(false);
 
   const [selectedOffer, setSelectedOffer] = useState(null);
   const [page, setPage] = useState(1);
@@ -707,6 +708,30 @@ export default function SuppliersSourcingPage({
     notify(`Đã xuất ${items.length} dòng CSV an toàn.`, 'ok');
   }
 
+  async function handleExportXlsx() {
+    if (exportingXlsx) return;
+    setExportingXlsx(true);
+    try {
+      const econ = getEconParams();
+      await api.export.sourcingXlsx({
+        cnyRate: econ.cnyRate,
+        mode: econ.mode,
+        channel: econ.channel,
+        returnRatePct: econ.returnRatePct,
+        category: categoryFilter !== 'Tất cả' ? categoryFilter : undefined,
+        verdict: verdictFilter !== 'Tất cả' ? verdictFilter : undefined,
+        search: searchQuery.trim() || undefined,
+        platform: platformFilter !== 'Tất cả' ? platformFilter : undefined,
+        sort: sortBy
+      });
+      notify('Đã tải xuống file Excel Nguồn hàng 1688 (.xlsx).', 'ok');
+    } catch (err) {
+      notify(err?.message || 'Không thể xuất file Excel nguồn hàng.', 'err');
+    } finally {
+      setExportingXlsx(false);
+    }
+  }
+
   function renderWarmupBanner() {
     if (!warmingUp) return null;
     return (
@@ -850,6 +875,16 @@ export default function SuppliersSourcingPage({
             <button type="button" className="btn ghost sm" onClick={handleExportCsv}>
               <Icon name="download" size={14} />
               <span>Xuất CSV</span>
+            </button>
+            <button
+              type="button"
+              className="btn ghost sm"
+              disabled={exportingXlsx}
+              onClick={handleExportXlsx}
+              title="Xuất Excel 3 sheet (NguonHang_1688, SoSanh_6San, TongHop_15Nganh)"
+            >
+              <Icon name="download" size={14} />
+              <span>{exportingXlsx ? 'Đang xuất...' : 'Xuất Excel (.xlsx)'}</span>
             </button>
             {isAdmin ? (
               <>

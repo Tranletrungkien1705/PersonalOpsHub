@@ -48,6 +48,7 @@ export default function JobsPage({ subView, notify, onAnyChange }) {
   const [logsPageSize, setLogsPageSize] = useState(10);
   const [macroPage, setMacroPage] = useState(1);
   const [macroPageSize, setMacroPageSize] = useState(10);
+  const [exportingJobs, setExportingJobs] = useState(false);
 
   async function loadAll() {
     try {
@@ -190,10 +191,32 @@ export default function JobsPage({ subView, notify, onAnyChange }) {
                 Quản lý bộ lập lịch cá nhân (.NET BackgroundService). Nhấn vào từng dòng để xem chi tiết cấu hình JSON và thao tác nhanh.
               </p>
             </div>
-            <button type="button" className="btn" onClick={openCreate}>
-              <Icon name="plus" size={15} />
-              <span>Tạo Job mới</span>
-            </button>
+            <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn ghost"
+                disabled={exportingJobs}
+                onClick={async () => {
+                  if (exportingJobs) return;
+                  setExportingJobs(true);
+                  try {
+                    await api.export.jobsXlsx();
+                    notify('Đã tải file Excel Jobs & Nhật ký thực thi (.xlsx).', 'ok');
+                  } catch (err) {
+                    notify(err?.message || 'Không thể xuất Excel Jobs.', 'err');
+                  } finally {
+                    setExportingJobs(false);
+                  }
+                }}
+              >
+                <Icon name="download" size={15} />
+                <span>{exportingJobs ? 'Đang xuất...' : 'Xuất Excel Jobs (.xlsx)'}</span>
+              </button>
+              <button type="button" className="btn" onClick={openCreate}>
+                <Icon name="plus" size={15} />
+                <span>Tạo Job mới</span>
+              </button>
+            </div>
           </div>
 
           <div className="card">

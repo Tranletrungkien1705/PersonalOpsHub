@@ -33,6 +33,78 @@ async function request(path, options = {}) {
   return data;
 }
 
+function buildQueryString(params = {}) {
+  const qs = new URLSearchParams();
+  Object.entries(params).forEach(([k, v]) => {
+    if (v !== undefined && v !== null && v !== '') qs.set(k, String(v));
+  });
+  const str = qs.toString();
+  return str ? `?${str}` : '';
+}
+
+function parseDownloadFilename(contentDisposition, fallbackName) {
+  if (!contentDisposition) return fallbackName;
+  const utf8Match = /filename\*=UTF-8''([^;\n]+)/i.exec(contentDisposition);
+  if (utf8Match?.[1]) {
+    try {
+      return decodeURIComponent(utf8Match[1].trim());
+    } catch {
+      // Fallback to standard filename parsing
+    }
+  }
+  const plainMatch = /filename="?([^";\n]+)"?/i.exec(contentDisposition);
+  if (plainMatch?.[1]) {
+    return plainMatch[1].trim();
+  }
+  return fallbackName;
+}
+
+export async function downloadBinaryFile(url, fallbackName = 'export.bin', options = {}) {
+  const res = await fetch(`${BASE}${url}`, {
+    credentials: 'include',
+    headers: {
+      ...(options.headers || {})
+    },
+    ...options
+  });
+
+  if (!res.ok) {
+    let errMsg = `HTTP ${res.status}`;
+    try {
+      const text = await res.text();
+      if (text) {
+        try {
+          const parsed = JSON.parse(text);
+          errMsg = parsed?.message || parsed?.title || errMsg;
+        } catch {
+          errMsg = text;
+        }
+      }
+    } catch {
+      // Keep default HTTP status message
+    }
+    if (res.status === 401 && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('ops:unauthorized', { detail: { path: url, message: errMsg } }));
+    }
+    throw new Error(errMsg);
+  }
+
+  const blob = await res.blob();
+  const filename = parseDownloadFilename(res.headers.get('content-disposition'), fallbackName);
+  const objectUrl = URL.createObjectURL(blob);
+  try {
+    const a = document.createElement('a');
+    a.href = objectUrl;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  } finally {
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+  }
+  return filename;
+}
+
 export const api = {
   health: () => request('/api/v1/health'),
   getSession: () => request('/api/v1/auth/session'),
@@ -206,7 +278,23 @@ export const api = {
   dispatchEcosystemSync: (body) =>
     request('/api/v1/ecosystem/dispatch', { method: 'POST', body: JSON.stringify(body) }),
   probeEcosystemTargets: (targetKeys = []) =>
-    request('/api/v1/ecosystem/probe', { method: 'POST', body: JSON.stringify({ targetKeys }) })
+    request('/api/v1/ecosystem/probe', { method: 'POST', body: JSON.stringify({ targetKeys }) }),
+
+  // Real Excel (.xlsx) & PDF (.pdf) Exports
+  export: {
+    sourcingXlsx: (params = {}) =>
+      downloadBinaryFile(`/api/v1/export/sourcing.xlsx${buildQueryString(params)}`, 'PersonalOps_NguonHang1688.xlsx'),
+    skuReportPdf: (id, params = {}) =>
+      downloadBinaryFile(`/api/v1/export/sku/${id}/report.pdf${buildQueryString(params)}`, `PersonalOps_SKU_${id}_360.pdf`),
+    ledgerXlsx: (params = {}) =>
+      downloadBinaryFile(`/api/v1/export/ledger.xlsx${buildQueryString(params)}`, 'PersonalOps_SoCaiLoHang.xlsx'),
+    batchPnlPdf: (id) =>
+      downloadBinaryFile(`/api/v1/export/batches/${id}/pnl.pdf`, `PersonalOps_QuyetToanLo_${id}.pdf`),
+    playbooksLawPdf: () =>
+      downloadBinaryFile('/api/v1/export/playbooks-law.pdf', 'PersonalOps_SoTay_12Playbook_Luat2026.pdf'),
+    jobsXlsx: () =>
+      downloadBinaryFile('/api/v1/export/jobs.xlsx', 'PersonalOps_ScheduledJobs.xlsx')
+  }
 };
 
 export function fmtMoney(val) {
