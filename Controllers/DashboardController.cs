@@ -127,7 +127,8 @@ public class DashboardController : ControllerBase
                 lowStockCount,
                 avgMargin,
                 contactsCount = await _db.CustomerContacts.CountAsync(ct),
-                emailLogsCount = await _db.EmailDeliveryLogs.CountAsync(ct)
+                emailLogsCount = await _db.EmailDeliveryLogs.CountAsync(ct),
+                suppliersCount = await _db.SupplierOffers.CountAsync(ct)
             },
             channelStats,
             recentJobLogs,

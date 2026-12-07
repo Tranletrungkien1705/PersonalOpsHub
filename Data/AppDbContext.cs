@@ -26,6 +26,7 @@ public class AppDbContext : DbContext
     public DbSet<EmailDeliveryLog> EmailDeliveryLogs => Set<EmailDeliveryLog>();
     public DbSet<QuickNote> QuickNotes => Set<QuickNote>();
     public DbSet<FreeApiResource> FreeApiResources => Set<FreeApiResource>();
+    public DbSet<SupplierOffer> SupplierOffers => Set<SupplierOffer>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {
@@ -99,6 +100,21 @@ public class AppDbContext : DbContext
         modelBuilder.Entity<EmailTemplate>(e =>
         {
             e.HasIndex(x => x.Code).IsUnique();
+        });
+
+        modelBuilder.Entity<SupplierOffer>(e =>
+        {
+            e.HasIndex(x => x.SkuCode).IsUnique();
+            e.HasIndex(x => x.Category);
+            e.HasIndex(x => x.SourcePlatform);
+            e.Property(x => x.TrustScore).HasPrecision(4, 2);
+            e.Property(x => x.RepeatBuyerRatePct).HasPrecision(6, 2);
+            e.Property(x => x.FactoryPriceCny).HasPrecision(18, 2);
+            e.Property(x => x.DomesticCnShipCny).HasPrecision(18, 2);
+            e.Property(x => x.LocalWholesaleVnd).HasPrecision(18, 2);
+            e.Property(x => x.WeightKg).HasPrecision(10, 3);
+            e.Property(x => x.MarketPriceTikTokVn).HasPrecision(18, 2);
+            e.Property(x => x.TargetSalePriceVnd).HasPrecision(18, 2);
         });
     }
 }

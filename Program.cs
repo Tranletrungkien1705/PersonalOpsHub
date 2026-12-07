@@ -20,6 +20,7 @@ var (usePostgres, _) = DbUtil.ResolveConnection(builder.Configuration);
 builder.Services.AddSingleton<DatabaseReadyState>();
 builder.Services.AddSingleton<IUrlSafetyValidator, UrlSafetyValidator>();
 builder.Services.AddSingleton<IProfitCalculatorService, ProfitCalculatorService>();
+builder.Services.AddSingleton<ISourcingCalculatorService, SourcingCalculatorService>();
 builder.Services.AddScoped<IEmailCampaignService, EmailCampaignService>();
 builder.Services.AddScoped<IJobRunnerService, JobRunnerService>();
 builder.Services.AddScoped<IWorkflowEngineService, WorkflowEngineService>();

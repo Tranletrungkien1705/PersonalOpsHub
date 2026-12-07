@@ -763,4 +763,472 @@ public class PersonalOpsTests
             if (File.Exists(testDbPath)) File.Delete(testDbPath);
         }
     }
+
+    [Fact]
+    public async Task SourcingSeeder_SeedsAll36SuppliersAcross6Categories_IdempotentlyIncludingOfficeSupplies()
+    {
+        var (db, conn) = CreateInMemoryDb();
+        await using var _ = conn;
+        var calc = new ProfitCalculatorService();
+
+        await PersonalOpsSeeder.SeedAsync(db, calc);
+        await SourcingSeeder.SeedAsync(db); // Gọi lần 2 kiểm tra idempotent
+
+        var all = await db.SupplierOffers.AsNoTracking().ToListAsync();
+        Assert.Equal(36, all.Count);
+
+        var byCategory = all.GroupBy(x => x.Category).ToDictionary(g => g.Key, g => g.Count());
+        Assert.Equal(6, byCategory.Count);
+        Assert.Equal(12, byCategory["Vật dụng văn phòng"]);
+        Assert.Equal(6, byCategory["Công nghệ & Desk Setup"]);
+        Assert.Equal(5, byCategory["Gia dụng thông minh"]);
+        Assert.Equal(5, byCategory["Chăm sóc cá nhân"]);
+        Assert.Equal(4, byCategory["Phụ kiện Ô tô & Du lịch"]);
+        Assert.Equal(4, byCategory["Thú cưng & Học tập"]);
+
+        var officeTraps = all.Where(x => x.Category == "Vật dụng văn phòng" && x.IsRedOceanTrap).Select(x => x.SkuCode).ToHashSet();
+        Assert.Contains("OFF-TRAP-PEN", officeTraps);
+        Assert.Contains("OFF-TRAP-TRAY", officeTraps);
+        Assert.Contains("OFF-TRAP-PLASTIC-STAND", officeTraps);
+    }
+
+    [Fact]
+    public async Task SourcingCalculator_FlagsGenericOfficeRedOceanTraps_AndPassesHighMarginWinners()
+    {
+        var (db, conn) = CreateInMemoryDb();
+        await using var _ = conn;
+        await SourcingSeeder.SeedAsync(db);
+
+        var sourcingCalc = new SourcingCalculatorService();
+        var retailOpts = sourcingCalc.NormalizeOptions(3550m, "retail", "tiktok_affiliate", 15m);
+        var bulkOpts = sourcingCalc.NormalizeOptions(3550m, "bulk", "tiktok_affiliate", 15m);
+
+        var trapTray = await db.SupplierOffers.FirstAsync(x => x.SkuCode == "OFF-TRAP-TRAY");
+        var trapEval = sourcingCalc.Evaluate(trapTray, retailOpts);
+        Assert.Equal("LOẠI", trapEval.Verdict);
+        Assert.True(trapEval.NetProfitVnd < 0m);
+        Assert.True(trapEval.LandedCostRetailVnd > trapTray.MarketPriceTikTokVn);
+
+        var lightbar = await db.SupplierOffers.FirstAsync(x => x.SkuCode == "OFF-LIGHTBAR-PRO");
+        var winnerRetail = sourcingCalc.Evaluate(lightbar, retailOpts);
+        var winnerBulk = sourcingCalc.Evaluate(lightbar, bulkOpts);
+        Assert.Equal("NÊN LÀM", winnerRetail.Verdict);
+        Assert.True(winnerRetail.NetMarginPct >= 15m);
+        Assert.True(winnerBulk.LandedCostBulkVnd < winnerRetail.LandedCostRetailVnd);
+        Assert.True(winnerBulk.NetProfitVnd > winnerRetail.NetProfitVnd);
+    }
+
+    [Fact]
+    public async Task SourcingController_CrudAndPromoteToEcommerceSku_WorkEndToEnd()
+    {
+        var testDbPath = Path.Combine(Path.GetTempPath(), $"personalops_sourcing_e2e_{Guid.NewGuid():N}.db");
+        try
+        {
+            await using var factory = new WebApplicationFactory<Program>()
+                .WithWebHostBuilder(builder =>
+                {
+                    builder.UseEnvironment("Testing");
+                    builder.UseSetting("ConnectionStrings:DefaultConnection", $"Data Source={testDbPath}");
+                });
+
+            using var client = factory.CreateClient();
+
+            // 1. GET summary & suppliers (auto-seeded 36 records)
+            var sumResp = await client.GetAsync("/api/v1/sourcing/summary");
+            Assert.Equal(HttpStatusCode.OK, sumResp.StatusCode);
+            var sumJson = await sumResp.Content.ReadAsStringAsync();
+            Assert.Contains("\"totalOffers\":36", sumJson);
+
+            // 2. POST create new offer (dùng IP công cộng HTTPS 1.1.1.1 để không phụ thuộc DNS ngoài khi test offline)
+            var createBody = new UpsertSupplierOfferRequest
+            {
+                SkuCode = "TEST-DESK-PAD-99",
+                ProductName = "Lót bàn nỉ len chống trượt 90x40cm",
+                Category = "Vật dụng văn phòng",
+                SubNiche = "Desk Mat",
+                SourcePlatform = "1688",
+                SupplierName = "Xưởng Test Nghĩa Ô",
+                SupplierRegion = "Nghĩa Ô (Chiết Giang)",
+                BadgeTier = "Đầu Trâu 1688",
+                TrustScore = 4.9m,
+                YearsInBusiness = 6,
+                RepeatBuyerRatePct = 42m,
+                Moq = 5,
+                FactoryPriceCny = 16m,
+                DomesticCnShipCny = 4m,
+                LocalWholesaleVnd = 0m,
+                WeightKg = 0.30m,
+                MarketPriceTikTokVn = 199000m,
+                TargetSalePriceVnd = 249000m,
+                SearchKeywordCn = "毛毡桌垫 办公",
+                SourceUrl = "https://1.1.1.1/1688-search",
+                TikTokBenchmarkUrl = "https://1.1.1.1/tiktok-bench",
+                CostDownStrategy = "OEM cuộn giấy kraft",
+                ComboIdea = "Combo lót bàn + kẹp dây",
+                IsRedOceanTrap = false,
+                Notes = "Test E2E"
+            };
+
+            var postResp = await client.PostAsJsonAsync("/api/v1/sourcing/suppliers", createBody);
+            Assert.Equal(HttpStatusCode.Created, postResp.StatusCode);
+            var createdDto = await postResp.Content.ReadFromJsonAsync<SupplierOfferEvaluatedDto>();
+            Assert.NotNull(createdDto);
+            Assert.Equal("TEST-DESK-PAD-99", createdDto!.SkuCode);
+
+            // Duplicate SkuCode -> 409 Conflict
+            var dupResp = await client.PostAsJsonAsync("/api/v1/sourcing/suppliers", createBody);
+            Assert.Equal(HttpStatusCode.Conflict, dupResp.StatusCode);
+
+            // 3. PUT update
+            createBody.TargetSalePriceVnd = 279000m;
+            var putResp = await client.PutAsJsonAsync($"/api/v1/sourcing/suppliers/{createdDto.Id}", createBody);
+            Assert.Equal(HttpStatusCode.OK, putResp.StatusCode);
+            var updatedDto = await putResp.Content.ReadFromJsonAsync<SupplierOfferEvaluatedDto>();
+            Assert.Equal(279000m, updatedDto!.TargetSalePriceVnd);
+
+            // 4. POST promote-sku -> creates EcommerceProduct
+            var promoteResp = await client.PostAsJsonAsync($"/api/v1/sourcing/suppliers/{createdDto.Id}/promote-sku", new PromoteSupplierRequest
+            {
+                CnyRate = 3550m,
+                Mode = "bulk",
+                Channel = "tiktok_affiliate",
+                ReturnRatePct = 15m,
+                InitialStockQty = 40
+            });
+            Assert.Equal(HttpStatusCode.OK, promoteResp.StatusCode);
+            var promoteJson = await promoteResp.Content.ReadAsStringAsync();
+            Assert.Contains("TEST-DESK-PAD-99", promoteJson);
+
+            var productsJson = await (await client.GetAsync("/api/v1/ecommerce/products?q=TEST-DESK-PAD-99")).Content.ReadAsStringAsync();
+            Assert.Contains("TEST-DESK-PAD-99", productsJson);
+
+            // 5. DELETE cleanup
+            var delResp = await client.DeleteAsync($"/api/v1/sourcing/suppliers/{createdDto.Id}");
+            Assert.Equal(HttpStatusCode.NoContent, delResp.StatusCode);
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (File.Exists(testDbPath)) File.Delete(testDbPath);
+        }
+    }
+
+    [Fact]
+    public async Task SourcingController_RejectsUnsafeUrlsAndInvalidParams()
+    {
+        var testDbPath = Path.Combine(Path.GetTempPath(), $"personalops_sourcing_sec_{Guid.NewGuid():N}.db");
+        try
+        {
+            await using var factory = new WebApplicationFactory<Program>()
+                .WithWebHostBuilder(builder =>
+                {
+                    builder.UseEnvironment("Testing");
+                    builder.UseSetting("ConnectionStrings:DefaultConnection", $"Data Source={testDbPath}");
+                });
+
+            using var client = factory.CreateClient();
+
+            var ssrfPayloads = new[]
+            {
+                "http://127.0.0.1:8080/internal",
+                "http://localhost/admin",
+                "https://169.254.169.254/latest/meta-data/",
+                "javascript:alert(1)",
+                "http://192.168.1.50/router"
+            };
+
+            foreach (var badUrl in ssrfPayloads)
+            {
+                var req = new UpsertSupplierOfferRequest
+                {
+                    SkuCode = "BAD-URL-TEST",
+                    ProductName = "Test URL Safety",
+                    Category = "Vật dụng văn phòng",
+                    SourcePlatform = "1688",
+                    SupplierName = "Test Supplier",
+                    WeightKg = 0.25m,
+                    TargetSalePriceVnd = 200000m,
+                    SourceUrl = badUrl
+                };
+                var resp = await client.PostAsJsonAsync("/api/v1/sourcing/suppliers", req);
+                Assert.Equal(HttpStatusCode.BadRequest, resp.StatusCode);
+            }
+
+            // Invalid model params (negative weight / zero sale price) -> 400 BadRequest
+            var invalidModel = new UpsertSupplierOfferRequest
+            {
+                SkuCode = "BAD-NUM-TEST",
+                ProductName = "Invalid Weight",
+                Category = "Vật dụng văn phòng",
+                SourcePlatform = "1688",
+                SupplierName = "Test Supplier",
+                WeightKg = 0m,
+                TargetSalePriceVnd = 0m
+            };
+            var badNumResp = await client.PostAsJsonAsync("/api/v1/sourcing/suppliers", invalidModel);
+            Assert.Equal(HttpStatusCode.BadRequest, badNumResp.StatusCode);
+
+            // Extreme query params are safely clamped without throwing 500
+            var clampedResp = await client.GetAsync("/api/v1/sourcing/suppliers?cnyRate=999999&returnRatePct=999&mode=unknown");
+            Assert.Equal(HttpStatusCode.OK, clampedResp.StatusCode);
+            var clampedJson = await clampedResp.Content.ReadAsStringAsync();
+            Assert.Contains("\"cnyRate\":5000", clampedJson);
+            Assert.Contains("\"returnRatePct\":50", clampedJson);
+            Assert.Contains("\"mode\":\"retail\"", clampedJson);
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (File.Exists(testDbPath)) File.Delete(testDbPath);
+        }
+    }
+
+    [Fact]
+    public async Task SourcingController_PutRejectsSsrfUrls_AndTikTokBenchmarkUrlCheckedOnPostAndPut()
+    {
+        var testDbPath = Path.Combine(Path.GetTempPath(), $"personalops_sourcing_putssrf_{Guid.NewGuid():N}.db");
+        try
+        {
+            await using var factory = new WebApplicationFactory<Program>()
+                .WithWebHostBuilder(builder =>
+                {
+                    builder.UseEnvironment("Testing");
+                    builder.UseSetting("ConnectionStrings:DefaultConnection", $"Data Source={testDbPath}");
+                });
+
+            using var client = factory.CreateClient();
+
+            // POST với TikTokBenchmarkUrl SSRF -> 400 BadRequest
+            foreach (var badUrl in new[] { "javascript:alert(1)", "http://127.0.0.1/internal" })
+            {
+                var badPostReq = new UpsertSupplierOfferRequest
+                {
+                    SkuCode = "TT-SSRF-POST",
+                    ProductName = "Test TikTok SSRF",
+                    Category = "Vật dụng văn phòng",
+                    SourcePlatform = "1688",
+                    SupplierName = "Test Supplier",
+                    WeightKg = 0.25m,
+                    TargetSalePriceVnd = 220000m,
+                    TikTokBenchmarkUrl = badUrl
+                };
+                var badPostResp = await client.PostAsJsonAsync("/api/v1/sourcing/suppliers", badPostReq);
+                Assert.Equal(HttpStatusCode.BadRequest, badPostResp.StatusCode);
+            }
+
+            // Tạo hợp lệ rồi PUT SourceUrl & TikTokBenchmarkUrl SSRF -> 400 BadRequest
+            var validReq = new UpsertSupplierOfferRequest
+            {
+                SkuCode = "TT-SSRF-PUT",
+                ProductName = "Test PUT SSRF",
+                Category = "Vật dụng văn phòng",
+                SourcePlatform = "1688",
+                SupplierName = "Test Supplier",
+                WeightKg = 0.25m,
+                TargetSalePriceVnd = 220000m,
+                SourceUrl = "https://1.1.1.1/source",
+                TikTokBenchmarkUrl = "https://1.1.1.1/tiktok"
+            };
+            var postResp = await client.PostAsJsonAsync("/api/v1/sourcing/suppliers", validReq);
+            Assert.Equal(HttpStatusCode.Created, postResp.StatusCode);
+            var created = await postResp.Content.ReadFromJsonAsync<SupplierOfferEvaluatedDto>();
+            Assert.NotNull(created);
+
+            foreach (var badUrl in new[] { "javascript:alert(1)", "http://127.0.0.1:8080/internal" })
+            {
+                validReq.SourceUrl = badUrl;
+                validReq.TikTokBenchmarkUrl = "https://1.1.1.1/tiktok";
+                var putBadSource = await client.PutAsJsonAsync($"/api/v1/sourcing/suppliers/{created!.Id}", validReq);
+                Assert.Equal(HttpStatusCode.BadRequest, putBadSource.StatusCode);
+
+                validReq.SourceUrl = "https://1.1.1.1/source";
+                validReq.TikTokBenchmarkUrl = badUrl;
+                var putBadTikTok = await client.PutAsJsonAsync($"/api/v1/sourcing/suppliers/{created.Id}", validReq);
+                Assert.Equal(HttpStatusCode.BadRequest, putBadTikTok.StatusCode);
+            }
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (File.Exists(testDbPath)) File.Delete(testDbPath);
+        }
+    }
+
+    [Fact]
+    public void SourcingCalculator_CoversAdsLandingAndVnWarehouseBranches()
+    {
+        var calc = new SourcingCalculatorService();
+
+        // Branch 1: LocalWholesaleVnd > 0 && FactoryPriceCny == 0 (Tổng kho VN)
+        var vnOffer = new SupplierOffer
+        {
+            SkuCode = "VN-WH-TEST",
+            ProductName = "Kệ màn hình thép VN",
+            Category = "Vật dụng văn phòng",
+            SourcePlatform = "Tổng kho VN",
+            SupplierName = "Tổng kho Hà Nội",
+            FactoryPriceCny = 0m,
+            DomesticCnShipCny = 0m,
+            LocalWholesaleVnd = 100000m,
+            WeightKg = 1.2m,
+            MarketPriceTikTokVn = 250000m,
+            TargetSalePriceVnd = 280000m
+        };
+
+        var vnWarehouseEval = calc.Evaluate(vnOffer, calc.NormalizeOptions(3550m, "vn_warehouse", "tiktok_affiliate", 15m));
+        Assert.Equal(100000m, vnWarehouseEval.LandedCostRetailVnd);
+        Assert.Equal(90000m, vnWarehouseEval.LandedCostBulkVnd);
+        Assert.Equal(100000m, vnWarehouseEval.ActiveLandedCostVnd);
+        Assert.Equal("NÊN LÀM", vnWarehouseEval.Verdict);
+
+        // Branch 2: ads_landing (2% platform fee + 26% ads + 26k ship) vs tiktok_affiliate (14% + 8% + 18k)
+        var cnOffer = new SupplierOffer
+        {
+            SkuCode = "ADS-LAND-TEST",
+            ProductName = "Đèn kẹp bàn công thái học",
+            Category = "Công nghệ & Desk Setup",
+            SourcePlatform = "1688",
+            SupplierName = "Xưởng Thâm Quyến",
+            FactoryPriceCny = 20m,
+            DomesticCnShipCny = 4m,
+            LocalWholesaleVnd = 0m,
+            WeightKg = 0.40m,
+            MarketPriceTikTokVn = 260000m,
+            TargetSalePriceVnd = 280000m
+        };
+
+        var contVnEval = calc.Evaluate(cnOffer, calc.NormalizeOptions(3550m, "vn_warehouse", "ads_landing", 10m));
+        var tiktokEval = calc.Evaluate(cnOffer, calc.NormalizeOptions(3550m, "retail", "tiktok_affiliate", 10m));
+
+        // Cont cước 16k/kg rẻ hơn retail 30k/kg + giảm 12% giá xưởng
+        Assert.True(contVnEval.ActiveLandedCostVnd < tiktokEval.ActiveLandedCostVnd);
+        // Ads Landing 26% ads chịu tổn thất ads hoàn cao hơn đáng kể trên đơn hoàn
+        Assert.True(contVnEval.ReturnLossPerOrderVnd > tiktokEval.ReturnLossPerOrderVnd);
+        // Với priceMultiple > 2.35 và biên >= 15%, vẫn đạt NÊN LÀM hoặc COMBO / GOM LÔ hợp lệ
+        Assert.Contains(contVnEval.Verdict, new[] { "NÊN LÀM", "COMBO / GOM LÔ" });
+    }
+
+    [Fact]
+    public async Task SourcingController_FilterSortAndRepeatPromoteSku_WorkCleanly()
+    {
+        var testDbPath = Path.Combine(Path.GetTempPath(), $"personalops_sourcing_filter_{Guid.NewGuid():N}.db");
+        try
+        {
+            await using var factory = new WebApplicationFactory<Program>()
+                .WithWebHostBuilder(builder =>
+                {
+                    builder.UseEnvironment("Testing");
+                    builder.UseSetting("ConnectionStrings:DefaultConnection", $"Data Source={testDbPath}");
+                });
+
+            using var client = factory.CreateClient();
+
+            // 1. Filter by category + platform + verdict + q + sort
+            var filteredResp = await client.GetAsync("/api/v1/sourcing/suppliers?category=V%E1%BA%ADt%20d%E1%BB%A5ng%20v%C4%83n%20ph%C3%B2ng&platform=1688&verdict=N%C3%8AN%20L%C3%80M&q=LIGHTBAR&sort=margin");
+            Assert.Equal(HttpStatusCode.OK, filteredResp.StatusCode);
+            var filteredJson = await filteredResp.Content.ReadAsStringAsync();
+            Assert.Contains("OFF-LIGHTBAR-PRO", filteredJson);
+            Assert.Contains("\"total\":1", filteredJson);
+
+            // Check sort=trust and sort=price_multiple don't error
+            Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/v1/sourcing/suppliers?sort=trust")).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/v1/sourcing/suppliers?sort=price_multiple")).StatusCode);
+
+            // 2. Repeat promote-sku: lần 1 created=true, lần 2 created=false (cập nhật sạch, không lỗi trùng SKU)
+            var listJson = await (await client.GetAsync("/api/v1/sourcing/suppliers?q=OFF-LIGHTBAR-PRO")).Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+            var offerId = listJson.GetProperty("items")[0].GetProperty("id").GetInt32();
+
+            var firstPromote = await client.PostAsJsonAsync($"/api/v1/sourcing/suppliers/{offerId}/promote-sku", new PromoteSupplierRequest
+            {
+                Mode = "retail",
+                Channel = "tiktok_affiliate"
+            });
+            Assert.Equal(HttpStatusCode.OK, firstPromote.StatusCode);
+            var firstDoc = await firstPromote.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+            Assert.True(firstDoc.GetProperty("created").GetBoolean());
+
+            var secondPromote = await client.PostAsJsonAsync($"/api/v1/sourcing/suppliers/{offerId}/promote-sku", new PromoteSupplierRequest
+            {
+                Mode = "bulk",
+                Channel = "ads_landing"
+            });
+            Assert.Equal(HttpStatusCode.OK, secondPromote.StatusCode);
+            var secondDoc = await secondPromote.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+            Assert.False(secondDoc.GetProperty("created").GetBoolean());
+            Assert.Equal("Website", secondDoc.GetProperty("product").GetProperty("channel").GetString());
+
+            // 3. SKU > 60 ký tự bị ModelState chặn (MaxLength 60 parity với EcommerceProduct)
+            var over60Req = new UpsertSupplierOfferRequest
+            {
+                SkuCode = new string('A', 61),
+                ProductName = "Over 60 char SKU",
+                Category = "Vật dụng văn phòng",
+                SourcePlatform = "1688",
+                SupplierName = "Test Supplier",
+                WeightKg = 0.25m,
+                TargetSalePriceVnd = 200000m
+            };
+            var over60Resp = await client.PostAsJsonAsync("/api/v1/sourcing/suppliers", over60Req);
+            Assert.Equal(HttpStatusCode.BadRequest, over60Resp.StatusCode);
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (File.Exists(testDbPath)) File.Delete(testDbPath);
+        }
+    }
+
+    [Fact]
+    public async Task SourcingController_ReadinessGate_ReturnsWarmingUp200OnGet_And503OnWrites()
+    {
+        var testDbPath = Path.Combine(Path.GetTempPath(), $"personalops_sourcing_ready_{Guid.NewGuid():N}.db");
+        try
+        {
+            await using var factory = new WebApplicationFactory<Program>()
+                .WithWebHostBuilder(builder =>
+                {
+                    builder.UseEnvironment("Testing");
+                    builder.UseSetting("ConnectionStrings:DefaultConnection", $"Data Source={testDbPath}");
+                });
+
+            var readyState = factory.Services.GetRequiredService<DatabaseReadyState>();
+            readyState.MarkError("Simulated cold-boot");
+
+            using var client = factory.CreateClient();
+
+            var supWarmResp = await client.GetAsync("/api/v1/sourcing/suppliers");
+            Assert.Equal(HttpStatusCode.OK, supWarmResp.StatusCode);
+            var supWarmJson = await supWarmResp.Content.ReadAsStringAsync();
+            Assert.Contains("\"warmingUp\":true", supWarmJson);
+
+            var sumWarmResp = await client.GetAsync("/api/v1/sourcing/summary");
+            Assert.Equal(HttpStatusCode.OK, sumWarmResp.StatusCode);
+            var sumWarmJson = await sumWarmResp.Content.ReadAsStringAsync();
+            Assert.Contains("\"warmingUp\":true", sumWarmJson);
+
+            var createWarmResp = await client.PostAsJsonAsync("/api/v1/sourcing/suppliers", new UpsertSupplierOfferRequest
+            {
+                SkuCode = "WARM-TEST-1",
+                ProductName = "Test",
+                Category = "Vật dụng văn phòng",
+                SourcePlatform = "1688",
+                SupplierName = "Test",
+                WeightKg = 0.2m,
+                TargetSalePriceVnd = 100000m
+            });
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, createWarmResp.StatusCode);
+
+            var promoteWarmResp = await client.PostAsJsonAsync("/api/v1/sourcing/suppliers/1/promote-sku", new PromoteSupplierRequest());
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, promoteWarmResp.StatusCode);
+
+            readyState.MarkReady();
+            var supReadyJson = await (await client.GetAsync("/api/v1/sourcing/suppliers")).Content.ReadAsStringAsync();
+            Assert.Contains("\"total\":36", supReadyJson);
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (File.Exists(testDbPath)) File.Delete(testDbPath);
+        }
+    }
 }

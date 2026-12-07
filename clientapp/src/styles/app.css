@@ -55,8 +55,8 @@ body {
   height: 56px;
   background: linear-gradient(90deg, #0f766e 0%, #0d6962 100%);
   color: #fff;
-  display: flex; align-items: center; justify-content: space-between; gap: 14px;
-  padding: 0 18px;
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 0 14px;
   position: sticky; top: 0; z-index: 40;
   box-shadow: 0 2px 10px rgba(15, 23, 42, 0.14);
 }
@@ -76,12 +76,12 @@ body {
 .ops-brand-name { font-size: 15px; font-weight: 800; letter-spacing: -0.01em; line-height: 1.15; }
 .ops-brand-sub { font-size: 10.5px; color: rgba(255, 255, 255, 0.85); font-weight: 500; }
 
-.ops-top-tabs { display: flex; align-items: stretch; gap: 4px; height: 100%; overflow-x: auto; flex: 1; padding: 0 6px; scrollbar-width: none; }
+.ops-top-tabs { display: flex; align-items: stretch; gap: 2px; height: 100%; overflow-x: auto; flex: 1; padding: 0 4px; scrollbar-width: none; }
 .ops-top-tabs::-webkit-scrollbar { display: none; }
 .ops-top-tab {
   border: none; background: transparent; color: rgba(255, 255, 255, 0.88);
-  padding: 0 13px; font-family: inherit; font-size: 13px; font-weight: 600;
-  cursor: pointer; display: inline-flex; align-items: center; gap: 7px; white-space: nowrap;
+  padding: 0 8px; font-family: inherit; font-size: 12.2px; font-weight: 600;
+  cursor: pointer; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;
   position: relative; transition: color .14s, background .14s; border-radius: 6px 6px 0 0;
 }
 .ops-top-tab:hover { color: #fff; background: rgba(255, 255, 255, 0.12); }
@@ -137,12 +137,12 @@ body {
 .ops-subnav { flex: 1; overflow-y: auto; padding: 8px 10px 18px; }
 .ops-sublink {
   width: 100%; border: none; background: transparent; text-align: left; cursor: pointer; font-family: inherit;
-  display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  padding: 9px 10px; margin: 2px 0;
-  border-radius: 8px; color: #334155; font-size: 13px; font-weight: 500;
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  padding: 8.5px 9px; margin: 2px 0;
+  border-radius: 8px; color: #334155; font-size: 12.5px; font-weight: 500;
   transition: background .12s, color .12s;
 }
-.ops-sublink-left { display: flex; align-items: center; gap: 9px; min-width: 0; flex: 1; }
+.ops-sublink-left { display: flex; align-items: center; gap: 7px; min-width: 0; flex: 1; }
 .ops-sublink-ico { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; color: inherit; }
 .ops-sublink-label { white-space: nowrap; overflow: visible; }
 .ops-sublink-count {
@@ -238,8 +238,8 @@ input[type="checkbox"], input[type="radio"] { width: auto; accent-color: var(--b
 
 .table-wrap { width: 100%; overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius); background: #fff; }
 table { width: 100%; border-collapse: collapse; font-size: 12.8px; }
-thead th { position: sticky; top: 0; background: #f8fafc; color: #334155; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; text-align: left; padding: 9.5px 11px; border-bottom: 1px solid var(--border); white-space: nowrap; }
-tbody td { padding: 9.5px 11px; border-bottom: 1px solid #f1f5f9; color: var(--text); vertical-align: middle; }
+thead th { position: sticky; top: 0; background: #f8fafc; color: #334155; font-size: 10.8px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; text-align: left; padding: 9px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+tbody td { padding: 8.5px 8px; border-bottom: 1px solid #f1f5f9; color: var(--text); vertical-align: middle; }
 tbody tr:hover { background: #f8fafc; }
 tbody tr.row-clickable { cursor: pointer; transition: background .1s; }
 tbody tr.row-clickable:hover { background: var(--brand-soft); }
@@ -377,6 +377,38 @@ tbody tr.row-clickable:hover { background: var(--brand-soft); }
 .api-card:hover { border-color: var(--brand-border); transform: translateY(-1px); box-shadow: var(--shadow-sm); }
 .code-box { font-family: 'JetBrains Mono', monospace; font-size: 11.5px; background: #f8fafc; border: 1px solid var(--border); border-radius: 7px; padding: 6px 9px; color: #0f172a; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dot-live { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; display: inline-block; box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.25); }
+
+/* ── Sourcing 1688 & Arbitrage Hub ───────────────────────────────────────── */
+.econ-bar {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 10px;
+  background: linear-gradient(135deg, #f0fdfa 0%, #f8fafc 100%);
+  border: 1px solid var(--brand-border); border-radius: var(--radius-lg);
+  padding: 12px 14px; margin-bottom: 14px;
+}
+.econ-bar-item { display: flex; flex-direction: column; gap: 4px; }
+.econ-bar-label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; color: var(--brand); }
+.sourcing-table th,
+.sourcing-table td {
+  padding: 7.5px 6px;
+}
+.trap-row { background: #fef2f2 !important; }
+.trap-row:hover { background: #fee2e2 !important; }
+.pivot-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.pivot-card {
+  border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 14px 15px; background: #fff;
+  display: flex; flex-direction: column; gap: 8px; transition: border-color .14s, box-shadow .14s;
+}
+.pivot-card:hover { border-color: var(--brand-border); box-shadow: var(--shadow-sm); }
+.check-phase {
+  border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 14px 16px; background: #fff;
+  display: flex; flex-direction: column; gap: 8px;
+}
+.check-item {
+  display: flex; align-items: flex-start; gap: 10px; padding: 9px 11px; border-radius: 8px;
+  border: 1px solid #f1f5f9; background: var(--surface-subtle); cursor: pointer; transition: background .12s, border-color .12s;
+}
+.check-item:hover { background: #fff; border-color: var(--brand-border); }
+.check-item.done { background: var(--ok-bg); border-color: var(--ok-border); }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }

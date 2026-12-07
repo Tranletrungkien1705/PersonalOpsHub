@@ -97,7 +97,43 @@ export const api = {
   createNote: (body) => request('/api/v1/resources/notes', { method: 'POST', body: JSON.stringify(body) }),
   toggleNotePin: (id) => request(`/api/v1/resources/notes/${id}/pin`, { method: 'POST' }),
   deleteNote: (id) => request(`/api/v1/resources/notes/${id}`, { method: 'DELETE' }),
-  getMacroSnapshots: () => request('/api/v1/resources/macro-snapshots')
+  getMacroSnapshots: () => request('/api/v1/resources/macro-snapshots'),
+
+  // Sourcing 1688 & TikTok Arbitrage
+  getSourcingSuppliers: (params = {}, options = {}) => {
+    const qs = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== undefined && v !== null && v !== '') qs.set(k, String(v));
+    });
+    return request(`/api/v1/sourcing/suppliers?${qs.toString()}`, options);
+  },
+  getSourcingSummary: (params = {}, options = {}) => {
+    const qs = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== undefined && v !== null && v !== '') qs.set(k, String(v));
+    });
+    return request(`/api/v1/sourcing/summary?${qs.toString()}`, options);
+  },
+  createSupplierOffer: (body, params = {}) => {
+    const qs = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== undefined && v !== null && v !== '') qs.set(k, String(v));
+    });
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return request(`/api/v1/sourcing/suppliers${suffix}`, { method: 'POST', body: JSON.stringify(body) });
+  },
+  updateSupplierOffer: (id, body, params = {}) => {
+    const qs = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== undefined && v !== null && v !== '') qs.set(k, String(v));
+    });
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return request(`/api/v1/sourcing/suppliers/${id}${suffix}`, { method: 'PUT', body: JSON.stringify(body) });
+  },
+  deleteSupplierOffer: (id) =>
+    request(`/api/v1/sourcing/suppliers/${id}`, { method: 'DELETE' }),
+  promoteSupplierToSku: (id, body = {}) =>
+    request(`/api/v1/sourcing/suppliers/${id}/promote-sku`, { method: 'POST', body: JSON.stringify(body) })
 };
 
 export function fmtMoney(val) {

@@ -8,6 +8,7 @@ import DashboardPage from './pages/DashboardPage';
 import JobsPage from './pages/JobsPage';
 import PartTimeEmailPage from './pages/PartTimeEmailPage';
 import WorkflowsPage from './pages/WorkflowsPage';
+import SuppliersSourcingPage from './pages/SuppliersSourcingPage';
 import UtilitiesPage from './pages/UtilitiesPage';
 import { api } from './api/client';
 
@@ -125,6 +126,14 @@ export default function App() {
         { id: 'wf-logs', label: 'Nhật ký Workflow', iconName: 'listChecks', count: kpis.totalWorkflowRuns }
       ]
     },
+    sourcing: {
+      title: 'Nguồn hàng 1688 & TikTok',
+      items: [
+        { id: 'suppliers', label: 'NCC 1688 & TikTok', iconName: 'store', count: kpis.suppliersCount },
+        { id: 'arbitrage', label: 'Phá vỡ Giá vốn & Pivot', iconName: 'trendingUp' },
+        { id: 'validation-14d', label: 'Kế hoạch Test 14 Ngày', iconName: 'listChecks' }
+      ]
+    },
     utilities: {
       title: 'Tiện ích & API Free',
       items: [
@@ -153,6 +162,9 @@ export default function App() {
     { id: 'cmd-sku', label: 'Danh mục SKU & Mô phỏng Lãi ròng', hint: 'Workflow TMĐT', iconName: 'package', action: () => handleSelectTab('workflows', 'sku-profit') },
     { id: 'cmd-orders', label: 'Đơn hàng Đa kênh', hint: 'Workflow TMĐT', iconName: 'shoppingBag', action: () => handleSelectTab('workflows', 'orders') },
     { id: 'cmd-wf-logs', label: 'Nhật ký Workflow TMĐT', hint: 'Workflow TMĐT', iconName: 'listChecks', action: () => handleSelectTab('workflows', 'wf-logs') },
+    { id: 'cmd-src-suppliers', label: 'NCC 1688 & TikTok', hint: 'Nguồn hàng 1688', iconName: 'store', action: () => handleSelectTab('sourcing', 'suppliers') },
+    { id: 'cmd-src-arbitrage', label: 'Phá vỡ Giá vốn & Pivot', hint: 'Nguồn hàng 1688', iconName: 'trendingUp', action: () => handleSelectTab('sourcing', 'arbitrage') },
+    { id: 'cmd-src-14d', label: 'Kế hoạch Test 14 Ngày', hint: 'Nguồn hàng 1688', iconName: 'listChecks', action: () => handleSelectTab('sourcing', 'validation-14d') },
     { id: 'cmd-api', label: 'Kho API Miễn phí ($0)', hint: 'Tiện ích & API Free', iconName: 'key', action: () => handleSelectTab('utilities', 'free-apis') },
     { id: 'cmd-notes', label: 'Ghi chú & Checklist cá nhân', hint: 'Tiện ích & API Free', iconName: 'stickyNote', action: () => handleSelectTab('utilities', 'notes') }
   ];
@@ -227,6 +239,14 @@ export default function App() {
             {activeTab === 'workflows' && (
               <WorkflowsPage
                 subView={subView}
+                notify={notify}
+                onAnyChange={refreshDashboard}
+              />
+            )}
+            {activeTab === 'sourcing' && (
+              <SuppliersSourcingPage
+                subView={subView}
+                onSelectSubView={setSubView}
                 notify={notify}
                 onAnyChange={refreshDashboard}
               />

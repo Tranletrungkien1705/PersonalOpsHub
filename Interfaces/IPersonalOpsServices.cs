@@ -48,3 +48,13 @@ public interface IWorkflowEngineService
     /// <summary>Thực thi một EcommerceWorkflow và lưu WorkflowRunLog cùng các tác động nghiệp vụ.</summary>
     Task<WorkflowRunLog> ExecuteWorkflowAsync(int workflowId, string trigger = "Thủ công", CancellationToken ct = default);
 }
+
+/// <summary>Dịch vụ tính toán Unit Economics TQ-VN (Landed Cost, lãi ròng, hệ số giá và kết luận) cho nguồn hàng 1688/TikTok.</summary>
+public interface ISourcingCalculatorService
+{
+    /// <summary>Chuẩn hóa tham số tính toán trong giới hạn an toàn.</summary>
+    SourcingEvalOptions NormalizeOptions(decimal? cnyRate, string? mode, string? channel, decimal? returnRatePct);
+
+    /// <summary>Tính toán đầy đủ chỉ số giá vốn và biên lãi cho một hồ sơ nguồn hàng.</summary>
+    SupplierOfferEvaluatedDto Evaluate(SupplierOffer offer, SourcingEvalOptions options);
+}

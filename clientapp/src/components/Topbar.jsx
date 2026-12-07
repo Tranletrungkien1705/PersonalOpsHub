@@ -6,6 +6,7 @@ export const TOP_TABS = [
   { id: 'jobs', label: 'Quản lý Job', iconName: 'clock' },
   { id: 'parttime-email', label: 'Việc làm & Email', iconName: 'briefcase' },
   { id: 'workflows', label: 'Workflow TMĐT', iconName: 'gitBranch' },
+  { id: 'sourcing', label: 'Nguồn hàng 1688', iconName: 'store' },
   { id: 'utilities', label: 'Tiện ích & API Free', iconName: 'key' }
 ];
 
