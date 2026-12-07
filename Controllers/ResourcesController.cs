@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using PersonalOpsHub.Data;
@@ -7,6 +8,7 @@ namespace PersonalOpsHub.Controllers;
 
 /// <summary>Kho API và Dịch vụ Free ($0/tháng), Ghi chú nhanh cá nhân và Chỉ số kinh tế vĩ mô.</summary>
 [ApiController]
+[Authorize(Roles = "Admin")]
 [Route("api/v1/resources")]
 public class ResourcesController : ControllerBase
 {

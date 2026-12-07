@@ -2,34 +2,45 @@ import React from 'react';
 import Icon from './Icons';
 
 export const TOP_TABS = [
-  { id: 'dashboard', label: 'Tổng quan', iconName: 'dashboard' },
-  { id: 'jobs', label: 'Quản lý Job', iconName: 'clock' },
-  { id: 'parttime-email', label: 'Việc làm & Email', iconName: 'briefcase' },
-  { id: 'workflows', label: 'Workflow TMĐT', iconName: 'gitBranch' },
-  { id: 'sourcing', label: 'Nguồn hàng 1688', iconName: 'store' },
-  { id: 'utilities', label: 'Tiện ích & API Free', iconName: 'key' }
+  { id: 'dashboard', label: 'Tổng quan', iconName: 'dashboard', privateOnly: true },
+  { id: 'jobs', label: 'Quản lý Job', iconName: 'clock', privateOnly: true },
+  { id: 'parttime-email', label: 'Việc làm & Email', iconName: 'briefcase', privateOnly: true },
+  { id: 'workflows', label: 'Workflow TMĐT', iconName: 'gitBranch', privateOnly: true },
+  { id: 'sourcing', label: 'Nguồn hàng & Vận hành', iconName: 'store', privateOnly: false },
+  { id: 'utilities', label: 'Tiện ích & API Free', iconName: 'key', privateOnly: true }
 ];
 
-export default function Topbar({ activeTab, onSelectTab, onOpenCmd, dbProvider }) {
+export default function Topbar({
+  activeTab,
+  onSelectTab,
+  onOpenCmd,
+  dbProvider,
+  isAdmin,
+  session,
+  onOpenLogin,
+  onLogout
+}) {
+  const visibleTabs = isAdmin ? TOP_TABS : TOP_TABS.filter((t) => !t.privateOnly);
+
   return (
     <header className="ops-topbar">
       <button
         type="button"
         className="ops-brand"
-        onClick={() => onSelectTab('dashboard')}
-        title="Về Tổng quan PersonalOps Hub"
+        onClick={() => onSelectTab(isAdmin ? 'dashboard' : 'sourcing')}
+        title={isAdmin ? 'Về Tổng quan PersonalOps Hub' : 'Về Nguồn hàng 1688'}
       >
         <div className="ops-brand-mark">PO</div>
         <div style={{ textAlign: 'left' }}>
           <div className="ops-brand-name">PersonalOps Hub</div>
           <div className="ops-brand-sub">
-            Automation &amp; TMĐT · {dbProvider === 'PostgreSQL (Neon)' ? 'Neon Live' : 'SQLite Local'}
+            {isAdmin ? 'Automation & TMĐT' : 'Cổng Nguồn hàng 1688'} · {dbProvider === 'PostgreSQL (Neon)' ? 'Neon Live' : 'SQLite Local'}
           </div>
         </div>
       </button>
 
       <nav className="ops-top-tabs" aria-label="Module chính">
-        {TOP_TABS.map((t) => (
+        {visibleTabs.map((t) => (
           <button
             key={t.id}
             type="button"
@@ -54,24 +65,34 @@ export default function Topbar({ activeTab, onSelectTab, onOpenCmd, dbProvider }
           <span>Tìm nhanh</span>
           <span className="ops-kbd">Ctrl+K</span>
         </button>
-        <a
-          className="ops-top-btn"
-          href="https://macroflowatlas.onrender.com"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <span>MacroFlow</span>
-          <Icon name="externalLink" size={13} />
-        </a>
-        <a
-          className="ops-top-btn"
-          href="https://minisso.onrender.com/portal"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <span>Portal</span>
-          <Icon name="externalLink" size={13} />
-        </a>
+
+        {isAdmin ? (
+          <>
+            <span className="ops-admin-pill" title={`Đang đăng nhập (${session?.authProvider || 'Admin'})`}>
+              <Icon name="shieldCheck" size={13} />
+              <span>{session?.email || 'Admin'}</span>
+            </span>
+            <button
+              type="button"
+              className="ops-top-btn"
+              onClick={onLogout}
+              title="Đăng xuất tài khoản quản trị"
+            >
+              <Icon name="logOut" size={14} />
+              <span>Đăng xuất</span>
+            </button>
+          </>
+        ) : (
+          <button
+            type="button"
+            className="ops-top-btn ops-login-cta"
+            onClick={onOpenLogin}
+            title="Đăng nhập quản trị để mở khóa các module điều hành"
+          >
+            <Icon name="lock" size={14} />
+            <span>Đăng nhập Quản trị</span>
+          </button>
+        )}
       </div>
     </header>
   );

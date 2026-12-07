@@ -415,6 +415,7 @@ public static class PersonalOpsSeeder
         await db.SaveChangesAsync();
 
         await SourcingSeeder.SeedAsync(db);
+        await ShipmentLedgerSeeder.SeedAsync(db);
     }
 
     private static EcommerceOrder CreateSeedOrder(

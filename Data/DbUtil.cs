@@ -121,7 +121,113 @@ CREATE TABLE IF NOT EXISTS ""SupplierOffers"" (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS ""IX_SupplierOffers_SkuCode"" ON ""SupplierOffers"" (""SkuCode"");
 CREATE INDEX IF NOT EXISTS ""IX_SupplierOffers_Category"" ON ""SupplierOffers"" (""Category"");
-CREATE INDEX IF NOT EXISTS ""IX_SupplierOffers_SourcePlatform"" ON ""SupplierOffers"" (""SourcePlatform"");");
+CREATE INDEX IF NOT EXISTS ""IX_SupplierOffers_SourcePlatform"" ON ""SupplierOffers"" (""SourcePlatform"");
+
+CREATE TABLE IF NOT EXISTS ""DataProtectionKeys"" (
+    ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_DataProtectionKeys"" PRIMARY KEY AUTOINCREMENT,
+    ""FriendlyName"" TEXT NOT NULL,
+    ""Xml"" TEXT NOT NULL,
+    ""CreatedAt"" TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS ""SourcingMarketScanLogs"" (
+    ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_SourcingMarketScanLogs"" PRIMARY KEY AUTOINCREMENT,
+    ""TriggerSource"" TEXT NOT NULL,
+    ""CnyRateUsed"" NUMERIC NOT NULL DEFAULT 3550,
+    ""TotalSkusScanned"" INTEGER NOT NULL DEFAULT 0,
+    ""WinnerCount"" INTEGER NOT NULL DEFAULT 0,
+    ""TrapCount"" INTEGER NOT NULL DEFAULT 0,
+    ""AvgWinnerMarginPct"" NUMERIC NOT NULL DEFAULT 0,
+    ""TopOpportunitySku"" TEXT NOT NULL DEFAULT '',
+    ""TopOpportunitySummary"" TEXT NOT NULL DEFAULT '',
+    ""HighlightsJson"" TEXT NOT NULL DEFAULT '[]',
+    ""Status"" TEXT NOT NULL DEFAULT 'Success',
+    ""DurationMs"" INTEGER NOT NULL DEFAULT 0,
+    ""ScannedAtUtc"" TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ""IX_SourcingMarketScanLogs_ScannedAtUtc"" ON ""SourcingMarketScanLogs"" (""ScannedAtUtc"");
+
+CREATE TABLE IF NOT EXISTS ""ShipmentBatches"" (
+    ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_ShipmentBatches"" PRIMARY KEY AUTOINCREMENT,
+    ""BatchCode"" TEXT NOT NULL,
+    ""SkuCode"" TEXT NOT NULL,
+    ""ProductName"" TEXT NOT NULL,
+    ""Category"" TEXT NOT NULL DEFAULT '',
+    ""SupplierName"" TEXT NOT NULL DEFAULT '',
+    ""HsCode"" TEXT NOT NULL DEFAULT '',
+    ""ImportMode"" TEXT NOT NULL DEFAULT 'Chính ngạch C/O Form E',
+    ""TaxEntityType"" TEXT NOT NULL DEFAULT 'CORP_VAT_CIT',
+    ""HasCoFormE"" INTEGER NOT NULL DEFAULT 1,
+    ""QuantityOrdered"" INTEGER NOT NULL DEFAULT 0,
+    ""QuantityReceived"" INTEGER NOT NULL DEFAULT 0,
+    ""QuantitySold"" INTEGER NOT NULL DEFAULT 0,
+    ""QuantityDamaged"" INTEGER NOT NULL DEFAULT 0,
+    ""FactoryUnitPriceCny"" NUMERIC NOT NULL DEFAULT 0,
+    ""CnyRate"" NUMERIC NOT NULL DEFAULT 3550,
+    ""DomesticCnFreightVnd"" NUMERIC NOT NULL DEFAULT 0,
+    ""InternationalFreightVnd"" NUMERIC NOT NULL DEFAULT 0,
+    ""CustomsBrokerFeeVnd"" NUMERIC NOT NULL DEFAULT 0,
+    ""ImportDutyRatePct"" NUMERIC NOT NULL DEFAULT 10,
+    ""ImportVatRatePct"" NUMERIC NOT NULL DEFAULT 8,
+    ""ExpectedUnitSalePriceVnd"" NUMERIC NOT NULL DEFAULT 0,
+    ""PlatformFeePct"" NUMERIC NOT NULL DEFAULT 10,
+    ""AdsBudgetVnd"" NUMERIC NOT NULL DEFAULT 0,
+    ""ReturnRatePct"" NUMERIC NOT NULL DEFAULT 8,
+    ""CurrentStage"" INTEGER NOT NULL DEFAULT 1,
+    ""OriginHubName"" TEXT NOT NULL DEFAULT '',
+    ""OriginLat"" REAL NOT NULL DEFAULT 0,
+    ""OriginLng"" REAL NOT NULL DEFAULT 0,
+    ""BorderGateName"" TEXT NOT NULL DEFAULT '',
+    ""BorderLat"" REAL NOT NULL DEFAULT 0,
+    ""BorderLng"" REAL NOT NULL DEFAULT 0,
+    ""CurrentLocationName"" TEXT NOT NULL DEFAULT '',
+    ""CurrentLat"" REAL NOT NULL DEFAULT 0,
+    ""CurrentLng"" REAL NOT NULL DEFAULT 0,
+    ""DestinationWarehouse"" TEXT NOT NULL DEFAULT '',
+    ""DestLat"" REAL NOT NULL DEFAULT 0,
+    ""DestLng"" REAL NOT NULL DEFAULT 0,
+    ""CarrierName"" TEXT NOT NULL DEFAULT '',
+    ""TrackingCode"" TEXT NOT NULL DEFAULT '',
+    ""CustomsDeclarationNo"" TEXT NOT NULL DEFAULT '',
+    ""MiniStampBatchCode"" TEXT NOT NULL DEFAULT '',
+    ""MiniStampQuantity"" INTEGER NOT NULL DEFAULT 0,
+    ""MiniStampVerifyUrl"" TEXT NOT NULL DEFAULT '',
+    ""InvoiceNumber"" TEXT NOT NULL DEFAULT '',
+    ""InvoiceStatus"" TEXT NOT NULL DEFAULT 'Chưa phát hành',
+    ""OrderDateUtc"" TEXT NOT NULL,
+    ""CustomsDeadlineUtc"" TEXT NOT NULL,
+    ""WarehouseDeadlineUtc"" TEXT NOT NULL,
+    ""TargetSelloutDeadlineUtc"" TEXT NOT NULL,
+    ""Notes"" TEXT NOT NULL DEFAULT '',
+    ""UpdatedAtUtc"" TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ""IX_ShipmentBatches_BatchCode"" ON ""ShipmentBatches"" (""BatchCode"");
+CREATE INDEX IF NOT EXISTS ""IX_ShipmentBatches_SkuCode"" ON ""ShipmentBatches"" (""SkuCode"");
+CREATE INDEX IF NOT EXISTS ""IX_ShipmentBatches_CurrentStage"" ON ""ShipmentBatches"" (""CurrentStage"");
+
+CREATE TABLE IF NOT EXISTS ""ShipmentExpenseItems"" (
+    ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_ShipmentExpenseItems"" PRIMARY KEY AUTOINCREMENT,
+    ""BatchId"" INTEGER NOT NULL,
+    ""ExpenseType"" TEXT NOT NULL,
+    ""Description"" TEXT NOT NULL DEFAULT '',
+    ""AmountVnd"" NUMERIC NOT NULL DEFAULT 0,
+    ""HasVatInvoice"" INTEGER NOT NULL DEFAULT 1,
+    ""IncurredAtUtc"" TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ""IX_ShipmentExpenseItems_BatchId"" ON ""ShipmentExpenseItems"" (""BatchId"");
+
+CREATE TABLE IF NOT EXISTS ""WarehouseMovementLogs"" (
+    ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_WarehouseMovementLogs"" PRIMARY KEY AUTOINCREMENT,
+    ""BatchId"" INTEGER NOT NULL,
+    ""MovementType"" TEXT NOT NULL,
+    ""WarehouseName"" TEXT NOT NULL,
+    ""Quantity"" INTEGER NOT NULL DEFAULT 0,
+    ""ReferenceCode"" TEXT NOT NULL DEFAULT '',
+    ""Note"" TEXT NOT NULL DEFAULT '',
+    ""MovedAtUtc"" TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ""IX_WarehouseMovementLogs_BatchId"" ON ""WarehouseMovementLogs"" (""BatchId"");
+CREATE INDEX IF NOT EXISTS ""IX_WarehouseMovementLogs_MovedAtUtc"" ON ""WarehouseMovementLogs"" (""MovedAtUtc"");");
         }
         else if (db.Database.IsNpgsql())
         {
@@ -162,7 +268,113 @@ CREATE TABLE IF NOT EXISTS ""SupplierOffers"" (
 );",
                 "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_SupplierOffers_SkuCode\" ON \"SupplierOffers\" (\"SkuCode\");",
                 "CREATE INDEX IF NOT EXISTS \"IX_SupplierOffers_Category\" ON \"SupplierOffers\" (\"Category\");",
-                "CREATE INDEX IF NOT EXISTS \"IX_SupplierOffers_SourcePlatform\" ON \"SupplierOffers\" (\"SourcePlatform\");"
+                "CREATE INDEX IF NOT EXISTS \"IX_SupplierOffers_SourcePlatform\" ON \"SupplierOffers\" (\"SourcePlatform\");",
+                @"
+CREATE TABLE IF NOT EXISTS ""DataProtectionKeys"" (
+    ""Id"" integer GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    ""FriendlyName"" character varying(200) NOT NULL,
+    ""Xml"" text NOT NULL,
+    ""CreatedAt"" timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP
+);",
+                @"
+CREATE TABLE IF NOT EXISTS ""SourcingMarketScanLogs"" (
+    ""Id"" integer GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    ""TriggerSource"" character varying(80) NOT NULL,
+    ""CnyRateUsed"" numeric(18,2) NOT NULL DEFAULT 3550,
+    ""TotalSkusScanned"" integer NOT NULL DEFAULT 0,
+    ""WinnerCount"" integer NOT NULL DEFAULT 0,
+    ""TrapCount"" integer NOT NULL DEFAULT 0,
+    ""AvgWinnerMarginPct"" numeric(8,2) NOT NULL DEFAULT 0,
+    ""TopOpportunitySku"" character varying(60) NOT NULL DEFAULT '',
+    ""TopOpportunitySummary"" character varying(500) NOT NULL DEFAULT '',
+    ""HighlightsJson"" text NOT NULL DEFAULT '[]',
+    ""Status"" character varying(40) NOT NULL DEFAULT 'Success',
+    ""DurationMs"" integer NOT NULL DEFAULT 0,
+    ""ScannedAtUtc"" timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP
+);",
+                "CREATE INDEX IF NOT EXISTS \"IX_SourcingMarketScanLogs_ScannedAtUtc\" ON \"SourcingMarketScanLogs\" (\"ScannedAtUtc\");",
+                @"
+CREATE TABLE IF NOT EXISTS ""ShipmentBatches"" (
+    ""Id"" integer GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    ""BatchCode"" character varying(60) NOT NULL,
+    ""SkuCode"" character varying(60) NOT NULL,
+    ""ProductName"" character varying(200) NOT NULL,
+    ""Category"" character varying(80) NOT NULL DEFAULT '',
+    ""SupplierName"" character varying(180) NOT NULL DEFAULT '',
+    ""HsCode"" character varying(32) NOT NULL DEFAULT '',
+    ""ImportMode"" character varying(60) NOT NULL DEFAULT 'Chính ngạch C/O Form E',
+    ""TaxEntityType"" character varying(32) NOT NULL DEFAULT 'CORP_VAT_CIT',
+    ""HasCoFormE"" boolean NOT NULL DEFAULT true,
+    ""QuantityOrdered"" integer NOT NULL DEFAULT 0,
+    ""QuantityReceived"" integer NOT NULL DEFAULT 0,
+    ""QuantitySold"" integer NOT NULL DEFAULT 0,
+    ""QuantityDamaged"" integer NOT NULL DEFAULT 0,
+    ""FactoryUnitPriceCny"" numeric(18,2) NOT NULL DEFAULT 0,
+    ""CnyRate"" numeric(18,2) NOT NULL DEFAULT 3550,
+    ""DomesticCnFreightVnd"" numeric(18,2) NOT NULL DEFAULT 0,
+    ""InternationalFreightVnd"" numeric(18,2) NOT NULL DEFAULT 0,
+    ""CustomsBrokerFeeVnd"" numeric(18,2) NOT NULL DEFAULT 0,
+    ""ImportDutyRatePct"" numeric(8,2) NOT NULL DEFAULT 10,
+    ""ImportVatRatePct"" numeric(8,2) NOT NULL DEFAULT 8,
+    ""ExpectedUnitSalePriceVnd"" numeric(18,2) NOT NULL DEFAULT 0,
+    ""PlatformFeePct"" numeric(8,2) NOT NULL DEFAULT 10,
+    ""AdsBudgetVnd"" numeric(18,2) NOT NULL DEFAULT 0,
+    ""ReturnRatePct"" numeric(8,2) NOT NULL DEFAULT 8,
+    ""CurrentStage"" integer NOT NULL DEFAULT 1,
+    ""OriginHubName"" character varying(160) NOT NULL DEFAULT '',
+    ""OriginLat"" double precision NOT NULL DEFAULT 0,
+    ""OriginLng"" double precision NOT NULL DEFAULT 0,
+    ""BorderGateName"" character varying(160) NOT NULL DEFAULT '',
+    ""BorderLat"" double precision NOT NULL DEFAULT 0,
+    ""BorderLng"" double precision NOT NULL DEFAULT 0,
+    ""CurrentLocationName"" character varying(160) NOT NULL DEFAULT '',
+    ""CurrentLat"" double precision NOT NULL DEFAULT 0,
+    ""CurrentLng"" double precision NOT NULL DEFAULT 0,
+    ""DestinationWarehouse"" character varying(160) NOT NULL DEFAULT '',
+    ""DestLat"" double precision NOT NULL DEFAULT 0,
+    ""DestLng"" double precision NOT NULL DEFAULT 0,
+    ""CarrierName"" character varying(120) NOT NULL DEFAULT '',
+    ""TrackingCode"" character varying(80) NOT NULL DEFAULT '',
+    ""CustomsDeclarationNo"" character varying(80) NOT NULL DEFAULT '',
+    ""MiniStampBatchCode"" character varying(80) NOT NULL DEFAULT '',
+    ""MiniStampQuantity"" integer NOT NULL DEFAULT 0,
+    ""MiniStampVerifyUrl"" character varying(300) NOT NULL DEFAULT '',
+    ""InvoiceNumber"" character varying(80) NOT NULL DEFAULT '',
+    ""InvoiceStatus"" character varying(60) NOT NULL DEFAULT 'Chưa phát hành',
+    ""OrderDateUtc"" timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    ""CustomsDeadlineUtc"" timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    ""WarehouseDeadlineUtc"" timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    ""TargetSelloutDeadlineUtc"" timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    ""Notes"" character varying(600) NOT NULL DEFAULT '',
+    ""UpdatedAtUtc"" timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP
+);",
+                "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_ShipmentBatches_BatchCode\" ON \"ShipmentBatches\" (\"BatchCode\");",
+                "CREATE INDEX IF NOT EXISTS \"IX_ShipmentBatches_SkuCode\" ON \"ShipmentBatches\" (\"SkuCode\");",
+                "CREATE INDEX IF NOT EXISTS \"IX_ShipmentBatches_CurrentStage\" ON \"ShipmentBatches\" (\"CurrentStage\");",
+                @"
+CREATE TABLE IF NOT EXISTS ""ShipmentExpenseItems"" (
+    ""Id"" integer GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    ""BatchId"" integer NOT NULL,
+    ""ExpenseType"" character varying(80) NOT NULL,
+    ""Description"" character varying(240) NOT NULL DEFAULT '',
+    ""AmountVnd"" numeric(18,2) NOT NULL DEFAULT 0,
+    ""HasVatInvoice"" boolean NOT NULL DEFAULT true,
+    ""IncurredAtUtc"" timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP
+);",
+                "CREATE INDEX IF NOT EXISTS \"IX_ShipmentExpenseItems_BatchId\" ON \"ShipmentExpenseItems\" (\"BatchId\");",
+                @"
+CREATE TABLE IF NOT EXISTS ""WarehouseMovementLogs"" (
+    ""Id"" integer GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    ""BatchId"" integer NOT NULL,
+    ""MovementType"" character varying(40) NOT NULL,
+    ""WarehouseName"" character varying(160) NOT NULL,
+    ""Quantity"" integer NOT NULL DEFAULT 0,
+    ""ReferenceCode"" character varying(80) NOT NULL DEFAULT '',
+    ""Note"" character varying(300) NOT NULL DEFAULT '',
+    ""MovedAtUtc"" timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP
+);",
+                "CREATE INDEX IF NOT EXISTS \"IX_WarehouseMovementLogs_BatchId\" ON \"WarehouseMovementLogs\" (\"BatchId\");",
+                "CREATE INDEX IF NOT EXISTS \"IX_WarehouseMovementLogs_MovedAtUtc\" ON \"WarehouseMovementLogs\" (\"MovedAtUtc\");"
             };
 
             foreach (var sql in ddlStatements)

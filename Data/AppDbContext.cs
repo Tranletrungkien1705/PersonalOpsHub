@@ -27,6 +27,11 @@ public class AppDbContext : DbContext
     public DbSet<QuickNote> QuickNotes => Set<QuickNote>();
     public DbSet<FreeApiResource> FreeApiResources => Set<FreeApiResource>();
     public DbSet<SupplierOffer> SupplierOffers => Set<SupplierOffer>();
+    public DbSet<DataProtectionKeyRecord> DataProtectionKeys => Set<DataProtectionKeyRecord>();
+    public DbSet<SourcingMarketScanLog> SourcingMarketScanLogs => Set<SourcingMarketScanLog>();
+    public DbSet<ShipmentBatch> ShipmentBatches => Set<ShipmentBatch>();
+    public DbSet<ShipmentExpenseItem> ShipmentExpenseItems => Set<ShipmentExpenseItem>();
+    public DbSet<WarehouseMovementLog> WarehouseMovementLogs => Set<WarehouseMovementLog>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {
@@ -115,6 +120,52 @@ public class AppDbContext : DbContext
             e.Property(x => x.WeightKg).HasPrecision(10, 3);
             e.Property(x => x.MarketPriceTikTokVn).HasPrecision(18, 2);
             e.Property(x => x.TargetSalePriceVnd).HasPrecision(18, 2);
+        });
+
+        modelBuilder.Entity<DataProtectionKeyRecord>(e =>
+        {
+            e.ToTable("DataProtectionKeys");
+        });
+
+        modelBuilder.Entity<SourcingMarketScanLog>(e =>
+        {
+            e.ToTable("SourcingMarketScanLogs");
+            e.HasIndex(x => x.ScannedAtUtc);
+            e.Property(x => x.CnyRateUsed).HasPrecision(18, 2);
+            e.Property(x => x.AvgWinnerMarginPct).HasPrecision(8, 2);
+        });
+
+        modelBuilder.Entity<ShipmentBatch>(e =>
+        {
+            e.ToTable("ShipmentBatches");
+            e.HasIndex(x => x.BatchCode).IsUnique();
+            e.HasIndex(x => x.SkuCode);
+            e.HasIndex(x => x.CurrentStage);
+            e.Property(x => x.FactoryUnitPriceCny).HasPrecision(18, 2);
+            e.Property(x => x.CnyRate).HasPrecision(18, 2);
+            e.Property(x => x.DomesticCnFreightVnd).HasPrecision(18, 2);
+            e.Property(x => x.InternationalFreightVnd).HasPrecision(18, 2);
+            e.Property(x => x.CustomsBrokerFeeVnd).HasPrecision(18, 2);
+            e.Property(x => x.ImportDutyRatePct).HasPrecision(8, 2);
+            e.Property(x => x.ImportVatRatePct).HasPrecision(8, 2);
+            e.Property(x => x.ExpectedUnitSalePriceVnd).HasPrecision(18, 2);
+            e.Property(x => x.PlatformFeePct).HasPrecision(8, 2);
+            e.Property(x => x.AdsBudgetVnd).HasPrecision(18, 2);
+            e.Property(x => x.ReturnRatePct).HasPrecision(8, 2);
+        });
+
+        modelBuilder.Entity<ShipmentExpenseItem>(e =>
+        {
+            e.ToTable("ShipmentExpenseItems");
+            e.HasIndex(x => x.BatchId);
+            e.Property(x => x.AmountVnd).HasPrecision(18, 2);
+        });
+
+        modelBuilder.Entity<WarehouseMovementLog>(e =>
+        {
+            e.ToTable("WarehouseMovementLogs");
+            e.HasIndex(x => x.BatchId);
+            e.HasIndex(x => x.MovedAtUtc);
         });
     }
 }

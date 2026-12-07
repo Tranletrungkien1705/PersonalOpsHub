@@ -66,7 +66,7 @@ export default function Sidebar({ title, items, activeSub, onSelectSub, collapse
             <span className="dot-live" />
             <span>{footerText || 'Sẵn sàng'}</span>
           </span>
-          <span className="mono">v2.0</span>
+          <span className="mono">v2.3</span>
         </div>
       )}
     </aside>

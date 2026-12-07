@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using PersonalOpsHub.Data;
@@ -8,6 +9,7 @@ namespace PersonalOpsHub.Controllers;
 
 /// <summary>Studio Email khách hàng, mẫu HTML và nhật ký gửi/Dry-Run.</summary>
 [ApiController]
+[Authorize(Roles = "Admin")]
 [Route("api/v1/email-studio")]
 public class EmailStudioController : ControllerBase
 {

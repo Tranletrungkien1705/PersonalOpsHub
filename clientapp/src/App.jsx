@@ -1,7 +1,8 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Topbar, { TOP_TABS } from './components/Topbar';
 import Sidebar from './components/Sidebar';
 import CommandPalette from './components/CommandPalette';
+import LoginModal from './components/LoginModal';
 import Toast from './components/Toast';
 import Icon from './components/Icons';
 import DashboardPage from './pages/DashboardPage';
@@ -12,27 +13,38 @@ import SuppliersSourcingPage from './pages/SuppliersSourcingPage';
 import UtilitiesPage from './pages/UtilitiesPage';
 import { api } from './api/client';
 
+const GUEST_SESSION = { authenticated: false, email: null, displayName: null, role: null, authProvider: null };
+
 export default function App() {
-  const [activeTab, setActiveTab] = useState('dashboard');
-  const [subView, setSubView] = useState('overview');
+  const [activeTab, setActiveTab] = useState('sourcing');
+  const [subView, setSubView] = useState('suppliers');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
+  const [loginOpen, setLoginOpen] = useState(false);
   const [toasts, setToasts] = useState([]);
   const [health, setHealth] = useState({ provider: 'SQLite', dbConnected: true, dbReady: true });
+  const [session, setSession] = useState(GUEST_SESSION);
+  const [authChecked, setAuthChecked] = useState(false);
   const [dashData, setDashData] = useState(null);
 
-  function notify(message, type = 'ok') {
+  const isAdmin = Boolean(session?.authenticated);
+
+  const notify = useCallback((message, type = 'ok') => {
     const id = `${Date.now()}-${Math.random()}`;
     setToasts((prev) => [...prev, { id, message, type }]);
     setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
     }, 4500);
-  }
+  }, []);
 
-  async function refreshDashboard() {
+  async function refreshDashboard(forceAdmin = isAdmin) {
     try {
-      const [h, d] = await Promise.all([api.health(), api.dashboard()]);
+      const h = await api.health();
       if (h) setHealth(h);
+      if (!forceAdmin) {
+        return { h, d: null };
+      }
+      const d = await api.dashboard();
       if (d) setDashData(d);
       return { h, d };
     } catch (err) {
@@ -45,14 +57,17 @@ export default function App() {
     let cancelled = false;
     let timerId = null;
 
-    async function pollHealth(attempt) {
+    async function pollHealth(attempt, authenticatedFlag) {
       if (cancelled) return;
       try {
         const h = await api.health();
         if (cancelled) return;
         if (h) setHealth(h);
         if (h?.dbReady === true) {
-          await refreshDashboard();
+          if (authenticatedFlag) {
+            const d = await api.dashboard();
+            if (!cancelled && d) setDashData(d);
+          }
           return;
         }
       } catch {
@@ -60,15 +75,35 @@ export default function App() {
       }
 
       if (attempt < 15) {
-        timerId = setTimeout(() => pollHealth(attempt + 1), 2000);
+        timerId = setTimeout(() => pollHealth(attempt + 1, authenticatedFlag), 2000);
       }
     }
 
     async function init() {
-      const res = await refreshDashboard();
-      if (cancelled) return;
-      if (res?.h && res.h.dbReady === false) {
-        timerId = setTimeout(() => pollHealth(1), 2000);
+      try {
+        const [sess, h] = await Promise.all([api.getSession(), api.health()]);
+        if (cancelled) return;
+        const resolvedSession = sess && sess.authenticated ? sess : GUEST_SESSION;
+        setSession(resolvedSession);
+        setAuthChecked(true);
+        if (h) setHealth(h);
+
+        if (resolvedSession.authenticated) {
+          const d = await api.dashboard().catch(() => null);
+          if (!cancelled && d) setDashData(d);
+        } else {
+          setDashData(null);
+          setActiveTab('sourcing');
+          setSubView('suppliers');
+        }
+
+        if (h && h.dbReady === false) {
+          timerId = setTimeout(() => pollHealth(1, Boolean(resolvedSession.authenticated)), 2000);
+        }
+      } catch {
+        if (cancelled) return;
+        setSession(GUEST_SESSION);
+        setAuthChecked(true);
       }
     }
 
@@ -87,8 +122,23 @@ export default function App() {
         setCmdOpen((v) => !v);
       }
     }
+    function onUnauthorized() {
+      setSession((prev) => {
+        if (prev?.authenticated) {
+          notify('Phiên quản trị đã hết hạn, vui lòng đăng nhập lại.', 'err');
+        }
+        return GUEST_SESSION;
+      });
+      setDashData(null);
+      setActiveTab((prevTab) => (prevTab === 'sourcing' ? prevTab : 'sourcing'));
+      setLoginOpen(true);
+    }
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('ops:unauthorized', onUnauthorized);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('ops:unauthorized', onUnauthorized);
+    };
   }, []);
 
   const kpis = dashData?.kpis || {};
@@ -127,10 +177,14 @@ export default function App() {
       ]
     },
     sourcing: {
-      title: 'Nguồn hàng 1688 & TikTok',
+      title: 'Nguồn hàng & Vận hành',
       items: [
-        { id: 'suppliers', label: 'NCC 1688 & TikTok', iconName: 'store', count: kpis.suppliersCount },
-        { id: 'arbitrage', label: 'Phá vỡ Giá vốn & Pivot', iconName: 'trendingUp' },
+        { id: 'suppliers', label: 'NCC Uy tín & Mạnh/Yếu', iconName: 'store', count: kpis.suppliersCount || 117 },
+        { id: 'arbitrage', label: 'Phá vỡ Giá vốn & 15 Ngành', iconName: 'trendingUp' },
+        { id: 'pnl-ledger', label: 'P&L Thuế, Kho & Bản đồ', iconName: 'calculator' },
+        { id: 'playbooks', label: 'Nghiệp vụ, Luật & 35 App', iconName: 'shieldCheck', count: 12 },
+        { id: 'market-ops', label: 'Job Quét & Workflow SKU', iconName: 'zap' },
+        { id: 'video-studio', label: 'Kịch bản & Render Video', iconName: 'play' },
         { id: 'validation-14d', label: 'Kế hoạch Test 14 Ngày', iconName: 'listChecks' }
       ]
     },
@@ -144,34 +198,75 @@ export default function App() {
   }), [kpis]);
 
   function handleSelectTab(tabId, targetSub) {
+    if (tabId !== 'sourcing' && !isAdmin) {
+      setLoginOpen(true);
+      return;
+    }
     setActiveTab(tabId);
-    const defaultSub = subMenus[tabId]?.items[0]?.id || 'overview';
+    const defaultSub = subMenus[tabId]?.items[0]?.id || 'suppliers';
     setSubView(targetSub || defaultSub);
   }
 
-  const commands = [
-    { id: 'cmd-dash', label: 'Bảng điều khiển Tổng quan', hint: 'Tổng quan', iconName: 'dashboard', action: () => handleSelectTab('dashboard', 'overview') },
-    { id: 'cmd-launch', label: 'Chạy nhanh 1 chạm (Launchpad)', hint: 'Tổng quan', iconName: 'zap', action: () => handleSelectTab('dashboard', 'launchpad') },
-    { id: 'cmd-jobs', label: 'Lập lịch & Danh sách Job', hint: 'Quản lý Job', iconName: 'clock', action: () => handleSelectTab('jobs', 'scheduler') },
-    { id: 'cmd-job-logs', label: 'Lịch sử thực thi Job', hint: 'Quản lý Job', iconName: 'history', action: () => handleSelectTab('jobs', 'logs') },
-    { id: 'cmd-macro', label: 'Quét Kinh tế Vĩ mô', hint: 'Quản lý Job', iconName: 'globe', action: () => handleSelectTab('jobs', 'macro') },
-    { id: 'cmd-radar', label: 'Radar Việc Part-time / Remote', hint: 'Việc làm & Email', iconName: 'briefcase', action: () => handleSelectTab('parttime-email', 'job-radar') },
-    { id: 'cmd-email', label: 'Chiến dịch Email & Sandboxed Preview', hint: 'Việc làm & Email', iconName: 'mail', action: () => handleSelectTab('parttime-email', 'email-campaigns') },
-    { id: 'cmd-contacts', label: 'Danh bạ Khách hàng & Mẫu Email', hint: 'Việc làm & Email', iconName: 'users', action: () => handleSelectTab('parttime-email', 'contacts-templates') },
-    { id: 'cmd-wf', label: 'Studio Workflow TMĐT', hint: 'Workflow TMĐT', iconName: 'gitBranch', action: () => handleSelectTab('workflows', 'studio') },
-    { id: 'cmd-sku', label: 'Danh mục SKU & Mô phỏng Lãi ròng', hint: 'Workflow TMĐT', iconName: 'package', action: () => handleSelectTab('workflows', 'sku-profit') },
-    { id: 'cmd-orders', label: 'Đơn hàng Đa kênh', hint: 'Workflow TMĐT', iconName: 'shoppingBag', action: () => handleSelectTab('workflows', 'orders') },
-    { id: 'cmd-wf-logs', label: 'Nhật ký Workflow TMĐT', hint: 'Workflow TMĐT', iconName: 'listChecks', action: () => handleSelectTab('workflows', 'wf-logs') },
-    { id: 'cmd-src-suppliers', label: 'NCC 1688 & TikTok', hint: 'Nguồn hàng 1688', iconName: 'store', action: () => handleSelectTab('sourcing', 'suppliers') },
-    { id: 'cmd-src-arbitrage', label: 'Phá vỡ Giá vốn & Pivot', hint: 'Nguồn hàng 1688', iconName: 'trendingUp', action: () => handleSelectTab('sourcing', 'arbitrage') },
-    { id: 'cmd-src-14d', label: 'Kế hoạch Test 14 Ngày', hint: 'Nguồn hàng 1688', iconName: 'listChecks', action: () => handleSelectTab('sourcing', 'validation-14d') },
-    { id: 'cmd-api', label: 'Kho API Miễn phí ($0)', hint: 'Tiện ích & API Free', iconName: 'key', action: () => handleSelectTab('utilities', 'free-apis') },
-    { id: 'cmd-notes', label: 'Ghi chú & Checklist cá nhân', hint: 'Tiện ích & API Free', iconName: 'stickyNote', action: () => handleSelectTab('utilities', 'notes') }
-  ];
+  async function handleLoginSuccess(newSession) {
+    setSession(newSession);
+    notify(`Đăng nhập thành công (${newSession?.email || 'Admin'}).`, 'ok');
+    await refreshDashboard(true);
+  }
 
-  const activeMenu = subMenus[activeTab] || subMenus.dashboard;
-  const activeTabLabel = TOP_TABS.find((t) => t.id === activeTab)?.label || 'Tổng quan';
+  async function handleLogout() {
+    try {
+      await api.logout();
+    } catch {
+      // Ignore transient logout network errors
+    }
+    setSession(GUEST_SESSION);
+    setDashData(null);
+    setActiveTab('sourcing');
+    setSubView('suppliers');
+    notify('Đã đăng xuất tài khoản quản trị.', 'ok');
+  }
+
+  const commands = useMemo(() => {
+    const publicCommands = [
+      { id: 'cmd-src-suppliers', label: 'NCC Uy tín & Mạnh/Yếu (117 SKU)', hint: 'Nguồn hàng & Vận hành', iconName: 'store', action: () => handleSelectTab('sourcing', 'suppliers') },
+      { id: 'cmd-src-arbitrage', label: 'Phá vỡ Giá vốn & 15 Ngành hàng', hint: 'Nguồn hàng & Vận hành', iconName: 'trendingUp', action: () => handleSelectTab('sourcing', 'arbitrage') },
+      { id: 'cmd-src-pnl', label: 'P&L Lô hàng, 7 Chế độ Thuế 2026 & Bản đồ GPS', hint: 'Nguồn hàng & Vận hành', iconName: 'calculator', action: () => handleSelectTab('sourcing', 'pnl-ledger') },
+      { id: 'cmd-src-playbooks', label: '12 Playbook Nghiệp vụ, Luật & 35 App (MiniHTC/MiniService)', hint: 'Nguồn hàng & Vận hành', iconName: 'shieldCheck', action: () => handleSelectTab('sourcing', 'playbooks') },
+      { id: 'cmd-src-scanner', label: 'Job Quét thị trường & 4 Workflow SKU', hint: 'Nguồn hàng & Vận hành', iconName: 'zap', action: () => handleSelectTab('sourcing', 'market-ops') },
+      { id: 'cmd-src-video', label: 'Studio Kịch bản & Render Video 9:16 (.webm)', hint: 'Nguồn hàng & Vận hành', iconName: 'play', action: () => handleSelectTab('sourcing', 'video-studio') },
+      { id: 'cmd-src-14d', label: 'Kế hoạch Test 14 Ngày', hint: 'Nguồn hàng & Vận hành', iconName: 'listChecks', action: () => handleSelectTab('sourcing', 'validation-14d') }
+    ];
+
+    if (!isAdmin) {
+      return [
+        ...publicCommands,
+        { id: 'cmd-login', label: 'Đăng nhập Quản trị', hint: 'Xác thực', iconName: 'lock', action: () => setLoginOpen(true) }
+      ];
+    }
+
+    return [
+      { id: 'cmd-dash', label: 'Bảng điều khiển Tổng quan', hint: 'Tổng quan', iconName: 'dashboard', action: () => handleSelectTab('dashboard', 'overview') },
+      { id: 'cmd-launch', label: 'Chạy nhanh 1 chạm (Launchpad)', hint: 'Tổng quan', iconName: 'zap', action: () => handleSelectTab('dashboard', 'launchpad') },
+      { id: 'cmd-jobs', label: 'Lập lịch & Danh sách Job', hint: 'Quản lý Job', iconName: 'clock', action: () => handleSelectTab('jobs', 'scheduler') },
+      { id: 'cmd-job-logs', label: 'Lịch sử thực thi Job', hint: 'Quản lý Job', iconName: 'history', action: () => handleSelectTab('jobs', 'logs') },
+      { id: 'cmd-macro', label: 'Quét Kinh tế Vĩ mô', hint: 'Quản lý Job', iconName: 'globe', action: () => handleSelectTab('jobs', 'macro') },
+      { id: 'cmd-radar', label: 'Radar Việc Part-time / Remote', hint: 'Việc làm & Email', iconName: 'briefcase', action: () => handleSelectTab('parttime-email', 'job-radar') },
+      { id: 'cmd-email', label: 'Chiến dịch Email & Sandboxed Preview', hint: 'Việc làm & Email', iconName: 'mail', action: () => handleSelectTab('parttime-email', 'email-campaigns') },
+      { id: 'cmd-contacts', label: 'Danh bạ Khách hàng & Mẫu Email', hint: 'Việc làm & Email', iconName: 'users', action: () => handleSelectTab('parttime-email', 'contacts-templates') },
+      { id: 'cmd-wf', label: 'Studio Workflow TMĐT', hint: 'Workflow TMĐT', iconName: 'gitBranch', action: () => handleSelectTab('workflows', 'studio') },
+      { id: 'cmd-sku', label: 'Danh mục SKU & Mô phỏng Lãi ròng', hint: 'Workflow TMĐT', iconName: 'package', action: () => handleSelectTab('workflows', 'sku-profit') },
+      { id: 'cmd-orders', label: 'Đơn hàng Đa kênh', hint: 'Workflow TMĐT', iconName: 'shoppingBag', action: () => handleSelectTab('workflows', 'orders') },
+      { id: 'cmd-wf-logs', label: 'Nhật ký Workflow TMĐT', hint: 'Workflow TMĐT', iconName: 'listChecks', action: () => handleSelectTab('workflows', 'wf-logs') },
+      ...publicCommands,
+      { id: 'cmd-api', label: 'Kho API Miễn phí ($0)', hint: 'Tiện ích & API Free', iconName: 'key', action: () => handleSelectTab('utilities', 'free-apis') },
+      { id: 'cmd-notes', label: 'Ghi chú & Checklist cá nhân', hint: 'Tiện ích & API Free', iconName: 'stickyNote', action: () => handleSelectTab('utilities', 'notes') }
+    ];
+  }, [isAdmin]);
+
+  const activeMenu = subMenus[activeTab] || subMenus.sourcing;
+  const activeTabLabel = TOP_TABS.find((t) => t.id === activeTab)?.label || 'Nguồn hàng 1688';
   const activeSubLabel = activeMenu.items.find((i) => i.id === subView)?.label || activeMenu.items[0]?.label;
+  const showLockedGate = authChecked && activeTab !== 'sourcing' && !isAdmin;
 
   return (
     <div className="ops-shell">
@@ -180,6 +275,10 @@ export default function App() {
         onSelectTab={(tab) => handleSelectTab(tab)}
         onOpenCmd={() => setCmdOpen(true)}
         dbProvider={health.provider}
+        isAdmin={isAdmin}
+        session={session}
+        onOpenLogin={() => setLoginOpen(true)}
+        onLogout={handleLogout}
       />
 
       <div className="ops-body">
@@ -205,57 +304,85 @@ export default function App() {
                 <span className="dot-live" />
                 <span>{health.dbConnected && health.dbReady !== false ? 'DB Connected' : 'DB Warmup'} ({health.provider})</span>
               </span>
-              <button type="button" className="btn ghost xs" onClick={refreshDashboard}>
-                <Icon name="refresh" size={13} />
-                <span>Đồng bộ số liệu</span>
-              </button>
+              {isAdmin && (
+                <button type="button" className="btn ghost xs" onClick={() => refreshDashboard(true)}>
+                  <Icon name="refresh" size={13} />
+                  <span>Đồng bộ số liệu</span>
+                </button>
+              )}
             </div>
           </div>
 
           <div className="content-body">
-            {activeTab === 'dashboard' && (
-              <DashboardPage
-                subView={subView}
-                data={dashData}
-                onRefresh={refreshDashboard}
-                onNavigate={handleSelectTab}
-                notify={notify}
-              />
-            )}
-            {activeTab === 'jobs' && (
-              <JobsPage
-                subView={subView}
-                notify={notify}
-                onAnyChange={refreshDashboard}
-              />
-            )}
-            {activeTab === 'parttime-email' && (
-              <PartTimeEmailPage
-                subView={subView}
-                notify={notify}
-                onAnyChange={refreshDashboard}
-              />
-            )}
-            {activeTab === 'workflows' && (
-              <WorkflowsPage
-                subView={subView}
-                notify={notify}
-                onAnyChange={refreshDashboard}
-              />
-            )}
-            {activeTab === 'sourcing' && (
-              <SuppliersSourcingPage
-                subView={subView}
-                onSelectSubView={setSubView}
-                notify={notify}
-                onAnyChange={refreshDashboard}
-              />
-            )}
-            {activeTab === 'utilities' && (
-              <UtilitiesPage
-                subView={subView}
-                notify={notify}
-              />
+            {showLockedGate ? (
+              <div className="card locked-gate-card">
+                <div className="locked-gate-icon">
+                  <Icon name="lock" size={26} />
+                </div>
+                <h2 style={{ margin: '0 0 6px', fontSize: 18, fontWeight: 800 }}>Khu vực Điều hành Quản trị</h2>
+                <p className="muted" style={{ maxWidth: 460, margin: '0 auto 16px' }}>
+                  Vui lòng đăng nhập bằng tài khoản Quản trị hoặc MiniSSO để mở khóa Tổng quan, Job tự động, Email Studio, Workflow TMĐT và Tiện ích cá nhân.
+                </p>
+                <div className="row" style={{ justifyContent: 'center' }}>
+                  <button type="button" className="btn sm" onClick={() => setLoginOpen(true)}>
+                    <Icon name="logIn" size={14} />
+                    <span>Đăng nhập Quản trị</span>
+                  </button>
+                  <button type="button" className="btn ghost sm" onClick={() => handleSelectTab('sourcing', 'suppliers')}>
+                    <Icon name="store" size={14} />
+                    <span>Quay lại Nguồn hàng 1688</span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+                {isAdmin && activeTab === 'dashboard' && (
+                  <DashboardPage
+                    subView={subView}
+                    data={dashData}
+                    onRefresh={() => refreshDashboard(true)}
+                    onNavigate={handleSelectTab}
+                    notify={notify}
+                  />
+                )}
+                {isAdmin && activeTab === 'jobs' && (
+                  <JobsPage
+                    subView={subView}
+                    notify={notify}
+                    onAnyChange={() => refreshDashboard(true)}
+                  />
+                )}
+                {isAdmin && activeTab === 'parttime-email' && (
+                  <PartTimeEmailPage
+                    subView={subView}
+                    notify={notify}
+                    onAnyChange={() => refreshDashboard(true)}
+                  />
+                )}
+                {isAdmin && activeTab === 'workflows' && (
+                  <WorkflowsPage
+                    subView={subView}
+                    notify={notify}
+                    onAnyChange={() => refreshDashboard(true)}
+                  />
+                )}
+                {activeTab === 'sourcing' && (
+                  <SuppliersSourcingPage
+                    subView={subView}
+                    onSelectSubView={setSubView}
+                    notify={notify}
+                    onAnyChange={() => (isAdmin ? refreshDashboard(true) : Promise.resolve())}
+                    isAdmin={isAdmin}
+                    onRequireLogin={() => setLoginOpen(true)}
+                  />
+                )}
+                {isAdmin && activeTab === 'utilities' && (
+                  <UtilitiesPage
+                    subView={subView}
+                    notify={notify}
+                  />
+                )}
+              </>
             )}
           </div>
         </main>
@@ -265,6 +392,11 @@ export default function App() {
         open={cmdOpen}
         onClose={() => setCmdOpen(false)}
         commands={commands}
+      />
+      <LoginModal
+        open={loginOpen}
+        onClose={() => setLoginOpen(false)}
+        onSuccess={handleLoginSuccess}
       />
       <Toast
         toasts={toasts}

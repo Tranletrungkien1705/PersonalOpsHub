@@ -2,6 +2,10 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../components/Icons';
 import DetailDrawer from '../components/DetailDrawer';
 import KpiCard from '../components/KpiCard';
+import ShipmentLedgerView from '../components/sourcing/ShipmentLedgerView';
+import PlaybooksEcosystemView from '../components/sourcing/PlaybooksEcosystemView';
+import MarketScannerWorkflowView from '../components/sourcing/MarketScannerWorkflowView';
+import VideoRenderStudioView from '../components/sourcing/VideoRenderStudioView';
 import { api, fmtDate, fmtMoney } from '../api/client';
 import { safeHttpUrl } from '../utils/safety';
 
@@ -12,7 +16,16 @@ const CATEGORIES = [
   'Gia dụng thông minh',
   'Chăm sóc cá nhân',
   'Phụ kiện Ô tô & Du lịch',
-  'Thú cưng & Học tập'
+  'Thú cưng & Học tập',
+  'Mẹ & Bé',
+  'Sức khỏe & Thể thao',
+  'Thời trang & Phụ kiện (Không size)',
+  'Smart Home & Decor',
+  'Cắm trại & Outdoor',
+  'Dụng cụ DIY & Sửa chữa',
+  'Thiết bị Livestream & Creator',
+  'Quà tặng Doanh nghiệp B2B',
+  'Đồ chơi Giáo dục & STEM'
 ];
 
 const PLATFORMS = ['Tất cả', '1688', 'TikTok Shop VN', 'Tổng kho VN'];
@@ -159,7 +172,14 @@ function getVerdictBadgeClass(verdict) {
   return 'danger';
 }
 
-export default function SuppliersSourcingPage({ subView, onSelectSubView, notify, onAnyChange }) {
+export default function SuppliersSourcingPage({
+  subView,
+  onSelectSubView,
+  notify,
+  onAnyChange,
+  isAdmin = false,
+  onRequireLogin
+}) {
   const [categoryFilter, setCategoryFilter] = useState('Tất cả');
   const [platformFilter, setPlatformFilter] = useState('Tất cả');
   const [verdictFilter, setVerdictFilter] = useState('Tất cả');
@@ -171,6 +191,8 @@ export default function SuppliersSourcingPage({ subView, onSelectSubView, notify
   const [mode, setMode] = useState('retail');
   const [channel, setChannel] = useState('tiktok_affiliate');
   const [returnRatePct, setReturnRatePct] = useState(15);
+  const [liveFx, setLiveFx] = useState(null);
+  const [syncingLive, setSyncingLive] = useState(false);
 
   const [items, setItems] = useState([]);
   const [allOffers, setAllOffers] = useState([]);
@@ -180,6 +202,7 @@ export default function SuppliersSourcingPage({ subView, onSelectSubView, notify
   const [promotingId, setPromotingId] = useState(null);
 
   const [selectedOffer, setSelectedOffer] = useState(null);
+  const [videoSkuCode, setVideoSkuCode] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState(EMPTY_FORM);
@@ -258,6 +281,15 @@ export default function SuppliersSourcingPage({ subView, onSelectSubView, notify
         const newItems = supRes?.items || [];
         setItems(newItems);
 
+        const isDefaultFilters =
+          categoryFilter === 'Tất cả' &&
+          platformFilter === 'Tất cả' &&
+          verdictFilter === 'Tất cả' &&
+          !String(searchQuery || '').trim();
+        if (isDefaultFilters) {
+          setAllOffers(newItems);
+        }
+
         if (selectedOffer) {
           const refreshed = newItems.find((x) => x.id === selectedOffer.id);
           if (refreshed) setSelectedOffer(refreshed);
@@ -290,10 +322,17 @@ export default function SuppliersSourcingPage({ subView, onSelectSubView, notify
       const reqId = ++summarySeqRef.current;
       try {
         const econParams = getEconParams();
-        const [sumRes, allRes] = await Promise.all([
-          api.getSourcingSummary(econParams, { signal: controller.signal }),
-          api.getSourcingSuppliers(econParams, { signal: controller.signal })
-        ]);
+        const isDefaultFilters =
+          categoryFilter === 'Tất cả' &&
+          platformFilter === 'Tất cả' &&
+          verdictFilter === 'Tất cả' &&
+          !String(searchQuery || '').trim();
+
+        const sumRes = await api.getSourcingSummary(econParams, { signal: controller.signal });
+        let allRes = null;
+        if (!isDefaultFilters) {
+          allRes = await api.getSourcingSuppliers(econParams, { signal: controller.signal });
+        }
 
         if (controller.signal.aborted || reqId !== summarySeqRef.current) return;
 
@@ -305,12 +344,13 @@ export default function SuppliersSourcingPage({ subView, onSelectSubView, notify
 
         setWarmingUp(false);
         setSummary(sumRes?.summary || null);
-        const fullList = allRes?.items || [];
-        setAllOffers(fullList);
-
-        if (selectedOffer) {
-          const refreshed = fullList.find((x) => x.id === selectedOffer.id);
-          if (refreshed) setSelectedOffer(refreshed);
+        if (allRes?.items) {
+          const fullList = allRes.items;
+          setAllOffers(fullList);
+          if (selectedOffer) {
+            const refreshed = fullList.find((x) => x.id === selectedOffer.id);
+            if (refreshed) setSelectedOffer(refreshed);
+          }
         }
       } catch (err) {
         if (err?.name !== 'AbortError' && reqId === summarySeqRef.current) {
@@ -342,8 +382,19 @@ export default function SuppliersSourcingPage({ subView, onSelectSubView, notify
     };
   }, [cnyRate, mode, channel, returnRatePct]);
 
-  useEffect(() => () => {
-    if (warmupRetryTimerRef.current) clearTimeout(warmupRetryTimerRef.current);
+  useEffect(() => {
+    let cancelled = false;
+    api.getLiveFx()
+      .then((fx) => {
+        if (!cancelled && fx) setLiveFx(fx);
+      })
+      .catch(() => {
+        // Ignore transient FX fetch failures; default rate 3550 applies
+      });
+    return () => {
+      cancelled = true;
+      if (warmupRetryTimerRef.current) clearTimeout(warmupRetryTimerRef.current);
+    };
   }, []);
 
   useEffect(() => {
@@ -369,12 +420,20 @@ export default function SuppliersSourcingPage({ subView, onSelectSubView, notify
   const doneStepsCount = allChecklistSteps.filter((s) => Boolean(checklist[s.id])).length;
 
   function openCreateModal() {
+    if (!isAdmin) {
+      onRequireLogin?.();
+      return;
+    }
     setEditingId(null);
     setForm(EMPTY_FORM);
     setModalOpen(true);
   }
 
   function openEditModal(offer) {
+    if (!isAdmin) {
+      onRequireLogin?.();
+      return;
+    }
     setEditingId(offer.id);
     setForm({
       skuCode: offer.skuCode,
@@ -408,6 +467,10 @@ export default function SuppliersSourcingPage({ subView, onSelectSubView, notify
 
   async function handleSaveModal(e) {
     e.preventDefault();
+    if (!isAdmin) {
+      onRequireLogin?.();
+      return;
+    }
     setSaving(true);
     try {
       const payload = {
@@ -446,6 +509,10 @@ export default function SuppliersSourcingPage({ subView, onSelectSubView, notify
   }
 
   async function handleDeleteOffer(offer) {
+    if (!isAdmin) {
+      onRequireLogin?.();
+      return;
+    }
     try {
       await api.deleteSupplierOffer(offer.id);
       notify(`Đã xóa nguồn hàng ${offer.skuCode}.`, 'ok');
@@ -459,6 +526,10 @@ export default function SuppliersSourcingPage({ subView, onSelectSubView, notify
 
   async function handlePromoteToSku(offer, e) {
     if (e) e.stopPropagation();
+    if (!isAdmin) {
+      onRequireLogin?.();
+      return;
+    }
     setPromotingId(offer.id);
     try {
       const res = await api.promoteSupplierToSku(offer.id, getEconParams());
@@ -471,6 +542,46 @@ export default function SuppliersSourcingPage({ subView, onSelectSubView, notify
     }
   }
 
+  function handleApplyLiveFx() {
+    const targetRate = Number(liveFx?.cnyToVnd);
+    if (!targetRate || Number.isNaN(targetRate)) return;
+    setCnyRate(Math.round(targetRate));
+    notify(`Đã áp dụng tỷ giá Live 1¥ = ${Math.round(targetRate).toLocaleString('vi-VN')}đ vào bảng Unit Economics.`, 'ok');
+  }
+
+  async function handleSyncMarketLive() {
+    if (!isAdmin) {
+      onRequireLogin?.();
+      return;
+    }
+    setSyncingLive(true);
+    try {
+      const res = await api.syncSourcingLive({
+        mode,
+        channel,
+        returnRatePct: getSafeReturnRatePct(returnRatePct)
+      });
+      if (res?.fx) {
+        setLiveFx(res.fx);
+        if (res.fx.cnyToVnd) {
+          setCnyRate(Math.round(Number(res.fx.cnyToVnd)));
+        }
+      }
+      if (res?.summary) {
+        setSummary(res.summary);
+      }
+      await loadOffers(true);
+      notify(
+        `Đã đồng bộ thị trường Live: ${res?.summary?.totalOffers ?? items.length} SKU / ${res?.summary?.categories?.length ?? 15} ngành (1¥ = ${Math.round(Number(res?.fx?.cnyToVnd || cnyRate)).toLocaleString('vi-VN')}đ).`,
+        'ok'
+      );
+    } catch (err) {
+      notify(err.message || 'Không thể đồng bộ tỷ giá thị trường.', 'err');
+    } finally {
+      setSyncingLive(false);
+    }
+  }
+
   async function handleCopyText(text, label) {
     if (!text) return;
     try {
@@ -479,6 +590,12 @@ export default function SuppliersSourcingPage({ subView, onSelectSubView, notify
     } catch {
       notify('Trình duyệt không cho phép sao chép tự động.', 'err');
     }
+  }
+
+  function openVideoForSku(skuCode) {
+    setVideoSkuCode(skuCode || '');
+    setSelectedOffer(null);
+    if (onSelectSubView) onSelectSubView('video-studio');
   }
 
   function handleExportCsv() {
@@ -566,6 +683,7 @@ export default function SuppliersSourcingPage({ subView, onSelectSubView, notify
   }
 
   function renderUnitEconomicsBar() {
+    const liveRateRounded = liveFx?.cnyToVnd ? Math.round(Number(liveFx.cnyToVnd)) : 3550;
     return (
       <div className="econ-bar" aria-label="Bảng tham số Unit Economics trực tiếp">
         <div className="econ-bar-item">
@@ -579,6 +697,22 @@ export default function SuppliersSourcingPage({ subView, onSelectSubView, notify
             onChange={(e) => setCnyRate(e.target.value)}
             aria-label="Tỷ giá CNY sang VND"
           />
+          <div className="fx-live-row">
+            <span className={`fx-live-pill ${liveFx?.isLive ? 'live' : ''}`} title={liveFx?.source || 'open.er-api.com'}>
+              <span className="dot-live" />
+              <span>Tỷ giá thực Live: 1¥ = {liveRateRounded.toLocaleString('vi-VN')}đ</span>
+            </span>
+            {liveFx && (
+              <button
+                type="button"
+                className="btn ghost xs fx-apply-btn"
+                onClick={handleApplyLiveFx}
+                title="Áp dụng tỷ giá Live CNY/VND vào tính toán"
+              >
+                Áp dụng tỷ giá Live
+              </button>
+            )}
+          </div>
         </div>
         <div className="econ-bar-item">
           <span className="econ-bar-label">Chế độ nhập &amp; cước TQ-VN</span>
@@ -625,14 +759,55 @@ export default function SuppliersSourcingPage({ subView, onSelectSubView, notify
             </p>
           </div>
           <div className="row">
+            <button
+              type="button"
+              className="btn ghost sm"
+              onClick={() => onSelectSubView && onSelectSubView('playbooks')}
+              title="Mở 12 Playbook Nghiệp vụ, Luật 2026 & 35 App Hệ sinh thái"
+            >
+              <Icon name="shieldCheck" size={14} />
+              <span>Luật &amp; 35 App</span>
+            </button>
+            <button
+              type="button"
+              className="btn ghost sm"
+              onClick={() => onSelectSubView && onSelectSubView('pnl-ledger')}
+              title="Mở sổ P&L Lô hàng, 7 Chế độ Thuế & Bản đồ GPS"
+            >
+              <Icon name="calculator" size={14} />
+              <span>P&amp;L &amp; Thuế 2026</span>
+            </button>
             <button type="button" className="btn ghost sm" onClick={handleExportCsv}>
               <Icon name="download" size={14} />
               <span>Xuất CSV</span>
             </button>
-            <button type="button" className="btn sm" onClick={openCreateModal}>
-              <Icon name="plus" size={14} />
-              <span>Thêm NCC mới</span>
-            </button>
+            {isAdmin ? (
+              <>
+                <button
+                  type="button"
+                  className="btn ghost sm"
+                  disabled={syncingLive}
+                  onClick={handleSyncMarketLive}
+                >
+                  <Icon name="refresh" size={14} />
+                  <span>{syncingLive ? 'Đang đồng bộ...' : 'Đồng bộ thị trường Live'}</span>
+                </button>
+                <button type="button" className="btn sm" onClick={openCreateModal}>
+                  <Icon name="plus" size={14} />
+                  <span>Thêm NCC mới</span>
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                className="btn ghost sm"
+                onClick={() => onRequireLogin?.()}
+                title="Đăng nhập quản trị để thêm, sửa hoặc đồng bộ SKU"
+              >
+                <Icon name="lock" size={13} />
+                <span>Đăng nhập để thêm/sửa</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -642,7 +817,7 @@ export default function SuppliersSourcingPage({ subView, onSelectSubView, notify
           <KpiCard
             label="Tổng hồ sơ NCC"
             value={summary?.totalOffers ?? items.length}
-            sub="6 ngành hàng đã kiểm định"
+            sub="15 ngành hàng đã kiểm định"
             iconName="store"
           />
           <KpiCard
@@ -669,7 +844,7 @@ export default function SuppliersSourcingPage({ subView, onSelectSubView, notify
           />
         </div>
 
-        <div className="pill-tabs" role="tablist" aria-label="Lọc ngành hàng nguồn hàng">
+        <div className="pill-tabs sourcing-cats" role="tablist" aria-label="Lọc ngành hàng nguồn hàng">
           {CATEGORIES.map((cat) => (
             <button
               key={cat}
@@ -760,6 +935,11 @@ export default function SuppliersSourcingPage({ subView, onSelectSubView, notify
                         </div>
                         <div style={{ fontWeight: 700, fontSize: 12.2, lineHeight: 1.32 }}>{o.productName}</div>
                         <div className="muted" style={{ fontSize: 10.8 }}>{o.subNiche}</div>
+                        {Array.isArray(o.strengths) && o.strengths.length > 0 && (
+                          <div style={{ marginTop: 3, fontSize: 10.2, color: 'var(--ok)', lineHeight: 1.3 }} title={o.strengths.join(' | ')}>
+                            + {o.strengths[0].length > 46 ? `${o.strengths[0].slice(0, 46)}…` : o.strengths[0]}
+                          </div>
+                        )}
                       </td>
                       <td style={{ minWidth: 102, maxWidth: 132 }}>
                         <div style={{ fontWeight: 600, fontSize: 11.5, lineHeight: 1.3 }}>{o.category}</div>
@@ -818,16 +998,18 @@ export default function SuppliersSourcingPage({ subView, onSelectSubView, notify
                           >
                             <Icon name="eye" size={13} />
                           </button>
-                          <button
-                            type="button"
-                            className="btn xs"
-                            style={{ padding: '4px 7px' }}
-                            disabled={promotingId === o.id}
-                            onClick={(e) => handlePromoteToSku(o, e)}
-                            title="Đẩy nguồn hàng này sang Danh mục SKU TMĐT"
-                          >
-                            {promotingId === o.id ? '...' : '+ SKU'}
-                          </button>
+                          {isAdmin && (
+                            <button
+                              type="button"
+                              className="btn xs"
+                              style={{ padding: '4px 7px' }}
+                              disabled={promotingId === o.id}
+                              onClick={(e) => handlePromoteToSku(o, e)}
+                              title="Đẩy nguồn hàng này sang Danh mục SKU TMĐT"
+                            >
+                              {promotingId === o.id ? '...' : '+ SKU'}
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -994,12 +1176,12 @@ export default function SuppliersSourcingPage({ subView, onSelectSubView, notify
           </div>
         </div>
 
-        {/* 4.3 6-Category Pivot Comparison Chart */}
+        {/* 4.3 15-Category Pivot Comparison Chart */}
         <div className="card">
           <div className="card-header">
             <h2 className="card-title">
               <Icon name="barChart" size={16} />
-              <span>Kiểm định Pivot 6 Ngành hàng (Tỷ lệ Winner &amp; Biên ròng Trung bình)</span>
+              <span>Kiểm định Pivot 15 Ngành hàng (Tỷ lệ Winner &amp; Biên ròng Trung bình)</span>
             </h2>
             <span className="muted">Nhấn vào từng ngành để nhảy thẳng vào danh sách NCC</span>
           </div>
@@ -1030,7 +1212,22 @@ export default function SuppliersSourcingPage({ subView, onSelectSubView, notify
                       <div className="kv-val mono">{Number(cat.avgPriceMultiple).toFixed(2)}x</div>
                     </div>
                   </div>
-                  <div>
+                  {(Array.isArray(cat.strengths) && cat.strengths.length > 0) && (
+                    <div style={{ fontSize: 11.5, color: 'var(--ok)', background: 'var(--ok-bg)', border: '1px solid var(--ok-border)', borderRadius: 7, padding: '6px 8px' }}>
+                      <strong>Điểm mạnh:</strong> {cat.strengths.slice(0, 2).join(' · ')}
+                    </div>
+                  )}
+                  {(Array.isArray(cat.weaknesses) && cat.weaknesses.length > 0) && (
+                    <div style={{ fontSize: 11.5, color: 'var(--warn)', background: 'var(--warn-bg)', border: '1px solid var(--warn-border)', borderRadius: 7, padding: '6px 8px' }}>
+                      <strong>Lưu ý / Điểm yếu:</strong> {cat.weaknesses.slice(0, 2).join(' · ')}
+                    </div>
+                  )}
+                  {cat.bestChannels && (
+                    <div className="muted" style={{ fontSize: 11.2 }}>
+                      <strong>Kênh bán tối ưu:</strong> {cat.bestChannels}
+                    </div>
+                  )}
+                  <div className="row" style={{ gap: 6 }}>
                     <button
                       type="button"
                       className="btn ghost xs"
@@ -1132,14 +1329,28 @@ export default function SuppliersSourcingPage({ subView, onSelectSubView, notify
                       +{fmtMoney(w.netProfitVnd)} ({Number(w.netMarginPct).toFixed(1)}%)
                     </td>
                     <td className="right">
-                      <button
-                        type="button"
-                        className="btn xs"
-                        disabled={promotingId === w.id}
-                        onClick={(e) => handlePromoteToSku(w, e)}
-                      >
-                        {promotingId === w.id ? '...' : 'Đưa vào SKU'}
-                      </button>
+                      {isAdmin ? (
+                        <button
+                          type="button"
+                          className="btn xs"
+                          disabled={promotingId === w.id}
+                          onClick={(e) => handlePromoteToSku(w, e)}
+                        >
+                          {promotingId === w.id ? '...' : 'Đưa vào SKU'}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn ghost xs"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedOffer(w);
+                          }}
+                        >
+                          <Icon name="eye" size={13} />
+                          <span>Chi tiết</span>
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -1188,13 +1399,48 @@ export default function SuppliersSourcingPage({ subView, onSelectSubView, notify
   const safeSourceLink = safeHttpUrl(selectedOffer?.sourceUrl);
   const safeTikTokLink = safeHttpUrl(selectedOffer?.tikTokBenchmarkUrl);
 
+  const offersPool = allOffers.length > 0 ? allOffers : items;
+
   return (
     <div>
-      {subView === 'arbitrage'
-        ? renderArbitrageView()
-        : subView === 'validation-14d'
-          ? renderValidation14dView()
-          : renderSuppliersView()}
+      {subView === 'pnl-ledger' ? (
+        <ShipmentLedgerView
+          isAdmin={isAdmin}
+          onRequireLogin={onRequireLogin}
+          notify={notify}
+          onNavigateSubView={onSelectSubView}
+        />
+      ) : subView === 'playbooks' ? (
+        <PlaybooksEcosystemView
+          notify={notify}
+          onNavigateSubView={onSelectSubView}
+        />
+      ) : subView === 'market-ops' ? (
+        <MarketScannerWorkflowView
+          offers={offersPool}
+          cnyRate={Number(cnyRate) || 3550}
+          mode={mode}
+          channel={channel}
+          returnRatePct={getSafeReturnRatePct(returnRatePct)}
+          notify={notify}
+          onOpenVideoStudio={openVideoForSku}
+        />
+      ) : subView === 'video-studio' ? (
+        <VideoRenderStudioView
+          offers={offersPool}
+          initialSkuCode={videoSkuCode}
+          cnyRate={Number(cnyRate) || 3550}
+          mode={mode}
+          channel={channel}
+          notify={notify}
+        />
+      ) : subView === 'arbitrage' ? (
+        renderArbitrageView()
+      ) : subView === 'validation-14d' ? (
+        renderValidation14dView()
+      ) : (
+        renderSuppliersView()
+      )}
 
       <DetailDrawer
         open={Boolean(selectedOffer)}
@@ -1206,25 +1452,32 @@ export default function SuppliersSourcingPage({ subView, onSelectSubView, notify
           <span className={`badge ${getVerdictBadgeClass(selectedOffer.verdict)}`}>{selectedOffer.verdict}</span>
         ) : null}
         footer={selectedOffer ? (
-          <>
-            <button type="button" className="btn danger-ghost sm" onClick={() => handleDeleteOffer(selectedOffer)}>
-              <Icon name="trash" size={14} />
-              <span>Xóa</span>
+          isAdmin ? (
+            <>
+              <button type="button" className="btn danger-ghost sm" onClick={() => handleDeleteOffer(selectedOffer)}>
+                <Icon name="trash" size={14} />
+                <span>Xóa</span>
+              </button>
+              <button type="button" className="btn ghost sm" onClick={() => openEditModal(selectedOffer)}>
+                <Icon name="edit" size={14} />
+                <span>Sửa</span>
+              </button>
+              <button
+                type="button"
+                className="btn sm"
+                disabled={promotingId === selectedOffer.id}
+                onClick={() => handlePromoteToSku(selectedOffer)}
+              >
+                <Icon name="package" size={14} />
+                <span>{promotingId === selectedOffer.id ? 'Đang đồng bộ...' : 'Đẩy vào Danh mục SKU TMĐT'}</span>
+              </button>
+            </>
+          ) : (
+            <button type="button" className="btn ghost sm" onClick={() => onRequireLogin?.()}>
+              <Icon name="lock" size={14} />
+              <span>Đăng nhập Quản trị để sửa / đẩy SKU</span>
             </button>
-            <button type="button" className="btn ghost sm" onClick={() => openEditModal(selectedOffer)}>
-              <Icon name="edit" size={14} />
-              <span>Sửa</span>
-            </button>
-            <button
-              type="button"
-              className="btn sm"
-              disabled={promotingId === selectedOffer.id}
-              onClick={() => handlePromoteToSku(selectedOffer)}
-            >
-              <Icon name="package" size={14} />
-              <span>{promotingId === selectedOffer.id ? 'Đang đồng bộ...' : 'Đẩy vào Danh mục SKU TMĐT'}</span>
-            </button>
-          </>
+          )
         ) : null}
       >
         {selectedOffer && (
@@ -1326,6 +1579,105 @@ export default function SuppliersSourcingPage({ subView, onSelectSubView, notify
                     <span>Đối chiếu TikTok VN</span>
                   </a>
                 )}
+              </div>
+            </div>
+
+            <div className="drawer-section">
+              <div className="drawer-section-title">Điểm mạnh &amp; Điểm yếu Sản phẩm</div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                <div style={{ background: 'var(--ok-bg)', border: '1px solid var(--ok-border)', borderRadius: 8, padding: 10 }}>
+                  <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--ok)', marginBottom: 6 }}>Điểm mạnh</div>
+                  <ul style={{ margin: 0, paddingLeft: 16, fontSize: 12, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    {(selectedOffer.strengths || []).map((s, idx) => <li key={idx}>{s}</li>)}
+                  </ul>
+                </div>
+                <div style={{ background: 'var(--warn-bg)', border: '1px solid var(--warn-border)', borderRadius: 8, padding: 10 }}>
+                  <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--warn)', marginBottom: 6 }}>Điểm yếu &amp; Rủi ro</div>
+                  <ul style={{ margin: 0, paddingLeft: 16, fontSize: 12, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    {(selectedOffer.weaknesses || []).map((w, idx) => <li key={idx}>{w}</li>)}
+                  </ul>
+                </div>
+              </div>
+              {Array.isArray(selectedOffer.bestPlatforms) && selectedOffer.bestPlatforms.length > 0 && (
+                <div className="row" style={{ gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
+                  <span className="muted" style={{ fontSize: 11.5 }}>Kênh tối ưu:</span>
+                  {selectedOffer.bestPlatforms.map((bp) => (
+                    <span key={bp} className="badge primary" style={{ fontSize: 10.5 }}>{bp}</span>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {Array.isArray(selectedOffer.platformBenchmarks) && selectedOffer.platformBenchmarks.length > 0 && (
+              <div className="drawer-section">
+                <div className="drawer-section-title">Đối chiếu Độ uy tín &amp; Giá 5 Nền tảng TMĐT</div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+                  {selectedOffer.platformBenchmarks.map((pb, idx) => (
+                    <div
+                      key={idx}
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'flex-start',
+                        gap: 10,
+                        padding: '8px 10px',
+                        borderRadius: 8,
+                        border: '1px solid var(--border)',
+                        background: 'var(--surface-subtle)'
+                      }}
+                    >
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div style={{ fontWeight: 700, fontSize: 12, lineHeight: 1.3 }}>{pb.platformName}</div>
+                        <div className="muted" style={{ fontSize: 10.8, lineHeight: 1.3, marginTop: 1 }}>{pb.roleLabel}</div>
+                        <span className="badge info" style={{ fontSize: 10, padding: '1.5px 6px', marginTop: 4, display: 'inline-block' }}>
+                          {pb.trustLevel}
+                        </span>
+                      </div>
+                      <div className="right" style={{ flexShrink: 0 }}>
+                        <div className="mono" style={{ fontWeight: 800, fontSize: 12.2, color: 'var(--text)' }}>
+                          {fmtMoney(pb.estimatedPriceVnd)}
+                        </div>
+                        <div className="muted" style={{ fontSize: 10.6, marginTop: 2 }}>{pb.leadTimeLabel}</div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="drawer-section">
+              <div className="drawer-section-title">Thao tác nhanh trên Hệ sinh thái</div>
+              <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn xs"
+                  onClick={() => openVideoForSku(selectedOffer.skuCode)}
+                >
+                  <Icon name="play" size={13} />
+                  <span>Tạo Kịch bản &amp; Render Video</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn ghost xs"
+                  onClick={() => {
+                    setSelectedOffer(null);
+                    if (onSelectSubView) onSelectSubView('pnl-ledger');
+                  }}
+                >
+                  <Icon name="calculator" size={13} />
+                  <span>Tính Thuế 2026 &amp; P&amp;L Lô hàng</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn ghost xs"
+                  onClick={() => {
+                    setSelectedOffer(null);
+                    if (onSelectSubView) onSelectSubView('playbooks');
+                  }}
+                >
+                  <Icon name="shieldCheck" size={13} />
+                  <span>Đối chiếu Luật &amp; 35 App</span>
+                </button>
               </div>
             </div>
 

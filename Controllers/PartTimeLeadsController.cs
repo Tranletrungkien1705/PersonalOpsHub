@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using PersonalOpsHub.Data;
@@ -9,6 +10,7 @@ namespace PersonalOpsHub.Controllers;
 
 /// <summary>Radar việc làm Part-time / Freelance / Remote cá nhân.</summary>
 [ApiController]
+[Authorize(Roles = "Admin")]
 [Route("api/v1/leads")]
 public class PartTimeLeadsController : ControllerBase
 {

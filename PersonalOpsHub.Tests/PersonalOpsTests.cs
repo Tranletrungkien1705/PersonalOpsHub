@@ -1,12 +1,21 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Claims;
 using System.Text;
+using System.Text.Json;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.DataProtection.Repositories;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using PersonalOpsHub.Data;
 using PersonalOpsHub.Interfaces;
 using PersonalOpsHub.Models;
@@ -27,6 +36,39 @@ public class PersonalOpsTests
         var db = new AppDbContext(options);
         db.Database.EnsureCreated();
         return (db, conn);
+    }
+
+    private const string TestAdminEmail = "admin@personalopshub.vn";
+    private const string TestAdminPassword = "TestAdmin#2026!";
+
+    private static WebApplicationFactory<Program> CreateTestFactory(string testDbPath)
+        => new WebApplicationFactory<Program>()
+            .WithWebHostBuilder(builder =>
+            {
+                builder.UseEnvironment("Testing");
+                builder.UseSetting("ConnectionStrings:DefaultConnection", $"Data Source={testDbPath}");
+                builder.UseSetting("Auth:AdminEmail", TestAdminEmail);
+                builder.UseSetting("Auth:AdminPassword", TestAdminPassword);
+            });
+
+    private static async Task<HttpClient> CreateAuthenticatedClientAsync(WebApplicationFactory<Program> factory)
+    {
+        var client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            HandleCookies = true
+        });
+        await LoginAsAdminAsync(client);
+        return client;
+    }
+
+    private static async Task LoginAsAdminAsync(HttpClient client)
+    {
+        var resp = await client.PostAsJsonAsync("/api/v1/auth/login", new LoginRequest
+        {
+            Email = TestAdminEmail,
+            Password = TestAdminPassword
+        });
+        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
     }
 
     private sealed class StubHttpMessageHandler : HttpMessageHandler
@@ -303,14 +345,8 @@ public class PersonalOpsTests
         var testDbPath = Path.Combine(Path.GetTempPath(), $"personalops_test_{Guid.NewGuid():N}.db");
         try
         {
-            await using var factory = new WebApplicationFactory<Program>()
-                .WithWebHostBuilder(builder =>
-                {
-                    builder.UseEnvironment("Testing");
-                    builder.UseSetting("ConnectionStrings:DefaultConnection", $"Data Source={testDbPath}");
-                });
-
-            using var client = factory.CreateClient();
+            await using var factory = CreateTestFactory(testDbPath);
+            using var client = await CreateAuthenticatedClientAsync(factory);
 
             var healthResp = await client.GetAsync("/api/v1/health");
             Assert.Equal(HttpStatusCode.OK, healthResp.StatusCode);
@@ -436,14 +472,8 @@ public class PersonalOpsTests
         var testDbPath = Path.Combine(Path.GetTempPath(), $"personalops_redact_{Guid.NewGuid():N}.db");
         try
         {
-            await using var factory = new WebApplicationFactory<Program>()
-                .WithWebHostBuilder(builder =>
-                {
-                    builder.UseEnvironment("Testing");
-                    builder.UseSetting("ConnectionStrings:DefaultConnection", $"Data Source={testDbPath}");
-                });
-
-            using var client = factory.CreateClient();
+            await using var factory = CreateTestFactory(testDbPath);
+            using var client = await CreateAuthenticatedClientAsync(factory);
             var secretConfig = "{\"provider\":\"Brevo\",\"apiKey\":\"xkeysib-real-secret-999\",\"smtpPassword\":\"smtp-secret\",\"headers\":{\"Authorization\":\"Bearer tok-123\"}}";
 
             var createResp = await client.PostAsJsonAsync("/api/v1/jobs", new UpsertJobRequest
@@ -498,14 +528,8 @@ public class PersonalOpsTests
         var testDbPath = Path.Combine(Path.GetTempPath(), $"personalops_xss_{Guid.NewGuid():N}.db");
         try
         {
-            await using var factory = new WebApplicationFactory<Program>()
-                .WithWebHostBuilder(builder =>
-                {
-                    builder.UseEnvironment("Testing");
-                    builder.UseSetting("ConnectionStrings:DefaultConnection", $"Data Source={testDbPath}");
-                });
-
-            using var client = factory.CreateClient();
+            await using var factory = CreateTestFactory(testDbPath);
+            using var client = await CreateAuthenticatedClientAsync(factory);
             var resp = await client.PostAsJsonAsync("/api/v1/leads", new UpsertLeadRequest
             {
                 Title = "XSS Job",
@@ -587,12 +611,7 @@ public class PersonalOpsTests
         var testDbPath = Path.Combine(Path.GetTempPath(), $"personalops_race_{Guid.NewGuid():N}.db");
         try
         {
-            await using var factory = new WebApplicationFactory<Program>()
-                .WithWebHostBuilder(builder =>
-                {
-                    builder.UseEnvironment("Testing");
-                    builder.UseSetting("ConnectionStrings:DefaultConnection", $"Data Source={testDbPath}");
-                });
+            await using var factory = CreateTestFactory(testDbPath);
 
             using (var scope = factory.Services.CreateScope())
             {
@@ -616,8 +635,8 @@ public class PersonalOpsTests
                 await db.SaveChangesAsync();
             }
 
-            using var client1 = factory.CreateClient();
-            using var client2 = factory.CreateClient();
+            using var client1 = await CreateAuthenticatedClientAsync(factory);
+            using var client2 = await CreateAuthenticatedClientAsync(factory);
 
             var req1 = new CreateOrderRequest
             {
@@ -702,14 +721,8 @@ public class PersonalOpsTests
         var testDbPath = Path.Combine(Path.GetTempPath(), $"personalops_utc_{Guid.NewGuid():N}.db");
         try
         {
-            await using var factory = new WebApplicationFactory<Program>()
-                .WithWebHostBuilder(builder =>
-                {
-                    builder.UseEnvironment("Testing");
-                    builder.UseSetting("ConnectionStrings:DefaultConnection", $"Data Source={testDbPath}");
-                });
-
-            using var client = factory.CreateClient();
+            await using var factory = CreateTestFactory(testDbPath);
+            using var client = await CreateAuthenticatedClientAsync(factory);
             var jobsJson = await (await client.GetAsync("/api/v1/jobs")).Content.ReadAsStringAsync();
             Assert.Matches("\"createdAt\":\"\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z\"", jobsJson);
         }
@@ -726,17 +739,12 @@ public class PersonalOpsTests
         var testDbPath = Path.Combine(Path.GetTempPath(), $"personalops_ready_{Guid.NewGuid():N}.db");
         try
         {
-            await using var factory = new WebApplicationFactory<Program>()
-                .WithWebHostBuilder(builder =>
-                {
-                    builder.UseEnvironment("Testing");
-                    builder.UseSetting("ConnectionStrings:DefaultConnection", $"Data Source={testDbPath}");
-                });
+            await using var factory = CreateTestFactory(testDbPath);
 
             var readyState = factory.Services.GetRequiredService<DatabaseReadyState>();
             readyState.MarkError("Simulated cold-boot");
 
-            using var client = factory.CreateClient();
+            using var client = await CreateAuthenticatedClientAsync(factory);
 
             var healthWarmResp = await client.GetAsync("/api/v1/health");
             Assert.Equal(HttpStatusCode.OK, healthWarmResp.StatusCode);
@@ -765,7 +773,7 @@ public class PersonalOpsTests
     }
 
     [Fact]
-    public async Task SourcingSeeder_SeedsAll36SuppliersAcross6Categories_IdempotentlyIncludingOfficeSupplies()
+    public async Task SourcingSeeder_SeedsAll117SuppliersAcross15Categories_IdempotentlyIncludingOfficeSupplies()
     {
         var (db, conn) = CreateInMemoryDb();
         await using var _ = conn;
@@ -775,16 +783,25 @@ public class PersonalOpsTests
         await SourcingSeeder.SeedAsync(db); // Gọi lần 2 kiểm tra idempotent
 
         var all = await db.SupplierOffers.AsNoTracking().ToListAsync();
-        Assert.Equal(36, all.Count);
+        Assert.Equal(117, all.Count);
 
         var byCategory = all.GroupBy(x => x.Category).ToDictionary(g => g.Key, g => g.Count());
-        Assert.Equal(6, byCategory.Count);
+        Assert.Equal(15, byCategory.Count);
         Assert.Equal(12, byCategory["Vật dụng văn phòng"]);
-        Assert.Equal(6, byCategory["Công nghệ & Desk Setup"]);
-        Assert.Equal(5, byCategory["Gia dụng thông minh"]);
-        Assert.Equal(5, byCategory["Chăm sóc cá nhân"]);
-        Assert.Equal(4, byCategory["Phụ kiện Ô tô & Du lịch"]);
-        Assert.Equal(4, byCategory["Thú cưng & Học tập"]);
+        Assert.Equal(10, byCategory["Công nghệ & Desk Setup"]);
+        Assert.Equal(10, byCategory["Gia dụng thông minh"]);
+        Assert.Equal(10, byCategory["Chăm sóc cá nhân"]);
+        Assert.Equal(8, byCategory["Phụ kiện Ô tô & Du lịch"]);
+        Assert.Equal(7, byCategory["Thú cưng & Học tập"]);
+        Assert.Equal(8, byCategory["Mẹ & Bé"]);
+        Assert.Equal(8, byCategory["Sức khỏe & Thể thao"]);
+        Assert.Equal(8, byCategory["Thời trang & Phụ kiện (Không size)"]);
+        Assert.Equal(7, byCategory["Smart Home & Decor"]);
+        Assert.Equal(6, byCategory["Cắm trại & Outdoor"]);
+        Assert.Equal(6, byCategory["Dụng cụ DIY & Sửa chữa"]);
+        Assert.Equal(6, byCategory["Thiết bị Livestream & Creator"]);
+        Assert.Equal(6, byCategory["Quà tặng Doanh nghiệp B2B"]);
+        Assert.Equal(5, byCategory["Đồ chơi Giáo dục & STEM"]);
 
         var officeTraps = all.Where(x => x.Category == "Vật dụng văn phòng" && x.IsRedOceanTrap).Select(x => x.SkuCode).ToHashSet();
         Assert.Contains("OFF-TRAP-PEN", officeTraps);
@@ -824,20 +841,14 @@ public class PersonalOpsTests
         var testDbPath = Path.Combine(Path.GetTempPath(), $"personalops_sourcing_e2e_{Guid.NewGuid():N}.db");
         try
         {
-            await using var factory = new WebApplicationFactory<Program>()
-                .WithWebHostBuilder(builder =>
-                {
-                    builder.UseEnvironment("Testing");
-                    builder.UseSetting("ConnectionStrings:DefaultConnection", $"Data Source={testDbPath}");
-                });
+            await using var factory = CreateTestFactory(testDbPath);
+            using var client = await CreateAuthenticatedClientAsync(factory);
 
-            using var client = factory.CreateClient();
-
-            // 1. GET summary & suppliers (auto-seeded 36 records)
+            // 1. GET summary & suppliers (auto-seeded 117 records)
             var sumResp = await client.GetAsync("/api/v1/sourcing/summary");
             Assert.Equal(HttpStatusCode.OK, sumResp.StatusCode);
             var sumJson = await sumResp.Content.ReadAsStringAsync();
-            Assert.Contains("\"totalOffers\":36", sumJson);
+            Assert.Contains("\"totalOffers\":117", sumJson);
 
             // 2. POST create new offer (dùng IP công cộng HTTPS 1.1.1.1 để không phụ thuộc DNS ngoài khi test offline)
             var createBody = new UpsertSupplierOfferRequest
@@ -919,14 +930,8 @@ public class PersonalOpsTests
         var testDbPath = Path.Combine(Path.GetTempPath(), $"personalops_sourcing_sec_{Guid.NewGuid():N}.db");
         try
         {
-            await using var factory = new WebApplicationFactory<Program>()
-                .WithWebHostBuilder(builder =>
-                {
-                    builder.UseEnvironment("Testing");
-                    builder.UseSetting("ConnectionStrings:DefaultConnection", $"Data Source={testDbPath}");
-                });
-
-            using var client = factory.CreateClient();
+            await using var factory = CreateTestFactory(testDbPath);
+            using var client = await CreateAuthenticatedClientAsync(factory);
 
             var ssrfPayloads = new[]
             {
@@ -989,14 +994,8 @@ public class PersonalOpsTests
         var testDbPath = Path.Combine(Path.GetTempPath(), $"personalops_sourcing_putssrf_{Guid.NewGuid():N}.db");
         try
         {
-            await using var factory = new WebApplicationFactory<Program>()
-                .WithWebHostBuilder(builder =>
-                {
-                    builder.UseEnvironment("Testing");
-                    builder.UseSetting("ConnectionStrings:DefaultConnection", $"Data Source={testDbPath}");
-                });
-
-            using var client = factory.CreateClient();
+            await using var factory = CreateTestFactory(testDbPath);
+            using var client = await CreateAuthenticatedClientAsync(factory);
 
             // POST với TikTokBenchmarkUrl SSRF -> 400 BadRequest
             foreach (var badUrl in new[] { "javascript:alert(1)", "http://127.0.0.1/internal" })
@@ -1114,14 +1113,8 @@ public class PersonalOpsTests
         var testDbPath = Path.Combine(Path.GetTempPath(), $"personalops_sourcing_filter_{Guid.NewGuid():N}.db");
         try
         {
-            await using var factory = new WebApplicationFactory<Program>()
-                .WithWebHostBuilder(builder =>
-                {
-                    builder.UseEnvironment("Testing");
-                    builder.UseSetting("ConnectionStrings:DefaultConnection", $"Data Source={testDbPath}");
-                });
-
-            using var client = factory.CreateClient();
+            await using var factory = CreateTestFactory(testDbPath);
+            using var client = await CreateAuthenticatedClientAsync(factory);
 
             // 1. Filter by category + platform + verdict + q + sort
             var filteredResp = await client.GetAsync("/api/v1/sourcing/suppliers?category=V%E1%BA%ADt%20d%E1%BB%A5ng%20v%C4%83n%20ph%C3%B2ng&platform=1688&verdict=N%C3%8AN%20L%C3%80M&q=LIGHTBAR&sort=margin");
@@ -1184,17 +1177,12 @@ public class PersonalOpsTests
         var testDbPath = Path.Combine(Path.GetTempPath(), $"personalops_sourcing_ready_{Guid.NewGuid():N}.db");
         try
         {
-            await using var factory = new WebApplicationFactory<Program>()
-                .WithWebHostBuilder(builder =>
-                {
-                    builder.UseEnvironment("Testing");
-                    builder.UseSetting("ConnectionStrings:DefaultConnection", $"Data Source={testDbPath}");
-                });
+            await using var factory = CreateTestFactory(testDbPath);
 
             var readyState = factory.Services.GetRequiredService<DatabaseReadyState>();
             readyState.MarkError("Simulated cold-boot");
 
-            using var client = factory.CreateClient();
+            using var client = await CreateAuthenticatedClientAsync(factory);
 
             var supWarmResp = await client.GetAsync("/api/v1/sourcing/suppliers");
             Assert.Equal(HttpStatusCode.OK, supWarmResp.StatusCode);
@@ -1223,7 +1211,1283 @@ public class PersonalOpsTests
 
             readyState.MarkReady();
             var supReadyJson = await (await client.GetAsync("/api/v1/sourcing/suppliers")).Content.ReadAsStringAsync();
-            Assert.Contains("\"total\":36", supReadyJson);
+            Assert.Contains("\"total\":117", supReadyJson);
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (File.Exists(testDbPath)) File.Delete(testDbPath);
+        }
+    }
+
+    [Fact]
+    public async Task AuthRbac_AnonymousGuest_CanAccessPublicSourcingHealthAndSession_Only()
+    {
+        var testDbPath = Path.Combine(Path.GetTempPath(), $"personalops_rbac_pub_{Guid.NewGuid():N}.db");
+        try
+        {
+            await using var factory = CreateTestFactory(testDbPath);
+            using var anon = factory.CreateClient();
+
+            Assert.Equal(HttpStatusCode.OK, (await anon.GetAsync("/api/v1/health")).StatusCode);
+
+            var sessResp = await anon.GetAsync("/api/v1/auth/session");
+            Assert.Equal(HttpStatusCode.OK, sessResp.StatusCode);
+            var sess = await sessResp.Content.ReadFromJsonAsync<AuthSessionDto>();
+            Assert.NotNull(sess);
+            Assert.False(sess!.Authenticated);
+
+            var supResp = await anon.GetAsync("/api/v1/sourcing/suppliers");
+            Assert.Equal(HttpStatusCode.OK, supResp.StatusCode);
+            var supJson = await supResp.Content.ReadAsStringAsync();
+            Assert.Contains("\"total\":117", supJson);
+
+            var sumResp = await anon.GetAsync("/api/v1/sourcing/summary");
+            Assert.Equal(HttpStatusCode.OK, sumResp.StatusCode);
+            var sumJson = await sumResp.Content.ReadAsStringAsync();
+            Assert.Contains("\"totalOffers\":117", sumJson);
+
+            var fxResp = await anon.GetAsync("/api/v1/sourcing/fx-live");
+            Assert.Equal(HttpStatusCode.OK, fxResp.StatusCode);
+            var fx = await fxResp.Content.ReadFromJsonAsync<LiveFxRateDto>();
+            Assert.NotNull(fx);
+            Assert.True(fx!.CnyToVnd >= 2500m);
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (File.Exists(testDbPath)) File.Delete(testDbPath);
+        }
+    }
+
+    [Fact]
+    public async Task AuthRbac_AnonymousGuest_Gets401OnAllPrivateEndpointsAndSourcingWrites()
+    {
+        var testDbPath = Path.Combine(Path.GetTempPath(), $"personalops_rbac_401_{Guid.NewGuid():N}.db");
+        try
+        {
+            await using var factory = CreateTestFactory(testDbPath);
+            using var anon = factory.CreateClient();
+
+            var privateGets = new[]
+            {
+                "/api/v1/dashboard/summary",
+                "/api/v1/jobs",
+                "/api/v1/leads",
+                "/api/v1/email-studio/templates",
+                "/api/v1/workflows",
+                "/api/v1/ecommerce/products",
+                "/api/v1/resources/notes"
+            };
+
+            foreach (var path in privateGets)
+            {
+                var resp = await anon.GetAsync(path);
+                Assert.Equal(HttpStatusCode.Unauthorized, resp.StatusCode);
+            }
+
+            var postSourcing = await anon.PostAsJsonAsync("/api/v1/sourcing/suppliers", new UpsertSupplierOfferRequest
+            {
+                SkuCode = "ANON-BLOCK-1",
+                ProductName = "Blocked",
+                Category = "Vật dụng văn phòng",
+                SourcePlatform = "1688",
+                SupplierName = "Test",
+                WeightKg = 0.2m,
+                TargetSalePriceVnd = 200000m
+            });
+            Assert.Equal(HttpStatusCode.Unauthorized, postSourcing.StatusCode);
+
+            var postPromote = await anon.PostAsJsonAsync("/api/v1/sourcing/suppliers/1/promote-sku", new PromoteSupplierRequest());
+            Assert.Equal(HttpStatusCode.Unauthorized, postPromote.StatusCode);
+
+            var postSync = await anon.PostAsync("/api/v1/sourcing/sync-live", null);
+            Assert.Equal(HttpStatusCode.Unauthorized, postSync.StatusCode);
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (File.Exists(testDbPath)) File.Delete(testDbPath);
+        }
+    }
+
+    [Fact]
+    public async Task AuthRbac_AdminLogin_SetsHttpOnlyCookie_UnlocksPrivateEndpoints_AndLogoutRevokesAccess()
+    {
+        var testDbPath = Path.Combine(Path.GetTempPath(), $"personalops_rbac_flow_{Guid.NewGuid():N}.db");
+        try
+        {
+            await using var factory = CreateTestFactory(testDbPath);
+            using var client = factory.CreateClient(new WebApplicationFactoryClientOptions
+            {
+                HandleCookies = true
+            });
+
+            // 1. Sai mật khẩu -> 401
+            var badLogin = await client.PostAsJsonAsync("/api/v1/auth/login", new LoginRequest
+            {
+                Email = TestAdminEmail,
+                Password = "WrongPassword!"
+            });
+            Assert.Equal(HttpStatusCode.Unauthorized, badLogin.StatusCode);
+
+            // 2. Đăng nhập đúng -> 200 + Set-Cookie HttpOnly ops_admin_session
+            var okLogin = await client.PostAsJsonAsync("/api/v1/auth/login", new LoginRequest
+            {
+                Email = TestAdminEmail,
+                Password = TestAdminPassword
+            });
+            Assert.Equal(HttpStatusCode.OK, okLogin.StatusCode);
+            Assert.True(okLogin.Headers.TryGetValues("Set-Cookie", out var setCookies));
+            var cookieHeader = string.Join("; ", setCookies!);
+            Assert.Contains("ops_admin_session=", cookieHeader);
+            Assert.Contains("httponly", cookieHeader, StringComparison.OrdinalIgnoreCase);
+
+            // 3. Session authenticated = true & mở khóa /api/v1/dashboard/summary + POST sourcing
+            var sess = await (await client.GetAsync("/api/v1/auth/session")).Content.ReadFromJsonAsync<AuthSessionDto>();
+            Assert.True(sess!.Authenticated);
+            Assert.Equal("Admin", sess.Role);
+
+            Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/v1/dashboard/summary")).StatusCode);
+
+            var createResp = await client.PostAsJsonAsync("/api/v1/sourcing/suppliers", new UpsertSupplierOfferRequest
+            {
+                SkuCode = "AUTH-TEST-SKU-1",
+                ProductName = "Sản phẩm Test Auth",
+                Category = "Vật dụng văn phòng",
+                SourcePlatform = "1688",
+                SupplierName = "Xưởng Test",
+                WeightKg = 0.25m,
+                TargetSalePriceVnd = 220000m
+            });
+            Assert.Equal(HttpStatusCode.Created, createResp.StatusCode);
+
+            // 4. Logout -> dashboard quay lại 401
+            var logoutResp = await client.PostAsync("/api/v1/auth/logout", null);
+            Assert.Equal(HttpStatusCode.OK, logoutResp.StatusCode);
+
+            var postLogoutDash = await client.GetAsync("/api/v1/dashboard/summary");
+            Assert.Equal(HttpStatusCode.Unauthorized, postLogoutDash.StatusCode);
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (File.Exists(testDbPath)) File.Delete(testDbPath);
+        }
+    }
+
+    [Fact]
+    public async Task SourcingController_LiveFxAndSyncLive_WorkCleanly()
+    {
+        var testDbPath = Path.Combine(Path.GetTempPath(), $"personalops_fx_{Guid.NewGuid():N}.db");
+        try
+        {
+            await using var factory = CreateTestFactory(testDbPath);
+            using var anon = factory.CreateClient();
+            Assert.Equal(HttpStatusCode.OK, (await anon.GetAsync("/api/v1/sourcing/fx-live")).StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await anon.PostAsync("/api/v1/sourcing/sync-live", null)).StatusCode);
+
+            using var admin = await CreateAuthenticatedClientAsync(factory);
+            var syncResp = await admin.PostAsync("/api/v1/sourcing/sync-live?mode=bulk&channel=tiktok_affiliate", null);
+            Assert.Equal(HttpStatusCode.OK, syncResp.StatusCode);
+            var syncJson = await syncResp.Content.ReadAsStringAsync();
+            Assert.Contains("\"totalOffers\":117", syncJson);
+            Assert.Contains("\"cnyToVnd\":3550", syncJson);
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (File.Exists(testDbPath)) File.Delete(testDbPath);
+        }
+    }
+
+    [Fact]
+    public async Task SourcingSeeder_All117ExpandedSkus_HaveValidUrlsClustersAndValidEconomics()
+    {
+        var (db, conn) = CreateInMemoryDb();
+        await using var _ = conn;
+        await SourcingSeeder.SeedAsync(db);
+
+        var all = await db.SupplierOffers.AsNoTracking().ToListAsync();
+        Assert.Equal(117, all.Count);
+
+        var calc = new SourcingCalculatorService();
+        var bulkOpts = calc.NormalizeOptions(3550m, "bulk", "tiktok_affiliate", 15m);
+
+        foreach (var offer in all)
+        {
+            Assert.InRange(offer.SkuCode.Length, 3, 60);
+            Assert.StartsWith("https://", offer.SourceUrl);
+            Assert.StartsWith("https://", offer.TikTokBenchmarkUrl);
+            Assert.True(offer.TrustScore >= 4.4m && offer.TrustScore <= 5.0m, $"TrustScore invalid for {offer.SkuCode}");
+            Assert.False(string.IsNullOrWhiteSpace(offer.SearchKeywordCn), $"Missing CN keyword for {offer.SkuCode}");
+
+            var eval = calc.Evaluate(offer, bulkOpts);
+            if (!offer.IsRedOceanTrap)
+            {
+                Assert.True(eval.NetMarginPct >= 15m, $"Non-trap {offer.SkuCode} bulk margin {eval.NetMarginPct}% < 15%");
+            }
+        }
+    }
+
+    [Fact]
+    public async Task AuthService_EmptyCredentialsAndInvalidPassword_AreRejectedCleanly()
+    {
+        var testDbPath = Path.Combine(Path.GetTempPath(), $"personalops_auth_bad_{Guid.NewGuid():N}.db");
+        try
+        {
+            await using var factory = CreateTestFactory(testDbPath);
+            using var client = factory.CreateClient();
+
+            var emptyResp = await client.PostAsJsonAsync("/api/v1/auth/login", new LoginRequest
+            {
+                Email = "   ",
+                Password = ""
+            });
+            Assert.Equal(HttpStatusCode.BadRequest, emptyResp.StatusCode);
+
+            var wrongEmailResp = await client.PostAsJsonAsync("/api/v1/auth/login", new LoginRequest
+            {
+                Email = "nobody@example.com",
+                Password = TestAdminPassword
+            });
+            Assert.Equal(HttpStatusCode.Unauthorized, wrongEmailResp.StatusCode);
+            var body = await wrongEmailResp.Content.ReadAsStringAsync();
+            Assert.DoesNotContain(TestAdminPassword, body);
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (File.Exists(testDbPath)) File.Delete(testDbPath);
+        }
+    }
+
+    private sealed class StubHostEnvironment : IHostEnvironment
+    {
+        public string EnvironmentName { get; set; } = "Production";
+        public string ApplicationName { get; set; } = "PersonalOpsHub";
+        public string ContentRootPath { get; set; } = AppContext.BaseDirectory;
+        public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
+    }
+
+    private static string BuildFakeJwt(object payload)
+    {
+        static string B64Url(byte[] bytes) => Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        var header = B64Url(Encoding.UTF8.GetBytes("{\"alg\":\"HS256\",\"typ\":\"JWT\"}"));
+        var body = B64Url(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(payload)));
+        return $"{header}.{body}.sig123";
+    }
+
+    [Fact]
+    public async Task OpsAuthService_MiniSso_RequiresAdminRoleByDefault_AndRejectsNonAdminOrInvalidToken()
+    {
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Auth:SsoAuthority"] = "https://sso.example.test"
+            })
+            .Build();
+
+        // 1. Non-admin JWT -> rejected by default (SSO_REQUIRE_ADMIN_ROLE defaults to true)
+        var nonAdminJwt = BuildFakeJwt(new { email = "user@example.com", name = "Normal User", role = "User" });
+        var nonAdminFactory = new StubHttpClientFactory(new StubHttpMessageHandler(_ =>
+            new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(JsonSerializer.Serialize(new { access_token = nonAdminJwt }), Encoding.UTF8, "application/json")
+            }));
+        var svcNonAdmin = new OpsAuthService(config, nonAdminFactory, NullLogger<OpsAuthService>.Instance);
+        var resNonAdmin = await svcNonAdmin.AuthenticateAsync("user@example.com", "Pass123!");
+        Assert.False(resNonAdmin.Success);
+        Assert.Contains("quyền quản trị", resNonAdmin.ErrorMessage ?? string.Empty);
+
+        // 2. Empty or non-3-segment JWT -> rejected
+        var malformedFactory = new StubHttpClientFactory(new StubHttpMessageHandler(_ =>
+            new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(JsonSerializer.Serialize(new { access_token = "", id_token = "invalid.two_segments" }), Encoding.UTF8, "application/json")
+            }));
+        var svcMalformed = new OpsAuthService(config, malformedFactory, NullLogger<OpsAuthService>.Instance);
+        var resMalformed = await svcMalformed.AuthenticateAsync("user@example.com", "Pass123!");
+        Assert.False(resMalformed.Success);
+
+        // 3. Valid 3-segment Admin JWT -> accepted
+        var adminJwt = BuildFakeJwt(new { email = "boss@example.com", name = "Boss Admin", roles = new[] { "Admin" } });
+        var adminFactory = new StubHttpClientFactory(new StubHttpMessageHandler(_ =>
+            new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(JsonSerializer.Serialize(new { access_token = adminJwt }), Encoding.UTF8, "application/json")
+            }));
+        var svcAdmin = new OpsAuthService(config, adminFactory, NullLogger<OpsAuthService>.Instance);
+        var resAdmin = await svcAdmin.AuthenticateAsync("boss@example.com", "Pass123!");
+        Assert.True(resAdmin.Success);
+        Assert.NotNull(resAdmin.Session);
+        Assert.Equal("Admin", resAdmin.Session!.Role);
+        Assert.Equal("MiniSSO", resAdmin.Session.AuthProvider);
+        Assert.Equal("Boss Admin", resAdmin.Session.DisplayName);
+    }
+
+    [Fact]
+    public async Task LiveFxRateService_ParsesOpenErApiJson_ClampsAndFallsBackSafely()
+    {
+        var env = new StubHostEnvironment { EnvironmentName = "Production" };
+        var mode = 0;
+        var factory = new StubHttpClientFactory(new StubHttpMessageHandler(_ =>
+        {
+            if (mode == 0)
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("{\"rates\":{\"VND\":3612.4,\"USD\":0.1385}}", Encoding.UTF8, "application/json")
+                };
+            }
+            if (mode == 1)
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("{\"rates\":{\"VND\":9999.0,\"USD\":0.14}}", Encoding.UTF8, "application/json")
+                };
+            }
+            return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+        }));
+
+        var fxSvc = new LiveFxRateService(factory, env, NullLogger<LiveFxRateService>.Instance);
+
+        var live = await fxSvc.GetLiveFxAsync(forceRefresh: true);
+        Assert.True(live.IsLive);
+        Assert.Equal(3612m, live.CnyToVnd);
+
+        mode = 1;
+        var clamped = await fxSvc.GetLiveFxAsync(forceRefresh: true);
+        Assert.True(clamped.IsLive);
+        Assert.Equal(5000m, clamped.CnyToVnd);
+
+        mode = 2;
+        var staleFallback = await fxSvc.GetLiveFxAsync(forceRefresh: true);
+        Assert.False(staleFallback.IsLive);
+        Assert.Equal(5000m, staleFallback.CnyToVnd);
+
+        var freshFailSvc = new LiveFxRateService(factory, env, NullLogger<LiveFxRateService>.Instance);
+        var hardFallback = await freshFailSvc.GetLiveFxAsync(forceRefresh: true);
+        Assert.False(hardFallback.IsLive);
+        Assert.Equal(3550m, hardFallback.CnyToVnd);
+    }
+
+    [Fact]
+    public async Task Authorization_NonAdminAuthenticatedUser_Gets403ForbiddenOnPrivateRoutes()
+    {
+        var testDbPath = Path.Combine(Path.GetTempPath(), $"personalops_rbac_403_{Guid.NewGuid():N}.db");
+        try
+        {
+            await using var factory = CreateTestFactory(testDbPath);
+            using var client = factory.CreateClient();
+
+            var cookieOpts = factory.Services
+                .GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>()
+                .Get(CookieAuthenticationDefaults.AuthenticationScheme);
+
+            var claims = new[]
+            {
+                new Claim(ClaimTypes.NameIdentifier, "member@example.com"),
+                new Claim(ClaimTypes.Email, "member@example.com"),
+                new Claim(ClaimTypes.Name, "Regular Member"),
+                new Claim(ClaimTypes.Role, "User"),
+                new Claim("auth_provider", "MiniSSO")
+            };
+            var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme));
+            var ticket = new AuthenticationTicket(principal, CookieAuthenticationDefaults.AuthenticationScheme);
+            var protectedCookie = cookieOpts.TicketDataFormat.Protect(ticket);
+
+            client.DefaultRequestHeaders.Add("Cookie", $"ops_admin_session={protectedCookie}");
+
+            var sessionResp = await client.GetAsync("/api/v1/auth/session");
+            Assert.Equal(HttpStatusCode.OK, sessionResp.StatusCode);
+            var sess = await sessionResp.Content.ReadFromJsonAsync<AuthSessionDto>();
+            Assert.True(sess!.Authenticated);
+            Assert.Equal("User", sess.Role);
+
+            Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/v1/dashboard/summary")).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/v1/jobs")).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsync("/api/v1/sourcing/sync-live", null)).StatusCode);
+
+            // Xác minh DataProtection key đã được lưu bền vững vào bảng DataProtectionKeys
+            using var scope = factory.Services.CreateScope();
+            var repo = scope.ServiceProvider.GetRequiredService<IXmlRepository>();
+            Assert.NotEmpty(repo.GetAllElements());
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (File.Exists(testDbPath)) File.Delete(testDbPath);
+        }
+    }
+
+    [Fact]
+    public async Task PublicSourcing_ProsCons_ScannerJob_WorkflowSimulate_AndVideoScript_WorkAnonymously()
+    {
+        var testDbPath = Path.Combine(Path.GetTempPath(), $"personalops_pub_v23_{Guid.NewGuid():N}.db");
+        try
+        {
+            await using var factory = CreateTestFactory(testDbPath);
+            using var anon = factory.CreateClient();
+
+            // 1. All 117 SKUs carry Pros/Cons & 5-platform benchmarks
+            var supResp = await anon.GetAsync("/api/v1/sourcing/suppliers");
+            Assert.Equal(HttpStatusCode.OK, supResp.StatusCode);
+            using var supDoc = JsonDocument.Parse(await supResp.Content.ReadAsStringAsync());
+            var items = supDoc.RootElement.GetProperty("items");
+            Assert.Equal(117, items.GetArrayLength());
+            foreach (var item in items.EnumerateArray())
+            {
+                Assert.True(item.GetProperty("strengths").GetArrayLength() >= 2);
+                Assert.True(item.GetProperty("weaknesses").GetArrayLength() >= 2);
+                Assert.True(item.GetProperty("bestPlatforms").GetArrayLength() >= 1);
+                Assert.Equal(5, item.GetProperty("platformBenchmarks").GetArrayLength());
+            }
+
+            // 2. All 15 categories carry Strengths/Weaknesses/Playbook
+            var sumResp = await anon.GetAsync("/api/v1/sourcing/summary");
+            Assert.Equal(HttpStatusCode.OK, sumResp.StatusCode);
+            var sumObj = await sumResp.Content.ReadFromJsonAsync<JsonElement>();
+            var categories = sumObj.GetProperty("summary").GetProperty("categories");
+            Assert.Equal(15, categories.GetArrayLength());
+            foreach (var cat in categories.EnumerateArray())
+            {
+                Assert.True(cat.GetProperty("strengths").GetArrayLength() >= 2);
+                Assert.True(cat.GetProperty("weaknesses").GetArrayLength() >= 2);
+                Assert.False(string.IsNullOrWhiteSpace(cat.GetProperty("bestChannels").GetString()));
+                Assert.False(string.IsNullOrWhiteSpace(cat.GetProperty("recommendedPlaybook").GetString()));
+            }
+
+            // 3. Public scanner GET + POST run + cooldown check
+            var scanGet = await anon.GetAsync("/api/v1/sourcing/scanner");
+            Assert.Equal(HttpStatusCode.OK, scanGet.StatusCode);
+            var scanGetDto = await scanGet.Content.ReadFromJsonAsync<SourcingScannerResponse>();
+            Assert.NotNull(scanGetDto);
+            Assert.Equal(117, scanGetDto!.TotalSkus);
+            Assert.True(scanGetDto.RecentLogs.Count >= 4);
+
+            var scanRun1 = await anon.PostAsync("/api/v1/sourcing/scanner/run", null);
+            Assert.Equal(HttpStatusCode.OK, scanRun1.StatusCode);
+            var scanRun1Dto = await scanRun1.Content.ReadFromJsonAsync<SourcingScannerResponse>();
+            Assert.False(scanRun1Dto!.Throttled);
+            Assert.NotEmpty(scanRun1Dto.TopMovers);
+
+            var scanRun2 = await anon.PostAsync("/api/v1/sourcing/scanner/run", null);
+            Assert.Equal(HttpStatusCode.OK, scanRun2.StatusCode);
+            var scanRun2Dto = await scanRun2.Content.ReadFromJsonAsync<SourcingScannerResponse>();
+            Assert.True(scanRun2Dto!.Throttled);
+
+            // 4. Workflows list + SKU step-by-step simulation
+            var wfGet = await anon.GetAsync("/api/v1/sourcing/workflows");
+            Assert.Equal(HttpStatusCode.OK, wfGet.StatusCode);
+            using var wfDoc = JsonDocument.Parse(await wfGet.Content.ReadAsStringAsync());
+            Assert.Equal(4, wfDoc.RootElement.GetProperty("items").GetArrayLength());
+
+            var simResp = await anon.PostAsJsonAsync("/api/v1/sourcing/workflows/simulate", new WorkflowSimulateRequest
+            {
+                WorkflowCode = "WF-SRC-01",
+                SkuCode = "OFF-LIGHTBAR-PRO",
+                MonthlyOrders = 200,
+                Mode = "retail",
+                Channel = "tiktok_affiliate",
+                ReturnRatePct = 15m
+            });
+            Assert.Equal(HttpStatusCode.OK, simResp.StatusCode);
+            var simDto = await simResp.Content.ReadFromJsonAsync<WorkflowSimulateResponse>();
+            Assert.NotNull(simDto);
+            Assert.Equal("OFF-LIGHTBAR-PRO", simDto!.SkuCode);
+            Assert.Equal(5, simDto.Steps.Count);
+            Assert.True(simDto.MonthlyRevenueVnd > 0);
+            Assert.True(simDto.MonthlyNetProfitVnd > 0);
+            Assert.True(simDto.BreakEvenOrders > 0);
+
+            // 5. Video script + valid .srt + Docker FFmpeg pipeline
+            var vidResp = await anon.PostAsJsonAsync("/api/v1/sourcing/video/script", new VideoScriptRequest
+            {
+                SkuCode = "OFF-LIGHTBAR-PRO",
+                Format = "tiktok_review_30s",
+                Tone = "honest_deal",
+                CustomHook = "Test goc lam viec toi gian 2026!"
+            });
+            Assert.Equal(HttpStatusCode.OK, vidResp.StatusCode);
+            var vidDto = await vidResp.Content.ReadFromJsonAsync<VideoScriptResponse>();
+            Assert.NotNull(vidDto);
+            Assert.True(vidDto!.Scenes.Count >= 4);
+            Assert.Contains("Test goc lam viec toi gian 2026!", vidDto.Scenes[0].VoiceoverVi);
+            Assert.Contains("00:00:00,000 -->", vidDto.SrtContent);
+            Assert.Contains("ffmpeg", vidDto.DockerPipelineScript, StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (File.Exists(testDbPath)) File.Delete(testDbPath);
+        }
+    }
+
+    [Fact]
+    public async Task AuthController_LoginRateLimiter_Returns429WhenThresholdExceeded()
+    {
+        var testDbPath = Path.Combine(Path.GetTempPath(), $"personalops_rl_429_{Guid.NewGuid():N}.db");
+        try
+        {
+            await using var factory = new WebApplicationFactory<Program>()
+                .WithWebHostBuilder(builder =>
+                {
+                    builder.UseEnvironment("Testing");
+                    builder.UseSetting("ConnectionStrings:DefaultConnection", $"Data Source={testDbPath}");
+                    builder.UseSetting("Auth:AdminEmail", TestAdminEmail);
+                    builder.UseSetting("Auth:AdminPassword", TestAdminPassword);
+                    builder.UseSetting("Auth:LoginRateLimitPerMinute", "3");
+                });
+            using var client = factory.CreateClient();
+
+            for (var i = 0; i < 3; i++)
+            {
+                var resp = await client.PostAsJsonAsync("/api/v1/auth/login", new LoginRequest
+                {
+                    Email = TestAdminEmail,
+                    Password = "WrongPassword!"
+                });
+                Assert.Equal(HttpStatusCode.Unauthorized, resp.StatusCode);
+            }
+
+            var throttledResp = await client.PostAsJsonAsync("/api/v1/auth/login", new LoginRequest
+            {
+                Email = TestAdminEmail,
+                Password = "WrongPassword!"
+            });
+            Assert.Equal(HttpStatusCode.TooManyRequests, throttledResp.StatusCode);
+            var json = await throttledResp.Content.ReadAsStringAsync();
+            using var errDoc = JsonDocument.Parse(json);
+            Assert.Contains("quá nhanh", errDoc.RootElement.GetProperty("message").GetString() ?? string.Empty);
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (File.Exists(testDbPath)) File.Delete(testDbPath);
+        }
+    }
+
+    [Fact]
+    public async Task ShipmentLedger_PublicGetAndTaxSimulator_WorkAnonymously_AndDifferentiateCoFormEAndTaxRegimes()
+    {
+        var testDbPath = Path.Combine(Path.GetTempPath(), $"personalops_ledger_pub_{Guid.NewGuid():N}.db");
+        try
+        {
+            await using var factory = CreateTestFactory(testDbPath);
+            using var anon = factory.CreateClient();
+
+            // 1. Public GET /api/v1/ledger/batches + /batches/{id}
+            var listResp = await anon.GetAsync("/api/v1/ledger/batches");
+            Assert.Equal(HttpStatusCode.OK, listResp.StatusCode);
+            var overview = await listResp.Content.ReadFromJsonAsync<LedgerOverviewResponse>();
+            Assert.NotNull(overview);
+            Assert.False(overview!.WarmingUp);
+            Assert.Equal(8, overview.TotalBatches);
+            Assert.Equal(8, overview.Batches.Count);
+            Assert.True(overview.TotalCoFormESavingsVnd > 0);
+            Assert.Contains(overview.Batches, b => b.BatchCode == "LOT-202612-001" && b.CurrentStage == 7);
+            Assert.Contains(overview.Batches, b => b.BatchCode == "LOT-202612-007" && !b.HasCoFormE && b.Breakdown.ImportDutyVnd > 0);
+
+            var firstId = overview.Batches[0].Id;
+            var detailResp = await anon.GetAsync($"/api/v1/ledger/batches/{firstId}");
+            Assert.Equal(HttpStatusCode.OK, detailResp.StatusCode);
+            var detail = await detailResp.Content.ReadFromJsonAsync<ShipmentBatchEvaluatedDto>();
+            Assert.NotNull(detail);
+            Assert.Equal(7, detail!.WorkflowStages.Count);
+            Assert.Equal(4, detail.RouteWaypoints.Count);
+            Assert.Equal(7, detail.AccountingEntries.Count);
+
+            // 2. Simulate C/O Form E=true vs false
+            var baseReq = new SimulateTaxPnlRequest
+            {
+                SkuCode = "OFF-LIGHTBAR-PRO",
+                ProductName = "Đèn treo màn hình Pro",
+                TaxEntityType = "CORP_SMALL_17",
+                HasCoFormE = true,
+                QuantityOrdered = 200,
+                FactoryUnitPriceCny = 32m,
+                CnyRate = 3550m,
+                DomesticCnFreightVnd = 850000m,
+                InternationalFreightVnd = 3800000m,
+                CustomsBrokerFeeVnd = 1500000m,
+                ImportDutyRatePct = 10m,
+                ImportVatRatePct = 8m,
+                ExpectedUnitSalePriceVnd = 449000m,
+                PlatformFeePct = 10m,
+                AdsBudgetVnd = 7000000m,
+                ReturnRatePct = 8m,
+                IncidentalExpensesVnd = 1800000m,
+                IncidentalExpensesHasVat = true,
+                ActivityType = "GOODS"
+            };
+
+            var simCoResp = await anon.PostAsJsonAsync("/api/v1/ledger/simulate-tax-pnl", baseReq);
+            Assert.Equal(HttpStatusCode.OK, simCoResp.StatusCode);
+            var simCo = await simCoResp.Content.ReadFromJsonAsync<SimulateTaxPnlResponse>();
+            Assert.NotNull(simCo);
+            Assert.Equal(0m, simCo!.Breakdown.ImportDutyVnd);
+            Assert.True(simCo.Breakdown.CoFormEDutySavingsVnd > 0m);
+            Assert.Equal(7, simCo.AccountingEntries.Count);
+            Assert.Contains(simCo.AccountingEntries, e => e.DebitAccount.Contains("156"));
+            Assert.Contains(simCo.AccountingEntries, e => e.DebitAccount.Contains("1331"));
+            Assert.Contains(simCo.AccountingEntries, e => e.CreditAccount.Contains("3333"));
+            Assert.Contains(simCo.AccountingEntries, e => e.CreditAccount.Contains("511"));
+            Assert.Contains(simCo.AccountingEntries, e => e.DebitAccount.Contains("8211"));
+
+            baseReq.HasCoFormE = false;
+            var simNoCoResp = await anon.PostAsJsonAsync("/api/v1/ledger/simulate-tax-pnl", baseReq);
+            Assert.Equal(HttpStatusCode.OK, simNoCoResp.StatusCode);
+            var simNoCo = await simNoCoResp.Content.ReadFromJsonAsync<SimulateTaxPnlResponse>();
+            Assert.True(simNoCo!.Breakdown.ImportDutyVnd > 0m);
+            Assert.Equal(0m, simNoCo.Breakdown.CoFormEDutySavingsVnd);
+            Assert.True(simCo.Breakdown.NetProfitAfterTaxVnd > simNoCo.Breakdown.NetProfitAfterTaxVnd);
+
+            // 3. Test ALL 6+1 2026 tax regimes + legacy aliases + AFFILIATE_SERVICE 7% vs GOODS 1.5% + FCT 10%
+            baseReq.HasCoFormE = true;
+
+            baseReq.TaxEntityType = "INDIVIDUAL_EXEMPT_1B";
+            var rExempt = await (await anon.PostAsJsonAsync("/api/v1/ledger/simulate-tax-pnl", baseReq)).Content.ReadFromJsonAsync<SimulateTaxPnlResponse>();
+            Assert.Equal(0m, rExempt!.Breakdown.DomesticOutputVatVnd);
+            Assert.Equal(0m, rExempt.Breakdown.IncomeTaxVnd);
+            Assert.Equal(0m, rExempt.Breakdown.DeductibleInputVatVnd);
+
+            baseReq.TaxEntityType = "HKD_1_5"; // legacy alias -> HKD_1B_3B_REVENUE
+            baseReq.ActivityType = "GOODS";
+            var rHkdGoods = await (await anon.PostAsJsonAsync("/api/v1/ledger/simulate-tax-pnl", baseReq)).Content.ReadFromJsonAsync<SimulateTaxPnlResponse>();
+            Assert.Equal("HKD_1B_3B_REVENUE", rHkdGoods!.Breakdown.TaxEntityType);
+            Assert.Equal(Math.Round(rHkdGoods.Breakdown.ProjectedRevenueVnd * 0.01m, 0, MidpointRounding.AwayFromZero), rHkdGoods.Breakdown.DomesticOutputVatVnd);
+            Assert.Equal(Math.Round(rHkdGoods.Breakdown.ProjectedRevenueVnd * 0.005m, 0, MidpointRounding.AwayFromZero), rHkdGoods.Breakdown.IncomeTaxVnd);
+
+            baseReq.TaxEntityType = "HKD_1B_3B_REVENUE";
+            baseReq.ActivityType = "AFFILIATE_SERVICE";
+            var rHkdAff = await (await anon.PostAsJsonAsync("/api/v1/ledger/simulate-tax-pnl", baseReq)).Content.ReadFromJsonAsync<SimulateTaxPnlResponse>();
+            Assert.Equal(Math.Round(rHkdAff!.Breakdown.ProjectedRevenueVnd * 0.05m, 0, MidpointRounding.AwayFromZero), rHkdAff.Breakdown.DomesticOutputVatVnd);
+            Assert.Equal(Math.Round(rHkdAff.Breakdown.ProjectedRevenueVnd * 0.02m, 0, MidpointRounding.AwayFromZero), rHkdAff.Breakdown.IncomeTaxVnd);
+            Assert.True(rHkdAff.Breakdown.IncomeTaxVnd > rHkdGoods.Breakdown.IncomeTaxVnd);
+
+            baseReq.ActivityType = "GOODS";
+            baseReq.TaxEntityType = "HKD_1B_3B_PROFIT";
+            var rHkdProfit15 = await (await anon.PostAsJsonAsync("/api/v1/ledger/simulate-tax-pnl", baseReq)).Content.ReadFromJsonAsync<SimulateTaxPnlResponse>();
+            Assert.Equal(Math.Round(rHkdProfit15!.Breakdown.EbitVnd * 0.15m, 0, MidpointRounding.AwayFromZero), rHkdProfit15.Breakdown.IncomeTaxVnd);
+
+            baseReq.TaxEntityType = "HKD_3B_50B_PROFIT";
+            var rHkdProfit17 = await (await anon.PostAsJsonAsync("/api/v1/ledger/simulate-tax-pnl", baseReq)).Content.ReadFromJsonAsync<SimulateTaxPnlResponse>();
+            Assert.Equal(Math.Round(rHkdProfit17!.Breakdown.EbitVnd * 0.17m, 0, MidpointRounding.AwayFromZero), rHkdProfit17.Breakdown.IncomeTaxVnd);
+
+            baseReq.TaxEntityType = "CORP_MICRO_15";
+            var rCorp15 = await (await anon.PostAsJsonAsync("/api/v1/ledger/simulate-tax-pnl", baseReq)).Content.ReadFromJsonAsync<SimulateTaxPnlResponse>();
+            Assert.True(rCorp15!.Breakdown.DeductibleInputVatVnd > 0m);
+            Assert.Equal(Math.Round(rCorp15.Breakdown.EbitVnd * 0.15m, 0, MidpointRounding.AwayFromZero), rCorp15.Breakdown.IncomeTaxVnd);
+
+            baseReq.TaxEntityType = "CORP_VAT_CIT"; // legacy alias -> CORP_SMALL_17
+            var rCorp17 = await (await anon.PostAsJsonAsync("/api/v1/ledger/simulate-tax-pnl", baseReq)).Content.ReadFromJsonAsync<SimulateTaxPnlResponse>();
+            Assert.Equal("CORP_SMALL_17", rCorp17!.Breakdown.TaxEntityType);
+            Assert.Equal(Math.Round(rCorp17.Breakdown.EbitVnd * 0.17m, 0, MidpointRounding.AwayFromZero), rCorp17.Breakdown.IncomeTaxVnd);
+
+            baseReq.TaxEntityType = "CORP_STD_20";
+            baseReq.IncludeForeignAdsFct = true;
+            var rCorp20Fct = await (await anon.PostAsJsonAsync("/api/v1/ledger/simulate-tax-pnl", baseReq)).Content.ReadFromJsonAsync<SimulateTaxPnlResponse>();
+            Assert.Equal(700000m, rCorp20Fct!.Breakdown.ForeignAdsFctTaxVnd);
+            Assert.Equal(Math.Round(rCorp20Fct.Breakdown.EbitVnd * 0.20m, 0, MidpointRounding.AwayFromZero), rCorp20Fct.Breakdown.IncomeTaxVnd);
+
+            // 4. Compare all 7 regimes side-by-side
+            var cmpResp = await anon.PostAsJsonAsync("/api/v1/ledger/compare-regimes", baseReq);
+            Assert.Equal(HttpStatusCode.OK, cmpResp.StatusCode);
+            var cmp = await cmpResp.Content.ReadFromJsonAsync<CompareTaxRegimesResponse>();
+            Assert.NotNull(cmp);
+            Assert.Equal(7, cmp!.Regimes.Count);
+            Assert.Equal(1, cmp.Regimes.Count(r => r.IsHighestNetProfit));
+            Assert.False(string.IsNullOrWhiteSpace(cmp.BestRegimeCode));
+            Assert.True(cmp.BestRegimeTaxSavingsVnd >= 0m);
+
+            // 5. Public 12 business/tax/customs/accounting/contract/warranty/invoice/customer/sales/service/pay/gov playbooks
+            var pbResp = await anon.GetAsync("/api/v1/ledger/tax-playbooks");
+            Assert.Equal(HttpStatusCode.OK, pbResp.StatusCode);
+            var pb = await pbResp.Content.ReadFromJsonAsync<TaxPlaybooksResponse>();
+            Assert.NotNull(pb);
+            Assert.Equal(12, pb!.Total);
+            Assert.Equal(12, pb.Playbooks.Count);
+            Assert.Contains(pb.Playbooks, p => p.Code == "PB-SALES-09" && p.EcosystemAppName.Contains("MiniHTC"));
+            Assert.Contains(pb.Playbooks, p => p.Code == "PB-SERVICE-10" && p.EcosystemAppName.Contains("MiniService"));
+            Assert.Contains(pb.Playbooks, p => p.Code == "PB-PAY-11");
+            Assert.Contains(pb.Playbooks, p => p.Code == "PB-GOV-12");
+            foreach (var item in pb.Playbooks)
+            {
+                Assert.NotEmpty(item.LegalCitations);
+                Assert.True(item.Steps.Count >= 3);
+                Assert.NotEmpty(item.CommonPitfalls);
+                Assert.StartsWith("https://", item.EcosystemAppUrl);
+                Assert.DoesNotContain("miniaccounting-tk", item.EcosystemAppUrl);
+                Assert.DoesNotContain("https://minicontract.onrender.com", item.EcosystemAppUrl);
+                Assert.DoesNotContain("https://minicskh.onrender.com", item.EcosystemAppUrl);
+            }
+
+            // 6. StageDefinitions point to live verified Render URLs
+            Assert.Contains(detail.WorkflowStages, s => s.Stage == 2 && s.PartnerAppUrl.Contains("minigeo-fz3y.onrender.com"));
+            Assert.Contains(detail.WorkflowStages, s => s.Stage == 3 && s.PartnerAppUrl.Contains("miniorigin-huug.onrender.com"));
+            Assert.Contains(detail.WorkflowStages, s => s.Stage == 4 && s.PartnerAppUrl.Contains("miniwms.onrender.com"));
+            Assert.Contains(detail.WorkflowStages, s => s.Stage == 7 && s.PartnerAppUrl == "https://miniaccounting.onrender.com/");
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (File.Exists(testDbPath)) File.Delete(testDbPath);
+        }
+    }
+
+    [Fact]
+    public async Task ShipmentLedger_WriteEndpoints_RequireAdmin401_AndWorkWhenAuthenticated()
+    {
+        var testDbPath = Path.Combine(Path.GetTempPath(), $"personalops_ledger_auth_{Guid.NewGuid():N}.db");
+        try
+        {
+            await using var factory = CreateTestFactory(testDbPath);
+            using var anon = factory.CreateClient();
+
+            Assert.Equal(HttpStatusCode.Unauthorized, (await anon.PostAsJsonAsync("/api/v1/ledger/batches", new CreateShipmentBatchRequest
+            {
+                BatchCode = "LOT-TEST-401",
+                SkuCode = "SKU-401",
+                ProductName = "Test",
+                ExpectedUnitSalePriceVnd = 300000m
+            })).StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await anon.PostAsJsonAsync("/api/v1/ledger/batches/1/expenses", new AddShipmentExpenseRequest
+            {
+                ExpenseType = "Lưu kho bãi",
+                AmountVnd = 200000m
+            })).StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await anon.DeleteAsync("/api/v1/ledger/expenses/1")).StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await anon.PostAsJsonAsync("/api/v1/ledger/batches/1/movements", new AddWarehouseMovementRequest
+            {
+                MovementType = "NHẬP KHO",
+                Quantity = 10
+            })).StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await anon.PostAsJsonAsync("/api/v1/ledger/batches/1/advance-stage", new AdvanceStageRequest())).StatusCode);
+
+            using var admin = await CreateAuthenticatedClientAsync(factory);
+
+            var createResp = await admin.PostAsJsonAsync("/api/v1/ledger/batches", new CreateShipmentBatchRequest
+            {
+                BatchCode = "LOT-202612-901",
+                SkuCode = "TEST-ADMIN-SKU",
+                ProductName = "Sản phẩm test Admin CRUD",
+                TaxEntityType = "CORP_MICRO_15",
+                HasCoFormE = true,
+                QuantityOrdered = 100,
+                FactoryUnitPriceCny = 25m,
+                CnyRate = 3550m,
+                ExpectedUnitSalePriceVnd = 350000m,
+                CurrentStage = 4
+            });
+            Assert.Equal(HttpStatusCode.Created, createResp.StatusCode);
+            var created = await createResp.Content.ReadFromJsonAsync<ShipmentBatchEvaluatedDto>();
+            Assert.NotNull(created);
+            Assert.Equal(100, created!.StockAvailable);
+
+            var expResp = await admin.PostAsJsonAsync($"/api/v1/ledger/batches/{created.Id}/expenses", new AddShipmentExpenseRequest
+            {
+                ExpenseType = "Kiểm hóa & Hợp quy",
+                Description = "Phí kiểm tra mẫu test",
+                AmountVnd = 500000m,
+                HasVatInvoice = true
+            });
+            Assert.Equal(HttpStatusCode.OK, expResp.StatusCode);
+            var afterExp = await expResp.Content.ReadFromJsonAsync<ShipmentBatchEvaluatedDto>();
+            Assert.Single(afterExp!.Expenses);
+            Assert.Equal(500000m, afterExp.Breakdown.TotalIncidentalExpensesVnd);
+
+            var expId = afterExp.Expenses[0].Id;
+            var delResp = await admin.DeleteAsync($"/api/v1/ledger/expenses/{expId}");
+            Assert.Equal(HttpStatusCode.NoContent, delResp.StatusCode);
+
+            var movSellResp = await admin.PostAsJsonAsync($"/api/v1/ledger/batches/{created.Id}/movements", new AddWarehouseMovementRequest
+            {
+                MovementType = "XUẤT BÁN",
+                WarehouseName = "Kho Thủ Đức - TP.HCM",
+                Quantity = 30,
+                ReferenceCode = "PXB-TEST-01",
+                Note = "Xuất bán test"
+            });
+            Assert.Equal(HttpStatusCode.OK, movSellResp.StatusCode);
+            var afterSell = await movSellResp.Content.ReadFromJsonAsync<ShipmentBatchEvaluatedDto>();
+            Assert.Equal(30, afterSell!.QuantitySold);
+            Assert.Equal(70, afterSell.StockAvailable);
+
+            var movCodResp = await admin.PostAsJsonAsync($"/api/v1/ledger/batches/{created.Id}/movements", new AddWarehouseMovementRequest
+            {
+                MovementType = "HOÀN COD NHẬP LẠI",
+                WarehouseName = "Kho Thủ Đức - TP.HCM",
+                Quantity = 5,
+                ReferenceCode = "PHT-TEST-01",
+                Note = "Hoàn COD test"
+            });
+            Assert.Equal(HttpStatusCode.OK, movCodResp.StatusCode);
+            var afterCod = await movCodResp.Content.ReadFromJsonAsync<ShipmentBatchEvaluatedDto>();
+            Assert.Equal(25, afterCod!.QuantitySold);
+            Assert.Equal(75, afterCod.StockAvailable);
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (File.Exists(testDbPath)) File.Delete(testDbPath);
+        }
+    }
+
+    [Fact]
+    public async Task ShipmentLedger_AdvanceStage_AutoGeneratesCustomsWarehouseMiniStampAndInvoice()
+    {
+        var testDbPath = Path.Combine(Path.GetTempPath(), $"personalops_ledger_adv_{Guid.NewGuid():N}.db");
+        try
+        {
+            await using var factory = CreateTestFactory(testDbPath);
+            using var admin = await CreateAuthenticatedClientAsync(factory);
+
+            var createResp = await admin.PostAsJsonAsync("/api/v1/ledger/batches", new CreateShipmentBatchRequest
+            {
+                BatchCode = "LOT-202612-902",
+                SkuCode = "TEST-STAGE-FLOW",
+                ProductName = "Lô hàng test chuyển 7 chặng",
+                TaxEntityType = "CORP_SMALL_17",
+                HasCoFormE = true,
+                QuantityOrdered = 120,
+                FactoryUnitPriceCny = 20m,
+                ExpectedUnitSalePriceVnd = 299000m,
+                CurrentStage = 1
+            });
+            Assert.Equal(HttpStatusCode.Created, createResp.StatusCode);
+            var batch = await createResp.Content.ReadFromJsonAsync<ShipmentBatchEvaluatedDto>();
+            var id = batch!.Id;
+
+            // Advance to Stage 3 (Customs)
+            var s3 = await (await admin.PostAsJsonAsync($"/api/v1/ledger/batches/{id}/advance-stage", new AdvanceStageRequest { TargetStage = 3 }))
+                .Content.ReadFromJsonAsync<ShipmentBatchEvaluatedDto>();
+            Assert.Equal(3, s3!.CurrentStage);
+            Assert.False(string.IsNullOrWhiteSpace(s3.CustomsDeclarationNo));
+
+            // Advance to Stage 4 (MiniWMS auto inbound log)
+            var s4 = await (await admin.PostAsJsonAsync($"/api/v1/ledger/batches/{id}/advance-stage", new AdvanceStageRequest { TargetStage = 4 }))
+                .Content.ReadFromJsonAsync<ShipmentBatchEvaluatedDto>();
+            Assert.Equal(4, s4!.CurrentStage);
+            Assert.Equal(120, s4.QuantityReceived);
+            Assert.Contains(s4.Movements, m => m.MovementType == "NHẬP KHO" && m.Quantity == 120);
+
+            // Advance to Stage 5 (MiniStamp)
+            var s5 = await (await admin.PostAsJsonAsync($"/api/v1/ledger/batches/{id}/advance-stage", new AdvanceStageRequest { TargetStage = 5 }))
+                .Content.ReadFromJsonAsync<ShipmentBatchEvaluatedDto>();
+            Assert.Equal(5, s5!.CurrentStage);
+            Assert.False(string.IsNullOrWhiteSpace(s5.MiniStampBatchCode));
+            Assert.Contains("ministamp.onrender.com/Verify", s5.MiniStampVerifyUrl);
+
+            // Advance to Stage 6 (QinvoiceLite)
+            var s6 = await (await admin.PostAsJsonAsync($"/api/v1/ledger/batches/{id}/advance-stage", new AdvanceStageRequest { TargetStage = 6 }))
+                .Content.ReadFromJsonAsync<ShipmentBatchEvaluatedDto>();
+            Assert.Equal(6, s6!.CurrentStage);
+            Assert.False(string.IsNullOrWhiteSpace(s6.InvoiceNumber));
+
+            // Advance to Stage 7 (Final P&L)
+            var s7 = await (await admin.PostAsJsonAsync($"/api/v1/ledger/batches/{id}/advance-stage", new AdvanceStageRequest { TargetStage = 7 }))
+                .Content.ReadFromJsonAsync<ShipmentBatchEvaluatedDto>();
+            Assert.Equal(7, s7!.CurrentStage);
+            Assert.All(s7.WorkflowStages, st => Assert.Equal("Hoàn tất", st.Status));
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (File.Exists(testDbPath)) File.Delete(testDbPath);
+        }
+    }
+
+    [Fact]
+    public async Task ShipmentLedger_Seeder_IsStrictlyIdempotentAcross8Batches()
+    {
+        var (db, conn) = CreateInMemoryDb();
+        try
+        {
+            await ShipmentLedgerSeeder.SeedAsync(db);
+            var firstBatchCount = await db.ShipmentBatches.CountAsync();
+            var firstExpenseCount = await db.ShipmentExpenseItems.CountAsync();
+            var firstMovementCount = await db.WarehouseMovementLogs.CountAsync();
+
+            await ShipmentLedgerSeeder.SeedAsync(db);
+            var secondBatchCount = await db.ShipmentBatches.CountAsync();
+            var secondExpenseCount = await db.ShipmentExpenseItems.CountAsync();
+            var secondMovementCount = await db.WarehouseMovementLogs.CountAsync();
+
+            Assert.Equal(8, firstBatchCount);
+            Assert.Equal(firstBatchCount, secondBatchCount);
+            Assert.True(firstExpenseCount >= 16);
+            Assert.Equal(firstExpenseCount, secondExpenseCount);
+            Assert.True(firstMovementCount >= 10);
+            Assert.Equal(firstMovementCount, secondMovementCount);
+        }
+        finally
+        {
+            await db.DisposeAsync();
+            await conn.DisposeAsync();
+        }
+    }
+
+    [Fact]
+    public async Task EcosystemBlueprint_IsPublic_Returns35AppsAnd14BusinessCases()
+    {
+        var testDbPath = Path.Combine(Path.GetTempPath(), $"personalops_eco_bp_{Guid.NewGuid():N}.db");
+        try
+        {
+            await using var factory = CreateTestFactory(testDbPath);
+            using var anon = factory.CreateClient();
+
+            var resp = await anon.GetAsync("/api/v1/ledger/ecosystem-blueprint");
+            Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+            var bp = await resp.Content.ReadFromJsonAsync<EcosystemBlueprintResponse>();
+            Assert.NotNull(bp);
+            Assert.Equal(35, bp!.TotalApps);
+            Assert.Equal(35, bp.Apps.Count);
+            Assert.Equal(14, bp.TotalCases);
+            Assert.Equal(14, bp.BusinessCases.Count);
+            Assert.Equal(6, bp.Domains.Count);
+            Assert.Equal(35, bp.Domains.Sum(d => d.AppCount));
+
+            Assert.Contains(bp.Apps, a => a.Key == "minihtc" && a.LiveUrl == "https://minihtc.onrender.com");
+            Assert.Contains(bp.Apps, a => a.Key == "minidms" && a.LiveUrl == "https://minidms-tk.onrender.com");
+            Assert.Contains(bp.Apps, a => a.Key == "miniservice" && a.LiveUrl == "https://miniservice-hytf.onrender.com");
+            Assert.Contains(bp.Apps, a => a.Key == "macroflowatlas" && a.HealthPath == "/api/v1/health");
+            Assert.Contains(bp.Apps, a => a.Key == "personalopshub" && a.HealthPath == "/api/v1/health");
+            Assert.Equal(8, bp.Apps.Count(a => a.SupportsDirectSync));
+
+            foreach (var c in bp.BusinessCases)
+            {
+                Assert.False(string.IsNullOrWhiteSpace(c.CaseCode));
+                Assert.False(string.IsNullOrWhiteSpace(c.Pillar));
+                Assert.False(string.IsNullOrWhiteSpace(c.LegalAndTaxRule));
+                Assert.False(string.IsNullOrWhiteSpace(c.AccountingNote));
+                Assert.NotEmpty(c.RelatedPlaybookCodes);
+                Assert.True(c.AppChain.Count >= 4);
+                Assert.All(c.AppChain, st => Assert.StartsWith("https://", st.LiveUrl));
+            }
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (File.Exists(testDbPath)) File.Delete(testDbPath);
+        }
+    }
+
+    [Fact]
+    public async Task EcosystemBridge_TargetsPublic_DispatchRequiresAdmin_DryRunAndValidationWork()
+    {
+        var testDbPath = Path.Combine(Path.GetTempPath(), $"personalops_eco_bridge_{Guid.NewGuid():N}.db");
+        try
+        {
+            await using var factory = CreateTestFactory(testDbPath);
+            using var anon = factory.CreateClient();
+
+            // 1. Public GET /api/v1/ecosystem/targets returns 8 targets
+            var targetsResp = await anon.GetAsync("/api/v1/ecosystem/targets");
+            Assert.Equal(HttpStatusCode.OK, targetsResp.StatusCode);
+            var targets = await targetsResp.Content.ReadFromJsonAsync<EcosystemSyncTargetsResponse>();
+            Assert.NotNull(targets);
+            Assert.Equal(8, targets!.Total);
+            Assert.Equal(8, targets.Targets.Count);
+
+            // 2. Dispatch & Probe require Admin (401 for anonymous)
+            var anonDispatch = await anon.PostAsJsonAsync("/api/v1/ecosystem/dispatch", new EcosystemSyncDispatchRequest
+            {
+                BatchId = 1,
+                TargetKey = "accounting",
+                DryRun = true
+            });
+            Assert.Equal(HttpStatusCode.Unauthorized, anonDispatch.StatusCode);
+
+            var anonProbe = await anon.PostAsync("/api/v1/ecosystem/probe", null);
+            Assert.Equal(HttpStatusCode.Unauthorized, anonProbe.StatusCode);
+
+            // 3. Admin DryRun on accounting, service, and htc + validation checks
+            using var admin = await CreateAuthenticatedClientAsync(factory);
+
+            var listResp = await admin.GetAsync("/api/v1/ledger/batches");
+            var overview = await listResp.Content.ReadFromJsonAsync<LedgerOverviewResponse>();
+            var batchId = overview!.Batches[0].Id;
+
+            foreach (var key in new[] { "accounting", "service", "htc" })
+            {
+                var dispResp = await admin.PostAsJsonAsync("/api/v1/ecosystem/dispatch", new EcosystemSyncDispatchRequest
+                {
+                    BatchId = batchId,
+                    TargetKey = key,
+                    DryRun = true,
+                    Note = $"Test dryRun {key}"
+                });
+                Assert.Equal(HttpStatusCode.OK, dispResp.StatusCode);
+                var json = await dispResp.Content.ReadAsStringAsync();
+                using var doc = JsonDocument.Parse(json);
+                Assert.True(doc.RootElement.GetProperty("dryRun").GetBoolean());
+                Assert.False(doc.RootElement.GetProperty("dispatched").GetBoolean());
+                Assert.True(doc.RootElement.GetProperty("success").GetBoolean());
+                Assert.Equal(key, doc.RootElement.GetProperty("targetKey").GetString());
+                var preview = doc.RootElement.GetProperty("payloadPreview");
+                Assert.Equal(JsonValueKind.Object, preview.ValueKind);
+                if (key == "accounting")
+                {
+                    Assert.Equal(7, preview.GetProperty("lineCount").GetInt32());
+                    Assert.Equal(7, preview.GetProperty("lines").GetArrayLength());
+                }
+            }
+
+            // Unknown targetKey -> 400 BadRequest (SSRF / allowlist protection)
+            var badTargetResp = await admin.PostAsJsonAsync("/api/v1/ecosystem/dispatch", new EcosystemSyncDispatchRequest
+            {
+                BatchId = batchId,
+                TargetKey = "http://127.0.0.1:8080/ssrf",
+                DryRun = true
+            });
+            Assert.Equal(HttpStatusCode.BadRequest, badTargetResp.StatusCode);
+
+            // Non-existent batchId -> 404 NotFound
+            var notFoundResp = await admin.PostAsJsonAsync("/api/v1/ecosystem/dispatch", new EcosystemSyncDispatchRequest
+            {
+                BatchId = 999999,
+                TargetKey = "accounting",
+                DryRun = true
+            });
+            Assert.Equal(HttpStatusCode.NotFound, notFoundResp.StatusCode);
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (File.Exists(testDbPath)) File.Delete(testDbPath);
+        }
+    }
+
+    [Fact]
+    public async Task EcosystemBridge_LiveDispatchAndProbe_UseAllowlistedUrlsAndSanitizeErrors()
+    {
+        var (db, conn) = CreateInMemoryDb();
+        try
+        {
+            await ShipmentLedgerSeeder.SeedAsync(db);
+            var firstBatch = await db.ShipmentBatches.OrderBy(b => b.Id).FirstAsync();
+
+            var ledger = new ShipmentLedgerService();
+            var capturedUrls = new List<string>();
+            var capturedAuth = new List<string?>();
+
+            var httpFactory = new StubHttpClientFactory(new StubHttpMessageHandler(req =>
+            {
+                capturedUrls.Add(req.RequestUri!.ToString());
+                capturedAuth.Add(req.Headers.Authorization?.ToString());
+
+                if (req.Method == HttpMethod.Post && req.RequestUri.Host == "miniaccounting.onrender.com")
+                {
+                    return new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new StringContent("{\"accepted\":true,\"voucher\":\"OK\"}", Encoding.UTF8, "application/json")
+                    };
+                }
+
+                if (req.Method == HttpMethod.Post && req.RequestUri.Host == "miniservice-hytf.onrender.com")
+                {
+                    return new HttpResponseMessage(HttpStatusCode.Unauthorized)
+                    {
+                        Content = new StringContent("{\"error\":\"SSO token required\"}", Encoding.UTF8, "application/json")
+                    };
+                }
+
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("{\"status\":\"healthy\"}", Encoding.UTF8, "application/json")
+                };
+            }));
+
+            var bridge = new EcosystemBridgeService(db, ledger, httpFactory, NullLogger<EcosystemBridgeService>.Instance);
+
+            var (foundOk, validOk, resOk) = await bridge.DispatchAsync(new EcosystemSyncDispatchRequest
+            {
+                BatchId = firstBatch.Id,
+                TargetKey = "accounting",
+                DryRun = false,
+                BearerToken = "secret-sso-jwt-token"
+            });
+
+            Assert.True(foundOk);
+            Assert.True(validOk);
+            Assert.NotNull(resOk);
+            Assert.True(resOk!.Dispatched);
+            Assert.True(resOk.Success);
+            Assert.Equal(200, resOk.StatusCode);
+            Assert.Equal("https://miniaccounting.onrender.com/api/v1/entries", capturedUrls[0]);
+            Assert.Equal("Bearer secret-sso-jwt-token", capturedAuth[0]);
+            Assert.DoesNotContain("secret-sso-jwt-token", resOk.Summary);
+
+            var (_, _, res401) = await bridge.DispatchAsync(new EcosystemSyncDispatchRequest
+            {
+                BatchId = firstBatch.Id,
+                TargetKey = "service",
+                DryRun = false
+            });
+            Assert.NotNull(res401);
+            Assert.True(res401!.Dispatched);
+            Assert.False(res401.Success);
+            Assert.Equal(401, res401.StatusCode);
+            Assert.Contains("MiniSSO", res401.Summary);
+
+            var probe = await bridge.ProbeAllTargetsAsync();
+            Assert.Equal(8, probe.Results.Count);
+            Assert.All(probe.Results, r => Assert.True(r.Ok));
+        }
+        finally
+        {
+            await db.DisposeAsync();
+            await conn.DisposeAsync();
+        }
+    }
+
+    [Fact]
+    public async Task TaxSimulator_ExtremeInputs_DoesNotThrowOverflowException()
+    {
+        var testDbPath = Path.Combine(Path.GetTempPath(), $"personalops_overflow_{Guid.NewGuid():N}.db");
+        try
+        {
+            await using var factory = CreateTestFactory(testDbPath);
+            using var anon = factory.CreateClient();
+
+            var extremeReq = new SimulateTaxPnlRequest
+            {
+                SkuCode = "SIM-EXTREME-01",
+                ProductName = "Extreme BreakEven Clamp Test",
+                TaxEntityType = "CORP_SMALL_17",
+                HasCoFormE = true,
+                QuantityOrdered = 1,
+                FactoryUnitPriceCny = 1m,
+                CnyRate = 3550m,
+                ExpectedUnitSalePriceVnd = 1m,
+                PlatformFeePct = 0m,
+                AdsBudgetVnd = 10_000_000_000m,
+                ReturnRatePct = 0m,
+                IncidentalExpensesVnd = 1_080_000m,
+                IncidentalExpensesHasVat = true,
+                ActivityType = "GOODS",
+                IncludeForeignAdsFct = true
+            };
+
+            var simResp = await anon.PostAsJsonAsync("/api/v1/ledger/simulate-tax-pnl", extremeReq);
+            Assert.Equal(HttpStatusCode.OK, simResp.StatusCode);
+            var sim = await simResp.Content.ReadFromJsonAsync<SimulateTaxPnlResponse>();
+            Assert.NotNull(sim);
+            Assert.InRange(sim!.Breakdown.BreakEvenUnits, 0, int.MaxValue);
+            Assert.Equal(80000m, sim.Breakdown.ExpenseInputVatVnd);
+
+            var cmpResp = await anon.PostAsJsonAsync("/api/v1/ledger/compare-regimes", extremeReq);
+            Assert.Equal(HttpStatusCode.OK, cmpResp.StatusCode);
+            var cmp = await cmpResp.Content.ReadFromJsonAsync<CompareTaxRegimesResponse>();
+            Assert.NotNull(cmp);
+            Assert.Equal(7, cmp!.Regimes.Count);
+            Assert.All(cmp.Regimes, r => Assert.InRange(r.Breakdown.BreakEvenUnits, 0, int.MaxValue));
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (File.Exists(testDbPath)) File.Delete(testDbPath);
+        }
+    }
+
+    [Fact]
+    public async Task ShipmentLedger_CodReturnExceedingSoldQuantity_Returns400BadRequest()
+    {
+        var testDbPath = Path.Combine(Path.GetTempPath(), $"personalops_cod_limit_{Guid.NewGuid():N}.db");
+        try
+        {
+            await using var factory = CreateTestFactory(testDbPath);
+            using var admin = await CreateAuthenticatedClientAsync(factory);
+
+            var createResp = await admin.PostAsJsonAsync("/api/v1/ledger/batches", new CreateShipmentBatchRequest
+            {
+                BatchCode = "LOT-202612-909",
+                SkuCode = "TEST-COD-LIMIT",
+                ProductName = "Test hoàn COD vượt số lượng xuất bán",
+                TaxEntityType = "CORP_SMALL_17",
+                QuantityOrdered = 50,
+                FactoryUnitPriceCny = 20m,
+                ExpectedUnitSalePriceVnd = 250000m,
+                CurrentStage = 4
+            });
+            Assert.Equal(HttpStatusCode.Created, createResp.StatusCode);
+            var created = await createResp.Content.ReadFromJsonAsync<ShipmentBatchEvaluatedDto>();
+            Assert.NotNull(created);
+
+            var sellResp = await admin.PostAsJsonAsync($"/api/v1/ledger/batches/{created!.Id}/movements", new AddWarehouseMovementRequest
+            {
+                MovementType = "XUẤT BÁN",
+                WarehouseName = "Kho Thủ Đức - TP.HCM",
+                Quantity = 10,
+                ReferenceCode = "PXB-COD-01"
+            });
+            Assert.Equal(HttpStatusCode.OK, sellResp.StatusCode);
+
+            var badCodResp = await admin.PostAsJsonAsync($"/api/v1/ledger/batches/{created.Id}/movements", new AddWarehouseMovementRequest
+            {
+                MovementType = "HOÀN COD NHẬP LẠI",
+                WarehouseName = "Kho Thủ Đức - TP.HCM",
+                Quantity = 15,
+                ReferenceCode = "PHT-COD-OVER"
+            });
+            Assert.Equal(HttpStatusCode.BadRequest, badCodResp.StatusCode);
+
+            var batchAfter = await (await admin.GetAsync($"/api/v1/ledger/batches/{created.Id}"))
+                .Content.ReadFromJsonAsync<ShipmentBatchEvaluatedDto>();
+            Assert.NotNull(batchAfter);
+            Assert.Equal(10, batchAfter!.QuantitySold);
+            Assert.Equal(40, batchAfter.StockAvailable);
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (File.Exists(testDbPath)) File.Delete(testDbPath);
+        }
+    }
+
+    [Fact]
+    public async Task TaxSimulator_HkdProfitRegimes_DeductForeignAdsFctBeforeIncomeTax()
+    {
+        var testDbPath = Path.Combine(Path.GetTempPath(), $"personalops_hkd_fct_{Guid.NewGuid():N}.db");
+        try
+        {
+            await using var factory = CreateTestFactory(testDbPath);
+            using var anon = factory.CreateClient();
+
+            foreach (var regime in new[] { "HKD_1B_3B_PROFIT", "HKD_3B_50B_PROFIT" })
+            {
+                var reqNoFct = new SimulateTaxPnlRequest
+                {
+                    SkuCode = "SIM-HKD-FCT",
+                    ProductName = "Test HKD Profit FCT",
+                    TaxEntityType = regime,
+                    HasCoFormE = true,
+                    QuantityOrdered = 200,
+                    FactoryUnitPriceCny = 30m,
+                    CnyRate = 3550m,
+                    ExpectedUnitSalePriceVnd = 450000m,
+                    PlatformFeePct = 10m,
+                    AdsBudgetVnd = 10_000_000m,
+                    ReturnRatePct = 5m,
+                    IncludeForeignAdsFct = false
+                };
+
+                var noFct = await (await anon.PostAsJsonAsync("/api/v1/ledger/simulate-tax-pnl", reqNoFct))
+                    .Content.ReadFromJsonAsync<SimulateTaxPnlResponse>();
+
+                reqNoFct.IncludeForeignAdsFct = true;
+                var withFct = await (await anon.PostAsJsonAsync("/api/v1/ledger/simulate-tax-pnl", reqNoFct))
+                    .Content.ReadFromJsonAsync<SimulateTaxPnlResponse>();
+
+                Assert.NotNull(noFct);
+                Assert.NotNull(withFct);
+                Assert.Equal(1_000_000m, withFct!.Breakdown.ForeignAdsFctTaxVnd);
+                Assert.Equal(noFct!.Breakdown.EbitVnd - 1_000_000m, withFct.Breakdown.EbitVnd);
+                var expectedRate = regime == "HKD_3B_50B_PROFIT" ? 0.17m : 0.15m;
+                Assert.Equal(Math.Round(withFct.Breakdown.EbitVnd * expectedRate, 0, MidpointRounding.AwayFromZero), withFct.Breakdown.IncomeTaxVnd);
+                Assert.Equal(withFct.Breakdown.EbitVnd - withFct.Breakdown.DomesticOutputVatVnd - withFct.Breakdown.IncomeTaxVnd, withFct.Breakdown.NetProfitAfterTaxVnd);
+            }
         }
         finally
         {

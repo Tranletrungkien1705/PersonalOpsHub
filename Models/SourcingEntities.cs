@@ -164,6 +164,22 @@ public class SupplierOfferEvaluatedDto
     public decimal ReturnLossPerOrderVnd { get; set; }
     public string Verdict { get; set; } = "COMBO / GOM LÔ";
     public string VerdictReason { get; set; } = string.Empty;
+
+    public List<string> Strengths { get; set; } = new();
+    public List<string> Weaknesses { get; set; } = new();
+    public List<string> BestPlatforms { get; set; } = new();
+    public List<PlatformBenchmarkDto> PlatformBenchmarks { get; set; } = new();
+}
+
+/// <summary>Đối chiếu giá và độ tin cậy nguồn hàng đa nền tảng (1688, Taobao, TikTok, Shopee, Tổng kho VN).</summary>
+public class PlatformBenchmarkDto
+{
+    public string PlatformName { get; set; } = string.Empty;
+    public string RoleLabel { get; set; } = string.Empty;
+    public decimal EstimatedPriceVnd { get; set; }
+    public string LeadTimeLabel { get; set; } = string.Empty;
+    public string TrustLevel { get; set; } = string.Empty;
+    public string Note { get; set; } = string.Empty;
 }
 
 /// <summary>DTO tạo hoặc cập nhật nguồn hàng nhà cung cấp.</summary>
@@ -267,6 +283,11 @@ public class SourcingCategorySummaryDto
     public decimal BestNetMarginPct { get; set; }
     public decimal AvgNetMarginPct { get; set; }
     public decimal AvgPriceMultiple { get; set; }
+
+    public List<string> Strengths { get; set; } = new();
+    public List<string> Weaknesses { get; set; } = new();
+    public string BestChannels { get; set; } = string.Empty;
+    public string RecommendedPlaybook { get; set; } = string.Empty;
 }
 
 /// <summary>Tổng hợp chỉ số toàn sàn nguồn hàng 1688 - TikTok Shop VN.</summary>

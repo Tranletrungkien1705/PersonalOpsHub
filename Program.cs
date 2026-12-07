@@ -1,6 +1,14 @@
 using System.Net;
 using System.Net.Sockets;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.DataProtection.KeyManagement;
+using Microsoft.AspNetCore.DataProtection.Repositories;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.RateLimiting;
 using PersonalOpsHub.Data;
 using PersonalOpsHub.Interfaces;
 using PersonalOpsHub.Services;
@@ -20,10 +28,24 @@ var (usePostgres, _) = DbUtil.ResolveConnection(builder.Configuration);
 builder.Services.AddSingleton<DatabaseReadyState>();
 builder.Services.AddSingleton<IUrlSafetyValidator, UrlSafetyValidator>();
 builder.Services.AddSingleton<IProfitCalculatorService, ProfitCalculatorService>();
+builder.Services.AddSingleton<SourcingIntelligenceService>();
 builder.Services.AddSingleton<ISourcingCalculatorService, SourcingCalculatorService>();
+builder.Services.AddSingleton<IShipmentLedgerService, ShipmentLedgerService>();
+builder.Services.AddSingleton<EcosystemBlueprintService>();
+builder.Services.AddSingleton<SourcingScannerService>();
+builder.Services.AddSingleton<VideoScriptService>();
+builder.Services.AddSingleton<LiveFxRateService>();
+builder.Services.AddScoped<OpsAuthService>();
 builder.Services.AddScoped<IEmailCampaignService, EmailCampaignService>();
 builder.Services.AddScoped<IJobRunnerService, JobRunnerService>();
 builder.Services.AddScoped<IWorkflowEngineService, WorkflowEngineService>();
+builder.Services.AddScoped<EcosystemBridgeService>();
+
+// Lưu trữ DataProtection Keys bền vững trong Neon PostgreSQL / SQLite qua Render Free restarts
+builder.Services.AddSingleton<IXmlRepository, DbXmlKeyRepository>();
+builder.Services.AddDataProtection().SetApplicationName("PersonalOpsHub");
+builder.Services.AddOptions<KeyManagementOptions>()
+    .Configure<IXmlRepository>((opt, repo) => opt.XmlRepository = repo);
 
 if (!builder.Environment.IsEnvironment("Testing") &&
     !string.Equals(Environment.GetEnvironmentVariable("ENABLE_AUTO_JOBS"), "false", StringComparison.OrdinalIgnoreCase))
@@ -31,11 +53,7 @@ if (!builder.Environment.IsEnvironment("Testing") &&
     builder.Services.AddHostedService<ScheduledJobBackgroundService>();
 }
 
-builder.Services.AddHttpClient("ExternalOps", client =>
-{
-    client.Timeout = TimeSpan.FromSeconds(12);
-    client.DefaultRequestHeaders.Add("User-Agent", "PersonalOpsHub/1.0 (+https://personalopshub.onrender.com)");
-}).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+static SocketsHttpHandler CreateSsrfSafeHttpHandler() => new()
 {
     AllowAutoRedirect = false,
     ConnectTimeout = TimeSpan.FromSeconds(5),
@@ -61,13 +79,104 @@ builder.Services.AddHttpClient("ExternalOps", client =>
             throw;
         }
     }
-});
+};
+
+builder.Services.AddHttpClient("ExternalOps", client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(12);
+    client.DefaultRequestHeaders.Add("User-Agent", "PersonalOpsHub/1.0 (+https://personalopshub.onrender.com)");
+}).ConfigurePrimaryHttpMessageHandler(CreateSsrfSafeHttpHandler);
+
+builder.Services.AddHttpClient("MiniSso", client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(15);
+    client.DefaultRequestHeaders.Add("User-Agent", "PersonalOpsHub/2.3 (+https://personalopshub.onrender.com)");
+}).ConfigurePrimaryHttpMessageHandler(CreateSsrfSafeHttpHandler);
+
+builder.Services.AddHttpClient("EcosystemBridge", client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(12);
+    client.DefaultRequestHeaders.Add("User-Agent", "PersonalOpsHub/2.4 (+https://personalopshub.onrender.com)");
+}).ConfigurePrimaryHttpMessageHandler(CreateSsrfSafeHttpHandler);
+
+builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
+    .AddCookie(options =>
+    {
+        options.Cookie.Name = "ops_admin_session";
+        options.Cookie.HttpOnly = true;
+        options.Cookie.SameSite = SameSiteMode.Lax;
+        options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+        options.ExpireTimeSpan = TimeSpan.FromDays(7);
+        options.SlidingExpiration = true;
+        options.Events.OnRedirectToLogin = ctx =>
+        {
+            ctx.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            ctx.Response.ContentType = "application/json; charset=utf-8";
+            return ctx.Response.WriteAsync("{\"message\":\"Vui lòng đăng nhập quản trị để truy cập mục này.\"}");
+        };
+        options.Events.OnRedirectToAccessDenied = ctx =>
+        {
+            ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
+            ctx.Response.ContentType = "application/json; charset=utf-8";
+            return ctx.Response.WriteAsync("{\"message\":\"Tài khoản không có quyền quản trị để thực hiện thao tác này.\"}");
+        };
+    });
+builder.Services.AddAuthorization();
 
 builder.Services.Configure<ForwardedHeadersOptions>(options =>
 {
     options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
-    options.KnownNetworks.Clear();
-    options.KnownProxies.Clear();
+    options.ForwardLimit = 1;
+    if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("RENDER")) ||
+        string.Equals(Environment.GetEnvironmentVariable("TRUST_PROXY_HEADERS"), "true", StringComparison.OrdinalIgnoreCase))
+    {
+        options.KnownNetworks.Clear();
+        options.KnownProxies.Clear();
+    }
+});
+
+var extraCorsOrigins = (Environment.GetEnvironmentVariable("CORS_ORIGINS") ?? string.Empty)
+    .Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+    .Select(o => o.TrimEnd('/'))
+    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+var allowLocalCors = builder.Environment.IsDevelopment() || builder.Environment.IsEnvironment("Testing");
+var loginRateLimitPerMin = Math.Clamp(builder.Configuration.GetValue<int?>("Auth:LoginRateLimitPerMinute") ?? 10, 1, 500);
+
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.OnRejected = async (context, token) =>
+    {
+        context.HttpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+        context.HttpContext.Response.ContentType = "application/json; charset=utf-8";
+        var payload = JsonSerializer.Serialize(
+            new { message = "Bạn gửi yêu cầu quá nhanh. Vui lòng chờ 1 phút rồi thử lại." },
+            new JsonSerializerOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
+        await context.HttpContext.Response.WriteAsync(payload, token);
+    };
+
+    options.AddPolicy("auth-login", httpContext =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = loginRateLimitPerMin,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            }));
+
+    options.AddPolicy("public-scan", httpContext =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 4,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            }));
 });
 
 builder.Services.AddControllers();
@@ -75,7 +184,28 @@ builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 builder.Services.AddCors(opt =>
 {
-    opt.AddDefaultPolicy(policy => policy.AllowAnyOrigin().AllowAnyMethod().AllowAnyHeader());
+    opt.AddDefaultPolicy(policy => policy
+        .SetIsOriginAllowed(origin =>
+        {
+            if (string.IsNullOrWhiteSpace(origin)) return false;
+            var normalized = origin.Trim().TrimEnd('/');
+            if (string.Equals(normalized, "https://personalopshub.onrender.com", StringComparison.OrdinalIgnoreCase))
+                return true;
+            if (extraCorsOrigins.Contains(normalized))
+                return true;
+            if (allowLocalCors &&
+                Uri.TryCreate(normalized, UriKind.Absolute, out var uri) &&
+                string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) &&
+                (string.Equals(uri.Host, "localhost", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(uri.Host, "127.0.0.1", StringComparison.OrdinalIgnoreCase)))
+            {
+                return true;
+            }
+            return false;
+        })
+        .AllowAnyMethod()
+        .AllowAnyHeader()
+        .AllowCredentials());
 });
 
 var app = builder.Build();
@@ -127,12 +257,21 @@ else
     await InitializeDatabaseAsync(app.Services, app.Logger, readyState);
 }
 
-app.UseSwagger();
-app.UseSwaggerUI();
+if (app.Environment.IsDevelopment())
+{
+    app.UseSwagger();
+    app.UseSwaggerUI();
+}
+
+app.UseRouting();
 app.UseCors();
+app.UseRateLimiter();
 
 app.UseDefaultFiles();
 app.UseStaticFiles();
+
+app.UseAuthentication();
+app.UseAuthorization();
 
 app.MapControllers();
 app.MapFallbackToFile("index.html");

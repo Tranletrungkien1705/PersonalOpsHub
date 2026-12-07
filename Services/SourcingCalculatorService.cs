@@ -13,6 +13,17 @@ public class SourcingCalculatorService : ISourcingCalculatorService
     private const decimal DefaultReturnRatePct = 15m;
     private const decimal CodReturnShipLossVnd = 28000m;
 
+    private readonly SourcingIntelligenceService _intelligence;
+
+    public SourcingCalculatorService() : this(new SourcingIntelligenceService())
+    {
+    }
+
+    public SourcingCalculatorService(SourcingIntelligenceService intelligence)
+    {
+        _intelligence = intelligence;
+    }
+
     public SourcingEvalOptions NormalizeOptions(decimal? cnyRate, string? mode, string? channel, decimal? returnRatePct)
     {
         var rate = Math.Clamp(cnyRate ?? DefaultCnyRate, 2500m, 5000m);
@@ -125,7 +136,7 @@ public class SourcingCalculatorService : ISourcingCalculatorService
 
         var (verdict, reason) = DetermineVerdict(offer, opt, activeLanded, landedBulk, salePrice, priceMultiple, netProfit, netMarginPct);
 
-        return new SupplierOfferEvaluatedDto
+        var dto = new SupplierOfferEvaluatedDto
         {
             Id = offer.Id,
             SkuCode = offer.SkuCode,
@@ -166,6 +177,9 @@ public class SourcingCalculatorService : ISourcingCalculatorService
             Verdict = verdict,
             VerdictReason = reason
         };
+
+        _intelligence.EnrichOffer(offer, dto, opt);
+        return dto;
     }
 
     private static (string Verdict, string Reason) DetermineVerdict(

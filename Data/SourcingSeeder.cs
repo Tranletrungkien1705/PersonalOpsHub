@@ -1,12 +1,13 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using PersonalOpsHub.Models;
 
 namespace PersonalOpsHub.Data;
 
 /// <summary>
-/// Nạp dữ liệu chuẩn hóa 36 nhà cung cấp 1688, TikTok Shop VN &amp; Tổng kho VN trên 6 ngành hàng (idempotent theo SkuCode).
+/// Nạp dữ liệu chuẩn hóa 117 nhà cung cấp 1688, TikTok Shop VN &amp; Tổng kho VN trên 15 ngành hàng (idempotent theo SkuCode).
 /// </summary>
-public static class SourcingSeeder
+public static partial class SourcingSeeder
 {
     public static async Task SeedAsync(AppDbContext db, CancellationToken ct = default)
     {
@@ -15,12 +16,127 @@ public static class SourcingSeeder
             StringComparer.OrdinalIgnoreCase);
 
         var now = DateTime.UtcNow;
-        var offers = BuildCatalog(now);
+        var offers = BuildCatalog(now)
+            .Concat(BuildExpandedCatalog(now))
+            .ToList();
 
         var toAdd = offers.Where(o => !existingCodes.Contains(o.SkuCode)).ToList();
         if (toAdd.Count > 0)
         {
             db.SupplierOffers.AddRange(toAdd);
+            await db.SaveChangesAsync(ct);
+        }
+
+        if (!await db.SourcingMarketScanLogs.AnyAsync(ct))
+        {
+            var initialHighlights = JsonSerializer.Serialize(new[]
+            {
+                new ScannerTopMoverDto
+                {
+                    SkuCode = "OFF-LIGHTBAR-PRO",
+                    ProductName = "Đèn treo màn hình cảm ứng chống chói + Remote xoay không dây",
+                    Category = "Vật dụng văn phòng",
+                    SourcePlatform = "1688",
+                    ActiveLandedCostVnd = 148000m,
+                    TargetSalePriceVnd = 449000m,
+                    NetProfitVnd = 114000m,
+                    NetMarginPct = 25.4m,
+                    PriceMultiple = 3.03m,
+                    Verdict = "NÊN LÀM",
+                    Tag = "Biên cao nhất"
+                },
+                new ScannerTopMoverDto
+                {
+                    SkuCode = "TECH-QI2-3IN1",
+                    ProductName = "Đế sạc không dây Qi2 3-in-1 gập gọn từ tính",
+                    Category = "Công nghệ & Desk Setup",
+                    SourcePlatform = "1688",
+                    ActiveLandedCostVnd = 185000m,
+                    TargetSalePriceVnd = 549000m,
+                    NetProfitVnd = 142000m,
+                    NetMarginPct = 25.9m,
+                    PriceMultiple = 2.97m,
+                    Verdict = "NÊN LÀM",
+                    Tag = "Trending Video"
+                },
+                new ScannerTopMoverDto
+                {
+                    SkuCode = "OFF-TRAP-PEN",
+                    ProductName = "Bút gel văn phòng phổ thông 0.5mm (giá lẻ 1 cây)",
+                    Category = "Vật dụng văn phòng",
+                    SourcePlatform = "1688",
+                    ActiveLandedCostVnd = 29000m,
+                    TargetSalePriceVnd = 5000m,
+                    NetProfitVnd = -31000m,
+                    NetMarginPct = -620m,
+                    PriceMultiple = 0.17m,
+                    Verdict = "LOẠI",
+                    Tag = "Cảnh báo bẫy đỏ"
+                }
+            });
+
+            db.SourcingMarketScanLogs.AddRange(
+                new SourcingMarketScanLog
+                {
+                    TriggerSource = "Định kỳ 6h (Hệ thống)",
+                    CnyRateUsed = 3550m,
+                    TotalSkusScanned = 117,
+                    WinnerCount = 52,
+                    TrapCount = 19,
+                    AvgWinnerMarginPct = 25.4m,
+                    TopOpportunitySku = "OFF-LIGHTBAR-PRO",
+                    TopOpportunitySummary = "Tỷ giá 3.550đ/CNY ổn định; nhóm Công nghệ & Desk Setup giữ biên ròng dẫn đầu.",
+                    HighlightsJson = initialHighlights,
+                    Status = "Success",
+                    DurationMs = 318,
+                    ScannedAtUtc = now.AddHours(-18)
+                },
+                new SourcingMarketScanLog
+                {
+                    TriggerSource = "Định kỳ 6h (Hệ thống)",
+                    CnyRateUsed = 3562m,
+                    TotalSkusScanned = 117,
+                    WinnerCount = 51,
+                    TrapCount = 19,
+                    AvgWinnerMarginPct = 25.1m,
+                    TopOpportunitySku = "TECH-QI2-3IN1",
+                    TopOpportunitySummary = "CNY tăng nhẹ +12đ; ưu tiên SKU nhẹ dưới 0.35kg tránh đội cước.",
+                    HighlightsJson = initialHighlights,
+                    Status = "Success",
+                    DurationMs = 284,
+                    ScannedAtUtc = now.AddHours(-12)
+                },
+                new SourcingMarketScanLog
+                {
+                    TriggerSource = "Đồng bộ tỷ giá Live",
+                    CnyRateUsed = 3545m,
+                    TotalSkusScanned = 117,
+                    WinnerCount = 53,
+                    TrapCount = 19,
+                    AvgWinnerMarginPct = 25.8m,
+                    TopOpportunitySku = "OFF-LIGHTBAR-PRO",
+                    TopOpportunitySummary = "Tỷ giá hạ nhiệt 3.545đ/CNY mở thêm dư địa test mẫu 1688 đầu trâu.",
+                    HighlightsJson = initialHighlights,
+                    Status = "Success",
+                    DurationMs = 246,
+                    ScannedAtUtc = now.AddHours(-6)
+                },
+                new SourcingMarketScanLog
+                {
+                    TriggerSource = "Định kỳ 6h (Hệ thống)",
+                    CnyRateUsed = 3550m,
+                    TotalSkusScanned = 117,
+                    WinnerCount = 52,
+                    TrapCount = 19,
+                    AvgWinnerMarginPct = 25.5m,
+                    TopOpportunitySku = "TECH-QI2-3IN1",
+                    TopOpportunitySummary = "Sẵn sàng các SKU đạt chuẩn biên ròng >=15% trên TikTok Affiliate & Shopee.",
+                    HighlightsJson = initialHighlights,
+                    Status = "Success",
+                    DurationMs = 229,
+                    ScannedAtUtc = now.AddHours(-1)
+                }
+            );
             await db.SaveChangesAsync(ct);
         }
     }

@@ -1,4 +1,6 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using PersonalOpsHub.Data;
 using PersonalOpsHub.Interfaces;
@@ -11,6 +13,7 @@ namespace PersonalOpsHub.Controllers;
 /// Quản lý nguồn hàng &amp; nhà cung cấp 1688, TikTok Shop VN, Tổng kho VN kèm tính toán Unit Economics trực tiếp.
 /// </summary>
 [ApiController]
+[Authorize(Roles = "Admin")]
 [Route("api/v1/sourcing")]
 public class SourcingController : ControllerBase
 {
@@ -21,7 +24,16 @@ public class SourcingController : ControllerBase
         "Gia dụng thông minh",
         "Chăm sóc cá nhân",
         "Phụ kiện Ô tô & Du lịch",
-        "Thú cưng & Học tập"
+        "Thú cưng & Học tập",
+        "Mẹ & Bé",
+        "Sức khỏe & Thể thao",
+        "Thời trang & Phụ kiện (Không size)",
+        "Smart Home & Decor",
+        "Cắm trại & Outdoor",
+        "Dụng cụ DIY & Sửa chữa",
+        "Thiết bị Livestream & Creator",
+        "Quà tặng Doanh nghiệp B2B",
+        "Đồ chơi Giáo dục & STEM"
     };
 
     private readonly AppDbContext _db;
@@ -29,22 +41,35 @@ public class SourcingController : ControllerBase
     private readonly IProfitCalculatorService _profitCalc;
     private readonly IUrlSafetyValidator _urlSafety;
     private readonly DatabaseReadyState _readyState;
+    private readonly LiveFxRateService _fxService;
+    private readonly SourcingIntelligenceService _intelligence;
+    private readonly SourcingScannerService _scanner;
+    private readonly VideoScriptService _videoScript;
 
     public SourcingController(
         AppDbContext db,
         ISourcingCalculatorService calc,
         IProfitCalculatorService profitCalc,
         IUrlSafetyValidator urlSafety,
-        DatabaseReadyState readyState)
+        DatabaseReadyState readyState,
+        LiveFxRateService fxService,
+        SourcingIntelligenceService intelligence,
+        SourcingScannerService scanner,
+        VideoScriptService videoScript)
     {
         _db = db;
         _calc = calc;
         _profitCalc = profitCalc;
         _urlSafety = urlSafety;
         _readyState = readyState;
+        _fxService = fxService;
+        _intelligence = intelligence;
+        _scanner = scanner;
+        _videoScript = videoScript;
     }
 
     [HttpGet("suppliers")]
+    [AllowAnonymous]
     public async Task<IActionResult> GetSuppliers(
         [FromQuery] string? category,
         [FromQuery] string? platform,
@@ -134,6 +159,7 @@ public class SourcingController : ControllerBase
     }
 
     [HttpGet("summary")]
+    [AllowAnonymous]
     public async Task<IActionResult> GetSummary(
         [FromQuery] decimal? cnyRate,
         [FromQuery] string? mode,
@@ -156,7 +182,172 @@ public class SourcingController : ControllerBase
 
         var allRows = await _db.SupplierOffers.AsNoTracking().ToListAsync(ct);
         var evaluated = allRows.Select(r => _calc.Evaluate(r, options)).ToList();
+        var summary = BuildSummaryResponse(evaluated);
 
+        return Ok(new { options, summary });
+    }
+
+    [HttpGet("fx-live")]
+    [AllowAnonymous]
+    public async Task<IActionResult> GetLiveFx(CancellationToken ct = default)
+    {
+        var fx = await _fxService.GetLiveFxAsync(false, ct);
+        return Ok(fx);
+    }
+
+    [HttpGet("scanner")]
+    [AllowAnonymous]
+    public async Task<IActionResult> GetPublicScanner(CancellationToken ct = default)
+    {
+        var result = await _scanner.GetScannerStatusAsync(_db, _calc, _fxService, _readyState, ct);
+        return Ok(result);
+    }
+
+    [HttpPost("scanner/run")]
+    [AllowAnonymous]
+    [EnableRateLimiting("public-scan")]
+    public async Task<IActionResult> RunPublicMarketScan(CancellationToken ct = default)
+    {
+        if (!_readyState.IsReady)
+        {
+            return StatusCode(StatusCodes.Status503ServiceUnavailable,
+                new { message = "Cơ sở dữ liệu đang khởi tạo, vui lòng thử lại sau vài giây." });
+        }
+
+        var result = await _scanner.RunPublicScanAsync(_db, _calc, _fxService, _readyState, ct);
+        return Ok(result);
+    }
+
+    [HttpGet("workflows")]
+    [AllowAnonymous]
+    public IActionResult GetPublicWorkflows()
+    {
+        var workflows = _intelligence.GetWorkflowTemplates();
+        return Ok(new
+        {
+            total = workflows.Count,
+            items = workflows
+        });
+    }
+
+    [HttpPost("workflows/simulate")]
+    [AllowAnonymous]
+    public async Task<IActionResult> SimulateSourcingWorkflow(
+        [FromBody] WorkflowSimulateRequest req,
+        CancellationToken ct = default)
+    {
+        if (!_readyState.IsReady)
+        {
+            return StatusCode(StatusCodes.Status503ServiceUnavailable,
+                new { message = "Cơ sở dữ liệu đang khởi tạo, vui lòng thử lại sau vài giây." });
+        }
+
+        if (!ModelState.IsValid) return ValidationProblem(ModelState);
+        if (string.IsNullOrWhiteSpace(req.SkuCode))
+        {
+            return BadRequest(new { message = "Vui lòng chọn mã SKU để mô phỏng quy trình." });
+        }
+
+        var offer = await FindSupplierOfferBySkuAsync(req.SkuCode, ct);
+        if (offer == null)
+        {
+            return NotFound(new { message = $"Không tìm thấy nguồn hàng với mã SKU '{req.SkuCode.Trim()}'." });
+        }
+
+        var cnyRate = req.CnyRate;
+        if (!cnyRate.HasValue)
+        {
+            var fx = await _fxService.GetLiveFxAsync(false, ct);
+            cnyRate = fx.CnyToVnd;
+        }
+
+        var options = _calc.NormalizeOptions(cnyRate, req.Mode, req.Channel, req.ReturnRatePct);
+        var evaluated = _calc.Evaluate(offer, options);
+        var result = _intelligence.SimulateWorkflow(req, offer, evaluated, options);
+        return Ok(result);
+    }
+
+    [HttpPost("video/script")]
+    [AllowAnonymous]
+    public async Task<IActionResult> GenerateVideoScript(
+        [FromBody] VideoScriptRequest req,
+        CancellationToken ct = default)
+    {
+        if (!_readyState.IsReady)
+        {
+            return StatusCode(StatusCodes.Status503ServiceUnavailable,
+                new { message = "Cơ sở dữ liệu đang khởi tạo, vui lòng thử lại sau vài giây." });
+        }
+
+        if (!ModelState.IsValid) return ValidationProblem(ModelState);
+        if (string.IsNullOrWhiteSpace(req.SkuCode))
+        {
+            return BadRequest(new { message = "Vui lòng chọn mã SKU để tạo kịch bản video." });
+        }
+
+        var offer = await FindSupplierOfferBySkuAsync(req.SkuCode, ct);
+        if (offer == null)
+        {
+            return NotFound(new { message = $"Không tìm thấy nguồn hàng với mã SKU '{req.SkuCode.Trim()}'." });
+        }
+
+        var cnyRate = req.CnyRate;
+        if (!cnyRate.HasValue)
+        {
+            var fx = await _fxService.GetLiveFxAsync(false, ct);
+            cnyRate = fx.CnyToVnd;
+        }
+
+        var options = _calc.NormalizeOptions(cnyRate, req.Mode, req.Channel, null);
+        var evaluated = _calc.Evaluate(offer, options);
+        var script = _videoScript.GenerateScript(req, offer, evaluated);
+        return Ok(script);
+    }
+
+    private async Task<SupplierOffer?> FindSupplierOfferBySkuAsync(string rawSkuCode, CancellationToken ct)
+    {
+        var trimmed = rawSkuCode.Trim();
+        var upper = trimmed.ToUpperInvariant();
+        var exact = await _db.SupplierOffers.AsNoTracking().FirstOrDefaultAsync(x => x.SkuCode == upper, ct);
+        if (exact != null) return exact;
+
+        return _db.Database.IsNpgsql()
+            ? await _db.SupplierOffers.AsNoTracking().FirstOrDefaultAsync(x => EF.Functions.ILike(x.SkuCode, trimmed), ct)
+            : await _db.SupplierOffers.AsNoTracking().FirstOrDefaultAsync(x => EF.Functions.Like(x.SkuCode, trimmed), ct);
+    }
+
+    [HttpPost("sync-live")]
+    [Authorize(Roles = "Admin")]
+    public async Task<IActionResult> SyncLive(
+        [FromQuery] string? mode = null,
+        [FromQuery] string? channel = null,
+        [FromQuery] decimal? returnRatePct = null,
+        CancellationToken ct = default)
+    {
+        if (!_readyState.IsReady)
+        {
+            return StatusCode(StatusCodes.Status503ServiceUnavailable,
+                new { message = "Cơ sở dữ liệu đang khởi tạo, vui lòng thử lại sau vài giây." });
+        }
+
+        var fx = await _fxService.GetLiveFxAsync(true, ct);
+        var options = _calc.NormalizeOptions(fx.CnyToVnd, mode, channel, returnRatePct);
+
+        var allRows = await _db.SupplierOffers.AsNoTracking().ToListAsync(ct);
+        var evaluated = allRows.Select(r => _calc.Evaluate(r, options)).ToList();
+        var summary = BuildSummaryResponse(evaluated);
+
+        return Ok(new
+        {
+            fx,
+            options,
+            summary,
+            syncedAtUtc = DateTime.UtcNow
+        });
+    }
+
+    private SourcingSummaryResponse BuildSummaryResponse(List<SupplierOfferEvaluatedDto> evaluated)
+    {
         var winners = evaluated.Where(x => x.Verdict == "NÊN LÀM").ToList();
         var combos = evaluated.Where(x => x.Verdict == "COMBO / GOM LÔ").ToList();
         var traps = evaluated.Where(x => x.Verdict == "LOẠI").ToList();
@@ -172,7 +363,7 @@ public class SourcingController : ControllerBase
                 var nonTrap = list.Where(x => !x.IsRedOceanTrap).ToList();
                 var metricPool = nonTrap.Count > 0 ? nonTrap : list;
 
-                return new SourcingCategorySummaryDto
+                var catDto = new SourcingCategorySummaryDto
                 {
                     Category = g.Key,
                     TotalOffers = list.Count,
@@ -187,6 +378,8 @@ public class SourcingController : ControllerBase
                     AvgNetMarginPct = Math.Round(metricPool.Average(x => x.NetMarginPct), 1, MidpointRounding.AwayFromZero),
                     AvgPriceMultiple = Math.Round(metricPool.Average(x => x.PriceMultiple), 2, MidpointRounding.AwayFromZero)
                 };
+                _intelligence.EnrichCategorySummary(catDto);
+                return catDto;
             })
             .OrderBy(c =>
             {
@@ -202,7 +395,7 @@ public class SourcingController : ControllerBase
             .Take(5)
             .ToList();
 
-        var summary = new SourcingSummaryResponse
+        return new SourcingSummaryResponse
         {
             TotalOffers = evaluated.Count,
             WinnerCount = winners.Count,
@@ -217,11 +410,10 @@ public class SourcingController : ControllerBase
             Categories = grouped,
             TopWinners = topWinners
         };
-
-        return Ok(new { options, summary });
     }
 
     [HttpPost("suppliers")]
+    [Authorize(Roles = "Admin")]
     public async Task<IActionResult> CreateSupplier(
         [FromBody] UpsertSupplierOfferRequest req,
         [FromQuery] decimal? cnyRate = null,
@@ -295,6 +487,7 @@ public class SourcingController : ControllerBase
     }
 
     [HttpPut("suppliers/{id:int}")]
+    [Authorize(Roles = "Admin")]
     public async Task<IActionResult> UpdateSupplier(
         int id,
         [FromBody] UpsertSupplierOfferRequest req,
@@ -369,6 +562,7 @@ public class SourcingController : ControllerBase
     }
 
     [HttpDelete("suppliers/{id:int}")]
+    [Authorize(Roles = "Admin")]
     public async Task<IActionResult> DeleteSupplier(int id, CancellationToken ct = default)
     {
         if (!_readyState.IsReady)
@@ -386,6 +580,7 @@ public class SourcingController : ControllerBase
     }
 
     [HttpPost("suppliers/{id:int}/promote-sku")]
+    [Authorize(Roles = "Admin")]
     public async Task<IActionResult> PromoteToEcommerceSku(
         int id,
         [FromBody] PromoteSupplierRequest? req,

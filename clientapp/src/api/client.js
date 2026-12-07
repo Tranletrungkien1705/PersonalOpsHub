@@ -2,6 +2,7 @@ const BASE = '';
 
 async function request(path, options = {}) {
   const res = await fetch(`${BASE}${path}`, {
+    credentials: 'same-origin',
     headers: {
       'Content-Type': 'application/json',
       ...(options.headers || {})
@@ -23,13 +24,22 @@ async function request(path, options = {}) {
 
   if (!res.ok) {
     const firstFieldError = data?.errors ? Object.values(data.errors).flat().find(Boolean) : null;
-    throw new Error(firstFieldError || data?.message || data?.title || `HTTP ${res.status}`);
+    const errMsg = firstFieldError || data?.message || data?.title || `HTTP ${res.status}`;
+    if (res.status === 401 && typeof window !== 'undefined' && !String(path).startsWith('/api/v1/auth/')) {
+      window.dispatchEvent(new CustomEvent('ops:unauthorized', { detail: { path, message: errMsg } }));
+    }
+    throw new Error(errMsg);
   }
   return data;
 }
 
 export const api = {
   health: () => request('/api/v1/health'),
+  getSession: () => request('/api/v1/auth/session'),
+  login: (email, password) =>
+    request('/api/v1/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) }),
+  logout: () =>
+    request('/api/v1/auth/logout', { method: 'POST' }),
   dashboard: () => request('/api/v1/dashboard/summary'),
 
   // Jobs
@@ -133,7 +143,59 @@ export const api = {
   deleteSupplierOffer: (id) =>
     request(`/api/v1/sourcing/suppliers/${id}`, { method: 'DELETE' }),
   promoteSupplierToSku: (id, body = {}) =>
-    request(`/api/v1/sourcing/suppliers/${id}/promote-sku`, { method: 'POST', body: JSON.stringify(body) })
+    request(`/api/v1/sourcing/suppliers/${id}/promote-sku`, { method: 'POST', body: JSON.stringify(body) }),
+  getLiveFx: () => request('/api/v1/sourcing/fx-live'),
+  syncSourcingLive: (params = {}) => {
+    const qs = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== undefined && v !== null && v !== '') qs.set(k, String(v));
+    });
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return request(`/api/v1/sourcing/sync-live${suffix}`, { method: 'POST' });
+  },
+
+  // Public Market Scanner, SKU Workflows & Video Script Studio
+  getSourcingScanner: (options = {}) => request('/api/v1/sourcing/scanner', options),
+  runSourcingScanner: () => request('/api/v1/sourcing/scanner/run', { method: 'POST' }),
+  getSourcingWorkflows: (options = {}) => request('/api/v1/sourcing/workflows', options),
+  simulateSourcingWorkflow: (body) =>
+    request('/api/v1/sourcing/workflows/simulate', { method: 'POST', body: JSON.stringify(body) }),
+  generateVideoScript: (body) =>
+    request('/api/v1/sourcing/video/script', { method: 'POST', body: JSON.stringify(body) }),
+
+  // Shipment P&L Ledger, 2026 Vietnam Tax Simulator, 12 Playbooks & 35-App Blueprint
+  getLedgerBatches: (params = {}, options = {}) => {
+    const qs = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== undefined && v !== null && v !== '') qs.set(k, String(v));
+    });
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return request(`/api/v1/ledger/batches${suffix}`, options);
+  },
+  getLedgerBatch: (id, options = {}) => request(`/api/v1/ledger/batches/${id}`, options),
+  simulateTaxPnl: (body) =>
+    request('/api/v1/ledger/simulate-tax-pnl', { method: 'POST', body: JSON.stringify(body) }),
+  compareTaxRegimes: (body) =>
+    request('/api/v1/ledger/compare-regimes', { method: 'POST', body: JSON.stringify(body) }),
+  getTaxPlaybooks: (options = {}) => request('/api/v1/ledger/tax-playbooks', options),
+  getEcosystemBlueprint: (options = {}) => request('/api/v1/ledger/ecosystem-blueprint', options),
+  createLedgerBatch: (body) =>
+    request('/api/v1/ledger/batches', { method: 'POST', body: JSON.stringify(body) }),
+  addLedgerExpense: (batchId, body) =>
+    request(`/api/v1/ledger/batches/${batchId}/expenses`, { method: 'POST', body: JSON.stringify(body) }),
+  deleteLedgerExpense: (expenseId) =>
+    request(`/api/v1/ledger/expenses/${expenseId}`, { method: 'DELETE' }),
+  addLedgerMovement: (batchId, body) =>
+    request(`/api/v1/ledger/batches/${batchId}/movements`, { method: 'POST', body: JSON.stringify(body) }),
+  advanceLedgerStage: (batchId, body = {}) =>
+    request(`/api/v1/ledger/batches/${batchId}/advance-stage`, { method: 'POST', body: JSON.stringify(body) }),
+
+  // Cross-App Ecosystem Live Bridge (Targets public, Dispatch/Probe Admin-only)
+  getEcosystemTargets: (options = {}) => request('/api/v1/ecosystem/targets', options),
+  dispatchEcosystemSync: (body) =>
+    request('/api/v1/ecosystem/dispatch', { method: 'POST', body: JSON.stringify(body) }),
+  probeEcosystemTargets: (targetKeys = []) =>
+    request('/api/v1/ecosystem/probe', { method: 'POST', body: JSON.stringify({ targetKeys }) })
 };
 
 export function fmtMoney(val) {

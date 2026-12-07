@@ -1,0 +1,49 @@
+using System.ComponentModel.DataAnnotations;
+
+namespace PersonalOpsHub.Models;
+
+/// <summary>Yêu cầu đăng nhập quản trị PersonalOpsHub.</summary>
+public class LoginRequest
+{
+    [Required(ErrorMessage = "Vui lòng nhập email.")]
+    [MaxLength(200)]
+    public string Email { get; set; } = string.Empty;
+
+    [Required(ErrorMessage = "Vui lòng nhập mật khẩu.")]
+    [MaxLength(200)]
+    public string Password { get; set; } = string.Empty;
+}
+
+/// <summary>Thông tin phiên đăng nhập hiện tại.</summary>
+public class AuthSessionDto
+{
+    public bool Authenticated { get; set; }
+    public string? Email { get; set; }
+    public string? DisplayName { get; set; }
+    public string? Role { get; set; }
+    public string? AuthProvider { get; set; }
+}
+
+/// <summary>Kết quả xác thực tỷ giá CNY/VND trực tiếp từ nguồn thị trường.</summary>
+public class LiveFxRateDto
+{
+    public decimal CnyToVnd { get; set; }
+    public decimal UsdToVnd { get; set; }
+    public string Source { get; set; } = string.Empty;
+    public DateTime FetchedAtUtc { get; set; }
+    public bool IsLive { get; set; }
+}
+
+/// <summary>Bản ghi lưu trữ khóa DataProtection XML trong cơ sở dữ liệu (PostgreSQL/SQLite).</summary>
+public class DataProtectionKeyRecord
+{
+    public int Id { get; set; }
+
+    [Required, MaxLength(200)]
+    public string FriendlyName { get; set; } = string.Empty;
+
+    [Required]
+    public string Xml { get; set; } = string.Empty;
+
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}

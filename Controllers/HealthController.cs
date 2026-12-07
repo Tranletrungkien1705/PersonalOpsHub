@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using PersonalOpsHub.Data;
@@ -6,6 +7,7 @@ namespace PersonalOpsHub.Controllers;
 
 /// <summary>Kiểm tra sức khỏe dịch vụ và kết nối cơ sở dữ liệu.</summary>
 [ApiController]
+[AllowAnonymous]
 [Route("api/v1/health")]
 public class HealthController : ControllerBase
 {

@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using PersonalOpsHub.Data;
@@ -7,6 +8,7 @@ namespace PersonalOpsHub.Controllers;
 
 /// <summary>Tổng hợp KPI và hoạt động tức thời cho Command Dashboard.</summary>
 [ApiController]
+[Authorize(Roles = "Admin")]
 [Route("api/v1/dashboard")]
 public class DashboardController : ControllerBase
 {

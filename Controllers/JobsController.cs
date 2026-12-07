@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using PersonalOpsHub.Data;
@@ -9,6 +10,7 @@ namespace PersonalOpsHub.Controllers;
 
 /// <summary>Quản lý Job tự động hóa cá nhân và lịch sử thực thi.</summary>
 [ApiController]
+[Authorize(Roles = "Admin")]
 [Route("api/v1/jobs")]
 public class JobsController : ControllerBase
 {
