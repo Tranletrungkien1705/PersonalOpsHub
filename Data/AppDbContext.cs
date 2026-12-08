@@ -32,6 +32,9 @@ public class AppDbContext : DbContext
     public DbSet<ShipmentBatch> ShipmentBatches => Set<ShipmentBatch>();
     public DbSet<ShipmentExpenseItem> ShipmentExpenseItems => Set<ShipmentExpenseItem>();
     public DbSet<WarehouseMovementLog> WarehouseMovementLogs => Set<WarehouseMovementLog>();
+    public DbSet<CashflowEntry> CashflowEntries => Set<CashflowEntry>();
+    public DbSet<FreelanceContractDeal> FreelanceContractDeals => Set<FreelanceContractDeal>();
+    public DbSet<OpsAlertRule> OpsAlertRules => Set<OpsAlertRule>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {
@@ -166,6 +169,40 @@ public class AppDbContext : DbContext
             e.ToTable("WarehouseMovementLogs");
             e.HasIndex(x => x.BatchId);
             e.HasIndex(x => x.MovedAtUtc);
+        });
+
+        modelBuilder.Entity<CashflowEntry>(e =>
+        {
+            e.ToTable("CashflowEntries");
+            e.HasIndex(x => x.EntryCode).IsUnique();
+            e.HasIndex(x => x.OccurredDate);
+            e.HasIndex(x => x.SourceCategory);
+            e.Property(x => x.OriginalAmount).HasPrecision(18, 2);
+            e.Property(x => x.FxRateToVnd).HasPrecision(18, 2);
+            e.Property(x => x.AmountVnd).HasPrecision(18, 2);
+            e.Property(x => x.TaxWithheldVnd).HasPrecision(18, 2);
+        });
+
+        modelBuilder.Entity<FreelanceContractDeal>(e =>
+        {
+            e.ToTable("FreelanceContractDeals");
+            e.HasIndex(x => x.DealCode).IsUnique();
+            e.HasIndex(x => x.PipelineStage);
+            e.Property(x => x.HourlyOrFixedRate).HasPrecision(18, 2);
+            e.Property(x => x.EstimatedHours).HasPrecision(10, 2);
+            e.Property(x => x.FxRateToVnd).HasPrecision(18, 2);
+            e.Property(x => x.ContractValueVnd).HasPrecision(18, 2);
+            e.Property(x => x.InvoicedAmountVnd).HasPrecision(18, 2);
+            e.Property(x => x.PaidAmountVnd).HasPrecision(18, 2);
+            e.Property(x => x.TaxReserve7PctVnd).HasPrecision(18, 2);
+        });
+
+        modelBuilder.Entity<OpsAlertRule>(e =>
+        {
+            e.ToTable("OpsAlertRules");
+            e.HasIndex(x => x.RuleCode).IsUnique();
+            e.Property(x => x.ThresholdValue).HasPrecision(18, 2);
+            e.Property(x => x.LastEvalValue).HasPrecision(18, 2);
         });
     }
 }

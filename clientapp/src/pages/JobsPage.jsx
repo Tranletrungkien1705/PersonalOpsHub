@@ -43,11 +43,11 @@ export default function JobsPage({ subView, notify, onAnyChange }) {
   const [selectedMacro, setSelectedMacro] = useState(null);
 
   const [jobsPage, setJobsPage] = useState(1);
-  const [jobsPageSize, setJobsPageSize] = useState(10);
+  const [jobsPageSize, setJobsPageSize] = useState(15);
   const [logsPage, setLogsPage] = useState(1);
-  const [logsPageSize, setLogsPageSize] = useState(10);
+  const [logsPageSize, setLogsPageSize] = useState(15);
   const [macroPage, setMacroPage] = useState(1);
-  const [macroPageSize, setMacroPageSize] = useState(10);
+  const [macroPageSize, setMacroPageSize] = useState(15);
   const [exportingJobs, setExportingJobs] = useState(false);
 
   async function loadAll() {
@@ -212,6 +212,14 @@ export default function JobsPage({ subView, notify, onAnyChange }) {
                 <Icon name="download" size={15} />
                 <span>{exportingJobs ? 'Đang xuất...' : 'Xuất Excel Jobs (.xlsx)'}</span>
               </button>
+              <button
+                type="button"
+                className="btn ghost"
+                onClick={() => api.export.jobsPdf().catch((err) => notify(err?.message || 'Không thể xuất PDF Jobs.', 'err'))}
+              >
+                <Icon name="stickyNote" size={15} />
+                <span>In / Tải PDF Jobs</span>
+              </button>
               <button type="button" className="btn" onClick={openCreate}>
                 <Icon name="plus" size={15} />
                 <span>Tạo Job mới</span>
@@ -348,10 +356,28 @@ export default function JobsPage({ subView, notify, onAnyChange }) {
                 Nhấn vào bất kỳ dòng nhật ký nào để mở Execution Payload Inspector và kiểm tra chi tiết JSON trả về.
               </p>
             </div>
-            <button type="button" className="btn ghost" onClick={loadAll}>
-              <Icon name="refresh" size={15} />
-              <span>Làm mới nhật ký</span>
-            </button>
+            <div className="row">
+              <button
+                type="button"
+                className="btn ghost"
+                onClick={() => api.export.jobsXlsx().catch((err) => notify(err?.message || 'Lỗi xuất Excel.', 'err'))}
+              >
+                <Icon name="download" size={14} />
+                <span>Xuất Excel (.xlsx)</span>
+              </button>
+              <button
+                type="button"
+                className="btn ghost"
+                onClick={() => api.export.jobsPdf().catch((err) => notify(err?.message || 'Lỗi xuất PDF.', 'err'))}
+              >
+                <Icon name="stickyNote" size={14} />
+                <span>In / Tải PDF</span>
+              </button>
+              <button type="button" className="btn ghost" onClick={loadAll}>
+                <Icon name="refresh" size={15} />
+                <span>Làm mới nhật ký</span>
+              </button>
+            </div>
           </div>
 
           <div className="card">

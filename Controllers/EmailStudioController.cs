@@ -73,6 +73,37 @@ public class EmailStudioController : ControllerBase
         return CreatedAtAction(nameof(GetContacts), new { id = contact.Id }, contact);
     }
 
+    [HttpPut("contacts/{id:int}")]
+    public async Task<IActionResult> UpdateContact(int id, [FromBody] UpsertCustomerRequest req, CancellationToken ct)
+    {
+        if (!ModelState.IsValid) return ValidationProblem(ModelState);
+        var contact = await _db.CustomerContacts.FirstOrDefaultAsync(c => c.Id == id, ct);
+        if (contact == null) return NotFound(new { message = "Không tìm thấy khách hàng." });
+
+        contact.FullName = req.FullName.Trim();
+        contact.Email = req.Email.Trim().ToLowerInvariant();
+        contact.Segment = req.Segment.Trim();
+        contact.SourceChannel = req.SourceChannel.Trim();
+        contact.LastOrderCode = req.LastOrderCode.Trim();
+        contact.TotalSpent = req.TotalSpent;
+        contact.Tags = req.Tags.Trim();
+        contact.IsSubscribed = req.IsSubscribed;
+
+        await _db.SaveChangesAsync(ct);
+        return Ok(contact);
+    }
+
+    [HttpDelete("contacts/{id:int}")]
+    public async Task<IActionResult> DeleteContact(int id, CancellationToken ct)
+    {
+        var contact = await _db.CustomerContacts.FirstOrDefaultAsync(c => c.Id == id, ct);
+        if (contact == null) return NotFound(new { message = "Không tìm thấy khách hàng." });
+
+        _db.CustomerContacts.Remove(contact);
+        await _db.SaveChangesAsync(ct);
+        return NoContent();
+    }
+
     [HttpGet("templates")]
     public async Task<IActionResult> GetTemplates(CancellationToken ct)
     {
@@ -111,6 +142,17 @@ public class EmailStudioController : ControllerBase
         _db.EmailTemplates.Add(tpl);
         await _db.SaveChangesAsync(ct);
         return CreatedAtAction(nameof(GetTemplates), new { id = tpl.Id }, tpl);
+    }
+
+    [HttpDelete("templates/{id:int}")]
+    public async Task<IActionResult> DeleteTemplate(int id, CancellationToken ct)
+    {
+        var tpl = await _db.EmailTemplates.FirstOrDefaultAsync(t => t.Id == id, ct);
+        if (tpl == null) return NotFound(new { message = "Không tìm thấy mẫu Email." });
+
+        _db.EmailTemplates.Remove(tpl);
+        await _db.SaveChangesAsync(ct);
+        return NoContent();
     }
 
     [HttpGet("logs")]

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import Icon from '../components/Icons';
 import DetailDrawer from '../components/DetailDrawer';
 import PaginationBar from '../components/PaginationBar';
+import EmailPreviewCard from '../components/EmailPreviewCard';
 import { api, fmtDate, fmtMoney } from '../api/client';
 import { safeHttpUrl } from '../utils/safety';
 
@@ -39,11 +40,12 @@ export default function PartTimeEmailPage({ subView, notify, onAnyChange }) {
   const [selectedContact, setSelectedContact] = useState(null);
 
   const [leadsPage, setLeadsPage] = useState(1);
-  const [leadsPageSize, setLeadsPageSize] = useState(10);
+  const [leadsPageSize, setLeadsPageSize] = useState(15);
   const [emailLogsPage, setEmailLogsPage] = useState(1);
-  const [emailLogsPageSize, setEmailLogsPageSize] = useState(10);
+  const [emailLogsPageSize, setEmailLogsPageSize] = useState(15);
   const [contactsPage, setContactsPage] = useState(1);
-  const [contactsPageSize, setContactsPageSize] = useState(10);
+  const [contactsPageSize, setContactsPageSize] = useState(15);
+  const [convertingLeadId, setConvertingLeadId] = useState(null);
 
   const [campaignForm, setCampaignForm] = useState({
     templateCode: 'TPL_VOUCHER_RETURN',
@@ -85,6 +87,41 @@ export default function PartTimeEmailPage({ subView, notify, onAnyChange }) {
       setContacts(c || []);
       setTemplates(t || []);
       setEmailLogs(logs || []);
+    } catch (err) {
+      notify(err.message, 'err');
+    }
+  }
+
+  async function handlePushLeadToPipeline(lead) {
+    setConvertingLeadId(lead.id);
+    try {
+      const deal = await api.convertLeadToDeal(lead.id);
+      notify(`Đã đẩy "${lead.title}" vào Pipeline Hợp đồng (${deal.dealCode} · ${deal.pipelineStage}).`, 'ok');
+      if (onAnyChange) await onAnyChange();
+    } catch (err) {
+      notify(err.message, 'err');
+    } finally {
+      setConvertingLeadId(null);
+    }
+  }
+
+  async function handleDeleteContact(contact) {
+    try {
+      await api.deleteContact(contact.id);
+      notify(`Đã xóa khách hàng ${contact.fullName}.`, 'ok');
+      if (selectedContact?.id === contact.id) setSelectedContact(null);
+      await loadAll();
+      if (onAnyChange) await onAnyChange();
+    } catch (err) {
+      notify(err.message, 'err');
+    }
+  }
+
+  async function handleDeleteTemplate(tpl) {
+    try {
+      await api.deleteTemplate(tpl.id);
+      notify(`Đã xóa mẫu Email ${tpl.code}.`, 'ok');
+      await loadAll();
     } catch (err) {
       notify(err.message, 'err');
     }
@@ -133,6 +170,41 @@ export default function PartTimeEmailPage({ subView, notify, onAnyChange }) {
     }
   }
 
+  async function handlePushLeadToPipeline(lead) {
+    setConvertingLeadId(lead.id);
+    try {
+      const deal = await api.convertLeadToDeal(lead.id);
+      notify(`Đã đẩy "${lead.title}" vào Pipeline Hợp đồng (${deal.dealCode} · ${deal.pipelineStage}).`, 'ok');
+      if (onAnyChange) await onAnyChange();
+    } catch (err) {
+      notify(err.message, 'err');
+    } finally {
+      setConvertingLeadId(null);
+    }
+  }
+
+  async function handleDeleteContact(contact) {
+    try {
+      await api.deleteContact(contact.id);
+      notify(`Đã xóa khách hàng ${contact.fullName}.`, 'ok');
+      if (selectedContact?.id === contact.id) setSelectedContact(null);
+      await loadAll();
+      if (onAnyChange) await onAnyChange();
+    } catch (err) {
+      notify(err.message, 'err');
+    }
+  }
+
+  async function handleDeleteTemplate(tpl) {
+    try {
+      await api.deleteTemplate(tpl.id);
+      notify(`Đã xóa mẫu Email ${tpl.code}.`, 'ok');
+      await loadAll();
+    } catch (err) {
+      notify(err.message, 'err');
+    }
+  }
+
   async function handleRunCampaign(e) {
     e.preventDefault();
     try {
@@ -140,6 +212,41 @@ export default function PartTimeEmailPage({ subView, notify, onAnyChange }) {
       notify(res.summary, res.status === 'Failed' ? 'err' : 'ok');
       await loadAll();
       if (onAnyChange) await onAnyChange();
+    } catch (err) {
+      notify(err.message, 'err');
+    }
+  }
+
+  async function handlePushLeadToPipeline(lead) {
+    setConvertingLeadId(lead.id);
+    try {
+      const deal = await api.convertLeadToDeal(lead.id);
+      notify(`Đã đẩy "${lead.title}" vào Pipeline Hợp đồng (${deal.dealCode} · ${deal.pipelineStage}).`, 'ok');
+      if (onAnyChange) await onAnyChange();
+    } catch (err) {
+      notify(err.message, 'err');
+    } finally {
+      setConvertingLeadId(null);
+    }
+  }
+
+  async function handleDeleteContact(contact) {
+    try {
+      await api.deleteContact(contact.id);
+      notify(`Đã xóa khách hàng ${contact.fullName}.`, 'ok');
+      if (selectedContact?.id === contact.id) setSelectedContact(null);
+      await loadAll();
+      if (onAnyChange) await onAnyChange();
+    } catch (err) {
+      notify(err.message, 'err');
+    }
+  }
+
+  async function handleDeleteTemplate(tpl) {
+    try {
+      await api.deleteTemplate(tpl.id);
+      notify(`Đã xóa mẫu Email ${tpl.code}.`, 'ok');
+      await loadAll();
     } catch (err) {
       notify(err.message, 'err');
     }
@@ -159,11 +266,81 @@ export default function PartTimeEmailPage({ subView, notify, onAnyChange }) {
     }
   }
 
+  async function handlePushLeadToPipeline(lead) {
+    setConvertingLeadId(lead.id);
+    try {
+      const deal = await api.convertLeadToDeal(lead.id);
+      notify(`Đã đẩy "${lead.title}" vào Pipeline Hợp đồng (${deal.dealCode} · ${deal.pipelineStage}).`, 'ok');
+      if (onAnyChange) await onAnyChange();
+    } catch (err) {
+      notify(err.message, 'err');
+    } finally {
+      setConvertingLeadId(null);
+    }
+  }
+
+  async function handleDeleteContact(contact) {
+    try {
+      await api.deleteContact(contact.id);
+      notify(`Đã xóa khách hàng ${contact.fullName}.`, 'ok');
+      if (selectedContact?.id === contact.id) setSelectedContact(null);
+      await loadAll();
+      if (onAnyChange) await onAnyChange();
+    } catch (err) {
+      notify(err.message, 'err');
+    }
+  }
+
+  async function handleDeleteTemplate(tpl) {
+    try {
+      await api.deleteTemplate(tpl.id);
+      notify(`Đã xóa mẫu Email ${tpl.code}.`, 'ok');
+      await loadAll();
+    } catch (err) {
+      notify(err.message, 'err');
+    }
+  }
+
   async function handleSaveTemplate(e) {
     e.preventDefault();
     try {
       await api.saveTemplate(tplForm);
       notify(`Đã lưu mẫu Email ${tplForm.code}.`, 'ok');
+      await loadAll();
+    } catch (err) {
+      notify(err.message, 'err');
+    }
+  }
+
+  async function handlePushLeadToPipeline(lead) {
+    setConvertingLeadId(lead.id);
+    try {
+      const deal = await api.convertLeadToDeal(lead.id);
+      notify(`Đã đẩy "${lead.title}" vào Pipeline Hợp đồng (${deal.dealCode} · ${deal.pipelineStage}).`, 'ok');
+      if (onAnyChange) await onAnyChange();
+    } catch (err) {
+      notify(err.message, 'err');
+    } finally {
+      setConvertingLeadId(null);
+    }
+  }
+
+  async function handleDeleteContact(contact) {
+    try {
+      await api.deleteContact(contact.id);
+      notify(`Đã xóa khách hàng ${contact.fullName}.`, 'ok');
+      if (selectedContact?.id === contact.id) setSelectedContact(null);
+      await loadAll();
+      if (onAnyChange) await onAnyChange();
+    } catch (err) {
+      notify(err.message, 'err');
+    }
+  }
+
+  async function handleDeleteTemplate(tpl) {
+    try {
+      await api.deleteTemplate(tpl.id);
+      notify(`Đã xóa mẫu Email ${tpl.code}.`, 'ok');
       await loadAll();
     } catch (err) {
       notify(err.message, 'err');
@@ -217,8 +394,24 @@ export default function PartTimeEmailPage({ subView, notify, onAnyChange }) {
               </p>
             </div>
             <div className="row">
+              <button
+                type="button"
+                className="btn ghost sm"
+                onClick={() => api.export.cashflowBiXlsx().catch((err) => notify(err.message, 'err'))}
+              >
+                <Icon name="download" size={14} />
+                <span>Xuất Excel (.xlsx)</span>
+              </button>
+              <button
+                type="button"
+                className="btn ghost sm"
+                onClick={() => api.export.cashflowBiPdf().catch((err) => notify(err.message, 'err'))}
+              >
+                <Icon name="stickyNote" size={14} />
+                <span>In / Tải PDF</span>
+              </button>
               <input
-                style={{ width: 280 }}
+                style={{ width: 240 }}
                 value={keywords}
                 onChange={(e) => setKeywords(e.target.value)}
                 placeholder="Từ khóa quét (VD: .NET,C#,React)"
@@ -321,19 +514,31 @@ export default function PartTimeEmailPage({ subView, notify, onAnyChange }) {
                           </select>
                         </td>
                         <td className="right" onClick={(e) => e.stopPropagation()}>
-                          {applyHref ? (
-                            <a
-                              className="btn ghost xs"
-                              href={applyHref}
-                              target="_blank"
-                              rel="noopener noreferrer"
+                          <div className="row" style={{ justifyContent: 'flex-end', gap: 5 }}>
+                            <button
+                              type="button"
+                              className="btn xs"
+                              disabled={convertingLeadId === l.id}
+                              onClick={() => handlePushLeadToPipeline(l)}
+                              title="Chuyển thành Hồ sơ Hợp đồng trong Pipeline 6 chặng"
                             >
-                              <span>Mở link</span>
-                              <Icon name="externalLink" size={12} />
-                            </a>
-                          ) : (
-                            <span className="badge danger">Link không hợp lệ</span>
-                          )}
+                              <Icon name="gitBranch" size={12} />
+                              <span>{convertingLeadId === l.id ? 'Đang đẩy...' : 'Pipeline'}</span>
+                            </button>
+                            {applyHref ? (
+                              <a
+                                className="btn ghost xs"
+                                href={applyHref}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                              >
+                                <span>Mở link</span>
+                                <Icon name="externalLink" size={12} />
+                              </a>
+                            ) : (
+                              <span className="badge danger">Link không hợp lệ</span>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     );
@@ -472,19 +677,15 @@ export default function PartTimeEmailPage({ subView, notify, onAnyChange }) {
               <div className="card-header">
                 <h2 className="card-title">
                   <Icon name="eye" size={16} />
-                  <span>Xem trước Email (Sandboxed)</span>
+                  <span>Xem trước Email (Pure React Safe Preview)</span>
                 </h2>
-                <span className="badge success">sandbox=""</span>
+                <span className="badge success">Zero iframe · DOMParser</span>
               </div>
-              <div style={{ marginBottom: 8 }}>
-                <div className="muted" style={{ fontSize: 11.5 }}>Tiêu đề sau khi trộn biến:</div>
-                <div style={{ fontWeight: 700, fontSize: 13 }}>{liveCampaignPreview.subject || '—'}</div>
-              </div>
-              <iframe
-                sandbox=""
-                title="Live preview mẫu email chiến dịch"
-                srcDoc={liveCampaignPreview.html}
-                style={{ width: '100%', height: 290, border: '1px solid var(--border)', borderRadius: 10, background: '#fff' }}
+              <EmailPreviewCard
+                subject={liveCampaignPreview.subject}
+                html={liveCampaignPreview.html}
+                provider={campaignForm.provider}
+                minHeight={260}
               />
             </div>
           </div>
@@ -563,10 +764,28 @@ export default function PartTimeEmailPage({ subView, notify, onAnyChange }) {
                 Quản lý tập khách hàng theo phân khúc TMĐT và thiết kế mẫu Email HTML với biến động {'{{CustomerName}}'}, {'{{OfferCode}}'}, {'{{ProductName}}'}.
               </p>
             </div>
-            <button type="button" className="btn" onClick={() => setContactModal(true)}>
-              <Icon name="plus" size={15} />
-              <span>Thêm khách hàng</span>
-            </button>
+            <div className="row" style={{ gap: 8 }}>
+              <button
+                type="button"
+                className="btn ghost"
+                onClick={() => api.export.cashflowBiXlsx().catch((err) => notify(err.message, 'err'))}
+              >
+                <Icon name="download" size={14} />
+                <span>Xuất Excel (.xlsx)</span>
+              </button>
+              <button
+                type="button"
+                className="btn ghost"
+                onClick={() => api.export.cashflowBiPdf().catch((err) => notify(err.message, 'err'))}
+              >
+                <Icon name="stickyNote" size={14} />
+                <span>In / Tải PDF</span>
+              </button>
+              <button type="button" className="btn" onClick={() => setContactModal(true)}>
+                <Icon name="plus" size={15} />
+                <span>Thêm khách hàng</span>
+              </button>
+            </div>
           </div>
 
           <div className="dash-grid-equal">
@@ -673,10 +892,22 @@ export default function PartTimeEmailPage({ subView, notify, onAnyChange }) {
 
               <div className="row" style={{ marginTop: 12, justifyContent: 'space-between' }}>
                 <span className="muted" style={{ fontSize: 11.5 }}>Biến hỗ trợ: {'{{CustomerName}}'}, {'{{OfferCode}}'}, {'{{ProductName}}'}</span>
-                <button type="submit" className="btn sm">
-                  <Icon name="plus" size={14} />
-                  <span>Lưu mẫu Email</span>
-                </button>
+                <div className="row">
+                  {templates.find((x) => x.code === tplForm.code) && (
+                    <button
+                      type="button"
+                      className="btn danger-ghost sm"
+                      onClick={() => handleDeleteTemplate(templates.find((x) => x.code === tplForm.code))}
+                    >
+                      <Icon name="trash" size={13} />
+                      <span>Xóa mẫu</span>
+                    </button>
+                  )}
+                  <button type="submit" className="btn sm">
+                    <Icon name="plus" size={14} />
+                    <span>Lưu mẫu Email</span>
+                  </button>
+                </div>
               </div>
             </form>
           </div>
@@ -693,6 +924,15 @@ export default function PartTimeEmailPage({ subView, notify, onAnyChange }) {
         badge={selectedLead && <span className="badge success">{selectedLead.matchScore}% Match</span>}
         footer={selectedLead && (
           <>
+            <button
+              type="button"
+              className="btn ghost sm"
+              disabled={convertingLeadId === selectedLead.id}
+              onClick={() => handlePushLeadToPipeline(selectedLead)}
+            >
+              <Icon name="gitBranch" size={14} />
+              <span>Đẩy vào Pipeline Hợp đồng</span>
+            </button>
             {safeHttpUrl(selectedLead.applyUrl || selectedLead.ApplyUrl) && (
               <a
                 className="btn ghost sm"
@@ -758,6 +998,16 @@ export default function PartTimeEmailPage({ subView, notify, onAnyChange }) {
         eyebrow={selectedContact?.segment}
         title={selectedContact?.fullName}
         subtitle={selectedContact?.email}
+        footer={selectedContact && (
+          <button
+            type="button"
+            className="btn danger-ghost sm"
+            onClick={() => handleDeleteContact(selectedContact)}
+          >
+            <Icon name="trash" size={14} />
+            <span>Xóa khách hàng</span>
+          </button>
+        )}
       >
         {selectedContact && (
           <div className="drawer-section">
@@ -798,16 +1048,14 @@ export default function PartTimeEmailPage({ subView, notify, onAnyChange }) {
               </button>
             </div>
             <div className="modal-body">
-              <div style={{ marginBottom: 10 }}>
-                <div className="muted">Người nhận: <strong>{previewLog.recipientName}</strong> ({previewLog.recipientEmail})</div>
-                <div style={{ fontWeight: 700, marginTop: 4 }}>Tiêu đề: {previewLog.renderedSubject}</div>
-                <div className="muted" style={{ fontSize: 11.5 }}>Thời gian: {fmtDate(previewLog.sentAt)}</div>
-              </div>
-              <iframe
-                sandbox=""
-                title="Xem trước email"
-                srcDoc={previewLog.renderedPreviewHtml || ''}
-                style={{ width: '100%', minHeight: 340, border: '1px solid var(--border)', borderRadius: 10, background: '#fff' }}
+              <EmailPreviewCard
+                subject={previewLog.renderedSubject}
+                html={previewLog.renderedPreviewHtml || ''}
+                recipientName={previewLog.recipientName}
+                recipientEmail={previewLog.recipientEmail}
+                provider={previewLog.provider}
+                sentAtLabel={fmtDate(previewLog.sentAt)}
+                minHeight={320}
               />
             </div>
           </div>

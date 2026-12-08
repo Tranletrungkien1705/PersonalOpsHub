@@ -31,6 +31,7 @@ public sealed class OpsExportService
     private readonly ISourcingCalculatorService _calc;
     private readonly SourcingIntelligenceService _intelligence;
     private readonly IShipmentLedgerService _ledger;
+    private readonly CashflowBiService _cashflowBi;
 
     static OpsExportService()
     {
@@ -41,12 +42,14 @@ public sealed class OpsExportService
         AppDbContext db,
         ISourcingCalculatorService calc,
         SourcingIntelligenceService intelligence,
-        IShipmentLedgerService ledger)
+        IShipmentLedgerService ledger,
+        CashflowBiService cashflowBi)
     {
         _db = db;
         _calc = calc;
         _intelligence = intelligence;
         _ledger = ledger;
+        _cashflowBi = cashflowBi;
     }
 
     // ═══════════════════════════════════════════════════════════════════════════
@@ -1222,6 +1225,313 @@ public sealed class OpsExportService
         }
 
         return SaveWorkbookToBytes(wb);
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════════
+    // 7. EXCEL & PDF: BÁO CÁO DÒNG TIỀN ĐA NGUỒN, RUNWAY BI & PIPELINE HỢP ĐỒNG
+    // ═══════════════════════════════════════════════════════════════════════════
+
+    public async Task<byte[]> ExportCashflowBiWorkbookAsync(CancellationToken ct = default)
+    {
+        var bi = await _cashflowBi.BuildBiReportAsync(ct);
+        var entries = await _db.CashflowEntries.AsNoTracking().OrderByDescending(x => x.OccurredDate).ToListAsync(ct);
+        var deals = await _db.FreelanceContractDeals.AsNoTracking().OrderByDescending(x => x.UpdatedAtUtc).ToListAsync(ct);
+
+        using var wb = new XLWorkbook();
+
+        var ws1 = wb.Worksheets.Add("BaoCao_Thang_Runway");
+        var cols1 = new (string Title, double Width)[]
+        {
+            ("Tháng", 14),
+            ("Thu Part-time/Freelance (đ)", 24),
+            ("Lãi ròng Dropship (đ)", 22),
+            ("Thu nhập khác (đ)", 18),
+            ("Tổng Thu (đ)", 18),
+            ("Tổng Chi tiêu & Ops (đ)", 22),
+            ("Dự phòng Thuế 2026 (đ)", 22),
+            ("Tiết kiệm Ròng (đ)", 20),
+            ("Tỷ lệ Tiết kiệm (%)", 18)
+        };
+        ApplyHeaderRow(ws1, cols1);
+        var r1 = 2;
+        foreach (var m in bi.MonthlySeries)
+        {
+            ws1.Cell(r1, 1).Value = m.MonthLabel;
+            SetVndCell(ws1.Cell(r1, 2), m.PartTimeIncomeVnd);
+            SetVndCell(ws1.Cell(r1, 3), m.DropshipNetProfitVnd);
+            SetVndCell(ws1.Cell(r1, 4), m.OtherIncomeVnd);
+            SetVndCell(ws1.Cell(r1, 5), m.TotalIncomeVnd);
+            SetVndCell(ws1.Cell(r1, 6), m.TotalExpenseVnd);
+            SetVndCell(ws1.Cell(r1, 7), m.TaxReserveVnd);
+            SetVndCell(ws1.Cell(r1, 8), m.NetSavingsVnd);
+            SetPercentCell(ws1.Cell(r1, 9), m.SavingsRatePct);
+            StyleBodyRow(ws1, r1, cols1.Length);
+            r1++;
+        }
+
+        var ws2 = wb.Worksheets.Add("DongTien_ChiTiet");
+        var cols2 = new (string Title, double Width)[]
+        {
+            ("Mã GD", 18),
+            ("Ngày phát sinh", 16),
+            ("Loại", 14),
+            ("Nhóm nguồn", 20),
+            ("Nội dung", 36),
+            ("Đối tác / Kênh", 26),
+            ("Tiền tệ", 10),
+            ("Số nguyên tệ", 16),
+            ("Tỷ giá", 12),
+            ("Quy đổi VND (đ)", 18),
+            ("Thuế khấu trừ (đ)", 18),
+            ("Tham chiếu", 18)
+        };
+        ApplyHeaderRow(ws2, cols2);
+        var r2 = 2;
+        foreach (var e in entries)
+        {
+            ws2.Cell(r2, 1).Value = e.EntryCode;
+            ws2.Cell(r2, 2).Value = e.OccurredDate.ToString("dd/MM/yyyy", ViCulture);
+            ws2.Cell(r2, 3).Value = e.EntryType;
+            ws2.Cell(r2, 4).Value = e.SourceCategory;
+            ws2.Cell(r2, 5).Value = e.Title;
+            ws2.Cell(r2, 6).Value = e.Counterparty;
+            ws2.Cell(r2, 7).Value = e.Currency;
+            SetDecimalCell(ws2.Cell(r2, 8), e.OriginalAmount, "#,##0.##");
+            SetDecimalCell(ws2.Cell(r2, 9), e.FxRateToVnd, "#,##0");
+            SetVndCell(ws2.Cell(r2, 10), e.AmountVnd);
+            SetVndCell(ws2.Cell(r2, 11), e.TaxWithheldVnd);
+            ws2.Cell(r2, 12).Value = e.LinkedReferenceCode;
+            StyleBodyRow(ws2, r2, cols2.Length);
+            r2++;
+        }
+
+        var ws3 = wb.Worksheets.Add("Pipeline_HopDong_Freelance");
+        var cols3 = new (string Title, double Width)[]
+        {
+            ("Mã HĐ", 18),
+            ("Dự án", 34),
+            ("Khách hàng", 24),
+            ("Giai đoạn", 18),
+            ("Mô hình", 14),
+            ("Đơn giá", 16),
+            ("Số giờ DK", 12),
+            ("Giá trị HĐ (đ)", 18),
+            ("Đã xuất HĐ (đ)", 18),
+            ("Đã thực thu (đ)", 18),
+            ("Dự phòng Thuế 7% (đ)", 20),
+            ("Số Invoice", 18)
+        };
+        ApplyHeaderRow(ws3, cols3);
+        var r3 = 2;
+        foreach (var d in deals)
+        {
+            ws3.Cell(r3, 1).Value = d.DealCode;
+            ws3.Cell(r3, 2).Value = d.ProjectTitle;
+            ws3.Cell(r3, 3).Value = d.ClientName;
+            ws3.Cell(r3, 4).Value = d.PipelineStage;
+            ws3.Cell(r3, 5).Value = d.BillingModel;
+            SetDecimalCell(ws3.Cell(r3, 6), d.HourlyOrFixedRate, "#,##0.##");
+            SetDecimalCell(ws3.Cell(r3, 7), d.EstimatedHours, "0.#");
+            SetVndCell(ws3.Cell(r3, 8), d.ContractValueVnd);
+            SetVndCell(ws3.Cell(r3, 9), d.InvoicedAmountVnd);
+            SetVndCell(ws3.Cell(r3, 10), d.PaidAmountVnd);
+            SetVndCell(ws3.Cell(r3, 11), d.TaxReserve7PctVnd);
+            ws3.Cell(r3, 12).Value = d.InvoiceNumber;
+            StyleBodyRow(ws3, r3, cols3.Length);
+            r3++;
+        }
+
+        return SaveWorkbookToBytes(wb);
+    }
+
+    public async Task<byte[]> ExportCashflowBiPdfAsync(CancellationToken ct = default)
+    {
+        var bi = await _cashflowBi.BuildBiReportAsync(ct);
+        var deals = await _db.FreelanceContractDeals.AsNoTracking().OrderByDescending(x => x.UpdatedAtUtc).Take(12).ToListAsync(ct);
+
+        var doc = Document.Create(container =>
+        {
+            container.Page(page =>
+            {
+                ConfigureA4Page(page);
+
+                page.Header().Background(BrandTeal).Padding(12).Row(row =>
+                {
+                    row.RelativeItem().Column(left =>
+                    {
+                        left.Item().Text("BÁO CÁO DÒNG TIỀN ĐA NGUỒN, TIẾT KIỆM RÒNG & RUNWAY BI 2026").Bold().FontSize(13).FontColor(Colors.White);
+                        left.Item().PaddingTop(2).Text("Part-time / Freelance · Lãi ròng Dropship 1688 · Dự phòng Thuế NĐ141/NĐ117 · Pipeline Hợp đồng")
+                            .FontSize(8.5f).FontColor("#CCFBF1");
+                    });
+                    row.ConstantItem(130).AlignRight().AlignMiddle().Column(right =>
+                    {
+                        right.Item().Text($"Runway: {bi.RunwayMonths:0.0} tháng").Bold().FontSize(10.5f).FontColor(Colors.White);
+                        right.Item().Text($"Ngưỡng 1 tỷ: {bi.TaxThreshold1BnPct:0.0}%").FontSize(8.5f).FontColor("#CCFBF1");
+                    });
+                });
+
+                page.Content().PaddingTop(10).Column(col =>
+                {
+                    col.Spacing(10);
+
+                    col.Item().Row(row =>
+                    {
+                        row.Spacing(8);
+                        RenderPdfKpiCard(row, "Tổng Thu Đa Nguồn", FormatVnd(bi.TotalIncomeVnd),
+                            $"Part-time: {FormatVnd(bi.TotalPartTimeIncomeVnd)} | Dropship: {FormatVnd(bi.TotalDropshipNetProfitVnd)}", BrandTeal);
+                        RenderPdfKpiCard(row, "Tiết kiệm Ròng Lũy kế", FormatVnd(bi.NetCumulativeSavingsVnd),
+                            $"TB tháng: {FormatVnd(bi.AvgMonthlyNetSavingsVnd)}", "#059669");
+                        RenderPdfKpiCard(row, "Runway Cá nhân", $"{bi.RunwayMonths:0.0} tháng",
+                            $"Burn TB: {FormatVnd(bi.AvgMonthlyBurnVnd)}/tháng", "#0284C7");
+                        RenderPdfKpiCard(row, "Dự phòng Thuế 2026", FormatVnd(bi.TotalTaxReservedVnd),
+                            $"Ước tính phải nộp: {FormatVnd(bi.EstimatedTax2026DueVnd)} ({bi.TaxReserveCoveragePct:0.#}%)", "#D97706");
+                    });
+
+                    col.Item().Border(0.75f).BorderColor(BrandBorder).Background(BrandTealSoft).Padding(8).Column(c =>
+                    {
+                        c.Item().Text(t =>
+                        {
+                            t.Span("Kiểm soát Ngưỡng Thuế HKD 2026 (NĐ 141/2026): ").Bold().FontColor(BrandTeal);
+                            t.Span($"{FormatVnd(bi.YtdGrossRevenueVnd)} / 1.000.000.000đ ({bi.TaxThreshold1BnPct:0.0}%) — {bi.TaxThresholdStatus}");
+                        });
+                    });
+
+                    col.Item().Text("1. Diễn biến Thu – Chi – Dự phòng Thuế & Tiết kiệm Ròng Theo Tháng").Bold().FontSize(10.5f).FontColor(BrandTeal);
+                    col.Item().Table(table =>
+                    {
+                        table.ColumnsDefinition(c =>
+                        {
+                            c.ConstantColumn(55);
+                            c.RelativeColumn(1.2f);
+                            c.RelativeColumn(1.2f);
+                            c.RelativeColumn(1.2f);
+                            c.RelativeColumn(1.1f);
+                            c.RelativeColumn(1.2f);
+                            c.ConstantColumn(55);
+                        });
+                        RenderTableHeader(table, "Tháng", "Part-time", "Dropship", "Chi phí", "Thuế 2026", "Tiết kiệm ròng", "Tỷ lệ");
+                        for (var i = 0; i < bi.MonthlySeries.Count; i++)
+                        {
+                            var m = bi.MonthlySeries[i];
+                            var bg = i % 2 == 1 ? ZebraBg : WhiteBg;
+                            RenderTableCell(table, m.MonthLabel, bg, bold: true);
+                            RenderTableCell(table, FormatVnd(m.PartTimeIncomeVnd), bg, alignRight: true);
+                            RenderTableCell(table, FormatVnd(m.DropshipNetProfitVnd), bg, alignRight: true);
+                            RenderTableCell(table, FormatVnd(m.TotalExpenseVnd), bg, alignRight: true);
+                            RenderTableCell(table, FormatVnd(m.TaxReserveVnd), bg, alignRight: true);
+                            RenderTableCell(table, FormatVnd(m.NetSavingsVnd), bg, alignRight: true, bold: true, color: m.NetSavingsVnd >= 0 ? "#059669" : "#DC2626");
+                            RenderTableCell(table, $"{m.SavingsRatePct:0.0}%", bg, alignRight: true);
+                        }
+                    });
+
+                    col.Item().Text("2. Pipeline Hợp đồng Freelance & Công nợ Thực thu").Bold().FontSize(10.5f).FontColor(BrandTeal);
+                    col.Item().Table(table =>
+                    {
+                        table.ColumnsDefinition(c =>
+                        {
+                            c.ConstantColumn(80);
+                            c.RelativeColumn(2.1f);
+                            c.RelativeColumn(1.4f);
+                            c.ConstantColumn(80);
+                            c.ConstantColumn(82);
+                            c.ConstantColumn(82);
+                        });
+                        RenderTableHeader(table, "Mã HĐ", "Dự án", "Khách hàng", "Chặng", "Giá trị HĐ", "Đã thu");
+                        for (var i = 0; i < deals.Count; i++)
+                        {
+                            var d = deals[i];
+                            var bg = i % 2 == 1 ? ZebraBg : WhiteBg;
+                            RenderTableCell(table, d.DealCode, bg, bold: true);
+                            RenderTableCell(table, d.ProjectTitle, bg);
+                            RenderTableCell(table, d.ClientName, bg);
+                            RenderTableCell(table, d.PipelineStage, bg, bold: true);
+                            RenderTableCell(table, FormatVnd(d.ContractValueVnd), bg, alignRight: true);
+                            RenderTableCell(table, FormatVnd(d.PaidAmountVnd), bg, alignRight: true, color: "#059669");
+                        }
+                    });
+                });
+
+                RenderPdfFooter(page, "PersonalOps Hub · Báo cáo Cashflow, Runway BI & Pipeline Hợp đồng 2026");
+            });
+        });
+
+        return doc.GeneratePdf();
+    }
+
+    public async Task<byte[]> ExportJobsPdfAsync(CancellationToken ct = default)
+    {
+        var jobs = await _db.ScheduledJobs.AsNoTracking().OrderBy(j => j.Id).ToListAsync(ct);
+        var logs = await _db.JobExecutionLogs.AsNoTracking().OrderByDescending(l => l.StartedAt).Take(25).ToListAsync(ct);
+
+        var doc = Document.Create(container =>
+        {
+            container.Page(page =>
+            {
+                ConfigureA4Page(page);
+                page.Header().Background(BrandTeal).Padding(12).Column(col =>
+                {
+                    col.Item().Text("BÁO CÁO LỊCH TRÌNH SCHEDULED JOBS & NHẬT KÝ THỰC THI").Bold().FontSize(13).FontColor(Colors.White);
+                    col.Item().PaddingTop(2).Text($"Tổng {jobs.Count} Jobs · {jobs.Count(j => j.IsEnabled)} Đang bật · {logs.Count} Nhật ký gần nhất")
+                        .FontSize(8.5f).FontColor("#CCFBF1");
+                });
+
+                page.Content().PaddingTop(10).Column(col =>
+                {
+                    col.Spacing(10);
+                    col.Item().Text("1. Danh sách Scheduled Jobs").Bold().FontSize(10.5f).FontColor(BrandTeal);
+                    col.Item().Table(table =>
+                    {
+                        table.ColumnsDefinition(c =>
+                        {
+                            c.ConstantColumn(95);
+                            c.RelativeColumn(2f);
+                            c.ConstantColumn(85);
+                            c.ConstantColumn(65);
+                            c.ConstantColumn(60);
+                        });
+                        RenderTableHeader(table, "Mã Job", "Tên tác vụ", "Lịch chạy", "Trạng thái", "Lượt chạy");
+                        for (var i = 0; i < jobs.Count; i++)
+                        {
+                            var j = jobs[i];
+                            var bg = i % 2 == 1 ? ZebraBg : WhiteBg;
+                            RenderTableCell(table, j.Code, bg, bold: true);
+                            RenderTableCell(table, j.Name, bg);
+                            RenderTableCell(table, j.ScheduleCron, bg);
+                            RenderTableCell(table, j.LastStatus, bg);
+                            RenderTableCell(table, j.TotalRuns.ToString(ViCulture), bg, alignRight: true);
+                        }
+                    });
+
+                    col.Item().Text("2. Lịch sử Thực thi Gần nhất").Bold().FontSize(10.5f).FontColor(BrandTeal);
+                    col.Item().Table(table =>
+                    {
+                        table.ColumnsDefinition(c =>
+                        {
+                            c.ConstantColumn(82);
+                            c.RelativeColumn(1.5f);
+                            c.ConstantColumn(55);
+                            c.ConstantColumn(52);
+                            c.RelativeColumn(2.2f);
+                        });
+                        RenderTableHeader(table, "Thời điểm", "Tên Job", "Trạng thái", "Độ trễ", "Tóm tắt kết quả");
+                        for (var i = 0; i < logs.Count; i++)
+                        {
+                            var l = logs[i];
+                            var bg = i % 2 == 1 ? ZebraBg : WhiteBg;
+                            RenderTableCell(table, l.StartedAt.ToString("dd/MM HH:mm", ViCulture), bg);
+                            RenderTableCell(table, l.JobName, bg, bold: true);
+                            RenderTableCell(table, l.Status, bg);
+                            RenderTableCell(table, $"{l.DurationMs}ms", bg, alignRight: true);
+                            RenderTableCell(table, l.Summary, bg);
+                        }
+                    });
+                });
+
+                RenderPdfFooter(page, "PersonalOps Hub · Báo cáo Scheduled Jobs & Execution Audit");
+            });
+        });
+
+        return doc.GeneratePdf();
     }
 
     // ═══════════════════════════════════════════════════════════════════════════

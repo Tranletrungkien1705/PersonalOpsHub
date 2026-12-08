@@ -99,6 +99,34 @@ public class PartTimeLeadsController : ControllerBase
         return CreatedAtAction(nameof(GetAll), new { id = lead.Id }, lead);
     }
 
+    [HttpPut("{id:int}")]
+    public async Task<IActionResult> Update(int id, [FromBody] UpsertLeadRequest req, CancellationToken ct)
+    {
+        if (!ModelState.IsValid) return ValidationProblem(ModelState);
+
+        var lead = await _db.PartTimeJobLeads.FirstOrDefaultAsync(l => l.Id == id, ct);
+        if (lead == null) return NotFound(new { message = "Không tìm thấy tin tuyển dụng." });
+
+        var url = req.ApplyUrl.Trim();
+        if (!UrlSafetyValidator.IsValidHttpOrHttpsUri(url, out _))
+        {
+            return BadRequest(new { message = "ApplyUrl chỉ cho phép đường dẫn http:// hoặc https:// hợp lệ." });
+        }
+
+        lead.Title = req.Title.Trim();
+        lead.Company = req.Company.Trim();
+        lead.Location = req.Location.Trim();
+        lead.SalaryRate = req.SalaryRate.Trim();
+        lead.Tags = req.Tags.Trim();
+        lead.MatchScore = req.MatchScore;
+        lead.ApplyUrl = url;
+        lead.Status = req.Status.Trim();
+        lead.Notes = req.Notes.Trim();
+
+        await _db.SaveChangesAsync(ct);
+        return Ok(lead);
+    }
+
     [HttpPatch("{id:int}/status")]
     public async Task<IActionResult> UpdateStatus(int id, [FromBody] UpdateLeadStatusRequest req, CancellationToken ct)
     {

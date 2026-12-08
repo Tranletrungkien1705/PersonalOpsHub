@@ -130,6 +130,7 @@ export const api = {
   scanLeads: (keywords) =>
     request('/api/v1/leads/scan', { method: 'POST', body: JSON.stringify({ keywords }) }),
   createLead: (body) => request('/api/v1/leads', { method: 'POST', body: JSON.stringify(body) }),
+  updateLead: (id, body) => request(`/api/v1/leads/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
   updateLeadStatus: (id, body) =>
     request(`/api/v1/leads/${id}/status`, { method: 'PATCH', body: JSON.stringify(body) }),
   deleteLead: (id) => request(`/api/v1/leads/${id}`, { method: 'DELETE' }),
@@ -164,12 +165,39 @@ export const api = {
     request(`/api/v1/email-studio/contacts?q=${encodeURIComponent(q)}&segment=${encodeURIComponent(segment)}`),
   createContact: (body) =>
     request('/api/v1/email-studio/contacts', { method: 'POST', body: JSON.stringify(body) }),
+  updateContact: (id, body) =>
+    request(`/api/v1/email-studio/contacts/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+  deleteContact: (id) =>
+    request(`/api/v1/email-studio/contacts/${id}`, { method: 'DELETE' }),
   getTemplates: () => request('/api/v1/email-studio/templates'),
   saveTemplate: (body) =>
     request('/api/v1/email-studio/templates', { method: 'POST', body: JSON.stringify(body) }),
+  deleteTemplate: (id) =>
+    request(`/api/v1/email-studio/templates/${id}`, { method: 'DELETE' }),
   getEmailLogs: (limit = 30) => request(`/api/v1/email-studio/logs?limit=${limit}`),
   runEmailCampaign: (body) =>
     request('/api/v1/email-studio/run-campaign', { method: 'POST', body: JSON.stringify(body) }),
+
+  // Personal Cashflow BI, Freelance Contract Pipeline & Alert Rules
+  getCashflow: (params = {}) => request(`/api/v1/finance/cashflow${buildQueryString(params)}`),
+  getCashflowBiReport: () => request('/api/v1/finance/cashflow/bi-report'),
+  createCashflow: (body) => request('/api/v1/finance/cashflow', { method: 'POST', body: JSON.stringify(body) }),
+  updateCashflow: (id, body) => request(`/api/v1/finance/cashflow/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+  deleteCashflow: (id) => request(`/api/v1/finance/cashflow/${id}`, { method: 'DELETE' }),
+
+  getPipelineDeals: (params = {}) => request(`/api/v1/finance/pipeline${buildQueryString(params)}`),
+  createPipelineDeal: (body) => request('/api/v1/finance/pipeline', { method: 'POST', body: JSON.stringify(body) }),
+  convertLeadToDeal: (leadId) => request(`/api/v1/finance/pipeline/from-lead/${leadId}`, { method: 'POST' }),
+  updatePipelineDeal: (id, body) => request(`/api/v1/finance/pipeline/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+  advancePipelineStage: (id, body) => request(`/api/v1/finance/pipeline/${id}/stage`, { method: 'PATCH', body: JSON.stringify(body) }),
+  deletePipelineDeal: (id) => request(`/api/v1/finance/pipeline/${id}`, { method: 'DELETE' }),
+
+  getAlertRules: (params = {}) => request(`/api/v1/finance/alert-rules${buildQueryString(params)}`),
+  createAlertRule: (body) => request('/api/v1/finance/alert-rules', { method: 'POST', body: JSON.stringify(body) }),
+  updateAlertRule: (id, body) => request(`/api/v1/finance/alert-rules/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+  toggleAlertRule: (id) => request(`/api/v1/finance/alert-rules/${id}/toggle`, { method: 'POST' }),
+  deleteAlertRule: (id) => request(`/api/v1/finance/alert-rules/${id}`, { method: 'DELETE' }),
+  evaluateAlertRules: () => request('/api/v1/finance/alert-rules/evaluate', { method: 'POST' }),
 
   // Resources, Notes, Macro
   getFreeApis: (category = 'Tất cả', q = '') =>
@@ -295,7 +323,13 @@ export const api = {
     playbooksLawPdf: () =>
       downloadBinaryFile('/api/v1/export/playbooks-law.pdf', 'PersonalOps_SoTay_12Playbook_Luat2026.pdf'),
     jobsXlsx: () =>
-      downloadBinaryFile('/api/v1/export/jobs.xlsx', 'PersonalOps_ScheduledJobs.xlsx')
+      downloadBinaryFile('/api/v1/export/jobs.xlsx', 'PersonalOps_ScheduledJobs.xlsx'),
+    jobsPdf: () =>
+      downloadBinaryFile('/api/v1/export/jobs.pdf', 'PersonalOps_ScheduledJobs.pdf'),
+    cashflowBiXlsx: () =>
+      downloadBinaryFile('/api/v1/export/cashflow-bi.xlsx', 'PersonalOps_Cashflow_Runway_BI.xlsx'),
+    cashflowBiPdf: () =>
+      downloadBinaryFile('/api/v1/export/cashflow-bi.pdf', 'PersonalOps_Cashflow_Runway_BI.pdf')
   }
 };
 

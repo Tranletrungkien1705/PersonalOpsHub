@@ -11,6 +11,7 @@ import PartTimeEmailPage from './pages/PartTimeEmailPage';
 import WorkflowsPage from './pages/WorkflowsPage';
 import SuppliersSourcingPage from './pages/SuppliersSourcingPage';
 import UtilitiesPage from './pages/UtilitiesPage';
+import FinancePipelinePage from './pages/FinancePipelinePage';
 import { api } from './api/client';
 
 const GUEST_SESSION = { authenticated: false, email: null, displayName: null, role: null, authProvider: null };
@@ -151,6 +152,14 @@ export default function App() {
         { id: 'launchpad', label: 'Chạy nhanh 1 chạm', iconName: 'zap', count: (kpis.activeJobs || 0) + (kpis.activeWorkflows || 0) }
       ]
     },
+    finance: {
+      title: 'Tài chính & Pipeline',
+      items: [
+        { id: 'cashflow-bi', label: 'Thu Chi & Runway BI', iconName: 'wallet', count: kpis.cashflowCount },
+        { id: 'contract-pipeline', label: 'Pipeline Hợp đồng 6 Chặng', iconName: 'briefcase', count: kpis.pipelineDealsCount },
+        { id: 'alert-rules', label: 'Quy tắc Cảnh báo & SLA', iconName: 'alertTriangle', count: kpis.alertRulesCount }
+      ]
+    },
     jobs: {
       title: 'Quản lý Job Cá nhân',
       items: [
@@ -246,6 +255,9 @@ export default function App() {
 
     return [
       { id: 'cmd-dash', label: 'Bảng điều khiển Tổng quan', hint: 'Tổng quan', iconName: 'dashboard', action: () => handleSelectTab('dashboard', 'overview') },
+      { id: 'cmd-cashflow', label: 'Thu Chi Đa nguồn & Runway BI', hint: 'Tài chính & Pipeline', iconName: 'wallet', action: () => handleSelectTab('finance', 'cashflow-bi') },
+      { id: 'cmd-pipeline', label: 'Pipeline Hợp đồng Freelance (Lead → Paid)', hint: 'Tài chính & Pipeline', iconName: 'briefcase', action: () => handleSelectTab('finance', 'contract-pipeline') },
+      { id: 'cmd-alerts', label: 'Quy tắc Cảnh báo Ngưỡng & SLA Job', hint: 'Tài chính & Pipeline', iconName: 'alertTriangle', action: () => handleSelectTab('finance', 'alert-rules') },
       { id: 'cmd-launch', label: 'Chạy nhanh 1 chạm (Launchpad)', hint: 'Tổng quan', iconName: 'zap', action: () => handleSelectTab('dashboard', 'launchpad') },
       { id: 'cmd-jobs', label: 'Lập lịch & Danh sách Job', hint: 'Quản lý Job', iconName: 'clock', action: () => handleSelectTab('jobs', 'scheduler') },
       { id: 'cmd-job-logs', label: 'Lịch sử thực thi Job', hint: 'Quản lý Job', iconName: 'history', action: () => handleSelectTab('jobs', 'logs') },
@@ -343,6 +355,13 @@ export default function App() {
                     onRefresh={() => refreshDashboard(true)}
                     onNavigate={handleSelectTab}
                     notify={notify}
+                  />
+                )}
+                {isAdmin && activeTab === 'finance' && (
+                  <FinancePipelinePage
+                    subView={subView}
+                    notify={notify}
+                    onAnyChange={() => refreshDashboard(true)}
                   />
                 )}
                 {isAdmin && activeTab === 'jobs' && (

@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using Microsoft.AspNetCore.DataProtection.Repositories;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.EntityFrameworkCore;
 using PersonalOpsHub.Data;
 using PersonalOpsHub.Interfaces;
 using PersonalOpsHub.Services;
@@ -44,6 +45,7 @@ builder.Services.AddScoped<IJobRunnerService, JobRunnerService>();
 builder.Services.AddScoped<IWorkflowEngineService, WorkflowEngineService>();
 builder.Services.AddScoped<EcosystemBridgeService>();
 builder.Services.AddScoped<OpsExportService>();
+builder.Services.AddScoped<CashflowBiService>();
 builder.Services.AddSingleton<Tt78HiloXmlService>();
 
 // Lưu trữ DataProtection Keys bền vững trong Neon PostgreSQL / SQLite qua Render Free restarts
@@ -279,6 +281,30 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
+app.MapGet("/healthz", async (AppDbContext db, DatabaseReadyState ready, ILogger<Program> logger, CancellationToken ct) =>
+{
+    var provider = db.Database.IsNpgsql() ? "PostgreSQL (Neon)" : "SQLite";
+    var dbConnected = false;
+    try
+    {
+        dbConnected = await db.Database.CanConnectAsync(ct);
+    }
+    catch (Exception ex)
+    {
+        logger.LogWarning(ex, "/healthz kiểm tra DB tạm thời chưa sẵn sàng.");
+    }
+
+    return Results.Ok(new
+    {
+        status = "healthy",
+        service = "PersonalOpsHub",
+        provider,
+        dbConnected,
+        dbReady = ready.IsReady,
+        lastError = ready.LastError,
+        utcNow = DateTime.UtcNow
+    });
+}).AllowAnonymous();
 app.MapFallbackToFile("index.html");
 
 app.Run();

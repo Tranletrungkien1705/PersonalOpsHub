@@ -184,4 +184,43 @@ public class ExportController : ControllerBase
         var fileName = $"PersonalOps_ScheduledJobs_{DateTime.UtcNow.AddHours(7):yyyyMMdd_HHmm}.xlsx";
         return File(bytes, XlsxMimeType, fileName);
     }
+
+    [HttpGet("jobs.pdf")]
+    [Authorize(Roles = "Admin")]
+    public async Task<IActionResult> ExportJobsPdf(CancellationToken ct = default)
+    {
+        var bytes = await _export.ExportJobsPdfAsync(ct);
+        var fileName = $"PersonalOps_ScheduledJobs_{DateTime.UtcNow.AddHours(7):yyyyMMdd}.pdf";
+        return File(bytes, PdfMimeType, fileName);
+    }
+
+    [HttpGet("cashflow-bi.xlsx")]
+    [Authorize(Roles = "Admin")]
+    public async Task<IActionResult> ExportCashflowBiExcel(CancellationToken ct = default)
+    {
+        if (!_readyState.IsReady)
+        {
+            return StatusCode(StatusCodes.Status503ServiceUnavailable,
+                new { message = "Cơ sở dữ liệu đang khởi tạo, vui lòng thử lại sau vài giây." });
+        }
+
+        var bytes = await _export.ExportCashflowBiWorkbookAsync(ct);
+        var fileName = $"PersonalOps_Cashflow_Runway_BI_{DateTime.UtcNow.AddHours(7):yyyyMMdd_HHmm}.xlsx";
+        return File(bytes, XlsxMimeType, fileName);
+    }
+
+    [HttpGet("cashflow-bi.pdf")]
+    [Authorize(Roles = "Admin")]
+    public async Task<IActionResult> ExportCashflowBiPdf(CancellationToken ct = default)
+    {
+        if (!_readyState.IsReady)
+        {
+            return StatusCode(StatusCodes.Status503ServiceUnavailable,
+                new { message = "Cơ sở dữ liệu đang khởi tạo, vui lòng thử lại sau vài giây." });
+        }
+
+        var bytes = await _export.ExportCashflowBiPdfAsync(ct);
+        var fileName = $"PersonalOps_Cashflow_Runway_BI_{DateTime.UtcNow.AddHours(7):yyyyMMdd}.pdf";
+        return File(bytes, PdfMimeType, fileName);
+    }
 }

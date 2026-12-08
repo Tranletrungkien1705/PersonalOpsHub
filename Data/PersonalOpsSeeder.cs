@@ -414,8 +414,326 @@ public static class PersonalOpsSeeder
 
         await db.SaveChangesAsync();
 
+        await SeedFinanceAndPipelineAsync(db, now);
+
         await SourcingSeeder.SeedAsync(db);
         await ShipmentLedgerSeeder.SeedAsync(db);
+    }
+
+    private static async Task SeedFinanceAndPipelineAsync(AppDbContext db, DateTime now)
+    {
+        if (!await db.FreelanceContractDeals.AnyAsync())
+        {
+            db.FreelanceContractDeals.AddRange(
+                new FreelanceContractDeal
+                {
+                    DealCode = "DEAL-2026-001",
+                    ProjectTitle = "Tích hợp Cổng Thanh toán & XML TT78 (.NET 8)",
+                    ClientName = "Saigon Cloud Studio",
+                    PlatformSource = "Direct",
+                    PipelineStage = "Paid",
+                    BillingModel = "Fixed",
+                    Currency = "VND",
+                    HourlyOrFixedRate = 28000000m,
+                    EstimatedHours = 65m,
+                    FxRateToVnd = 1m,
+                    ContractValueVnd = 28000000m,
+                    InvoicedAmountVnd = 28000000m,
+                    PaidAmountVnd = 28000000m,
+                    InvoiceNumber = "INV-FL-2026-01",
+                    TaxReserve7PctVnd = Math.Round(28000000m * 0.07m, 0),
+                    StartDateUtc = now.AddMonths(-2),
+                    DueDateUtc = now.AddMonths(-1),
+                    PaidAtUtc = now.AddDays(-24),
+                    Notes = "Đã bàn giao module ký XAdES-BES & thu đủ 100% qua VietQR.",
+                    UpdatedAtUtc = now.AddDays(-24)
+                },
+                new FreelanceContractDeal
+                {
+                    DealCode = "DEAL-2026-002",
+                    ProjectTitle = "Senior .NET 8 & React Part-time (20h/tuần)",
+                    ClientName = "Nordic SaaS Collective",
+                    PlatformSource = "Remotive Live",
+                    PipelineStage = "ActiveContract",
+                    BillingModel = "Hourly",
+                    Currency = "USD",
+                    HourlyOrFixedRate = 40m,
+                    EstimatedHours = 80m,
+                    FxRateToVnd = 25450m,
+                    ContractValueVnd = Math.Round(40m * 80m * 25450m, 0),
+                    InvoicedAmountVnd = Math.Round(40m * 40m * 25450m, 0),
+                    PaidAmountVnd = Math.Round(40m * 40m * 25450m, 0),
+                    InvoiceNumber = "INV-FL-2026-02",
+                    TaxReserve7PctVnd = Math.Round(40m * 80m * 25450m * 0.07m, 0),
+                    StartDateUtc = now.AddDays(-35),
+                    DueDateUtc = now.AddDays(25),
+                    PaidAtUtc = now.AddDays(-5),
+                    Notes = "Hợp đồng retainer tháng 12, đã thanh toán đợt 1 (40h).",
+                    UpdatedAtUtc = now.AddDays(-2)
+                },
+                new FreelanceContractDeal
+                {
+                    DealCode = "DEAL-2026-003",
+                    ProjectTitle = "Tối ưu PostgreSQL Neon & EF Core Query",
+                    ClientName = "CloudScale Ops",
+                    PlatformSource = "Arbeitnow Live",
+                    PipelineStage = "Invoiced",
+                    BillingModel = "Fixed",
+                    Currency = "USD",
+                    HourlyOrFixedRate = 1150m,
+                    EstimatedHours = 28m,
+                    FxRateToVnd = 25450m,
+                    ContractValueVnd = Math.Round(1150m * 25450m, 0),
+                    InvoicedAmountVnd = Math.Round(1150m * 25450m, 0),
+                    PaidAmountVnd = 0m,
+                    InvoiceNumber = "INV-FL-2026-03",
+                    TaxReserve7PctVnd = Math.Round(1150m * 25450m * 0.07m, 0),
+                    StartDateUtc = now.AddDays(-21),
+                    DueDateUtc = now.AddDays(5),
+                    Notes = "Đã xuất invoice TT78/quốc tế, chờ Wise về tài khoản.",
+                    UpdatedAtUtc = now.AddDays(-1)
+                },
+                new FreelanceContractDeal
+                {
+                    DealCode = "DEAL-2026-004",
+                    ProjectTitle = "E-Commerce Automation Specialist (Shopee / Webhook)",
+                    ClientName = "Mekong Direct Retail",
+                    PlatformSource = "Curated Fallback",
+                    PipelineStage = "Interview",
+                    BillingModel = "Retainer",
+                    Currency = "VND",
+                    HourlyOrFixedRate = 16500000m,
+                    EstimatedHours = 60m,
+                    FxRateToVnd = 1m,
+                    ContractValueVnd = 16500000m,
+                    InvoicedAmountVnd = 0m,
+                    PaidAmountVnd = 0m,
+                    TaxReserve7PctVnd = Math.Round(16500000m * 0.07m, 0),
+                    StartDateUtc = now.AddDays(-5),
+                    DueDateUtc = now.AddDays(30),
+                    Notes = "Phỏng vấn kỹ thuật vòng cuối 20:00 thứ Năm.",
+                    UpdatedAtUtc = now.AddDays(-1)
+                },
+                new FreelanceContractDeal
+                {
+                    DealCode = "DEAL-2026-005",
+                    ProjectTitle = "Freelance Fullstack C# / TypeScript Developer",
+                    ClientName = "FinEdge Solutions",
+                    PlatformSource = "Arbeitnow Live",
+                    PipelineStage = "Applied",
+                    BillingModel = "Hourly",
+                    Currency = "USD",
+                    HourlyOrFixedRate = 36m,
+                    EstimatedHours = 60m,
+                    FxRateToVnd = 25450m,
+                    ContractValueVnd = Math.Round(36m * 60m * 25450m, 0),
+                    TaxReserve7PctVnd = Math.Round(36m * 60m * 25450m * 0.07m, 0),
+                    StartDateUtc = now.AddDays(-3),
+                    DueDateUtc = now.AddDays(40),
+                    Notes = "Đã gửi portfolio hệ thống SaaS .NET 8 + React.",
+                    UpdatedAtUtc = now.AddHours(-12)
+                },
+                new FreelanceContractDeal
+                {
+                    DealCode = "DEAL-2026-006",
+                    ProjectTitle = "React 18 + Vite BI Dashboard Engineer",
+                    ClientName = "Veloce Analytics",
+                    PlatformSource = "Remotive Live",
+                    PipelineStage = "Lead",
+                    BillingModel = "Hourly",
+                    Currency = "USD",
+                    HourlyOrFixedRate = 32m,
+                    EstimatedHours = 50m,
+                    FxRateToVnd = 25450m,
+                    ContractValueVnd = Math.Round(32m * 50m * 25450m, 0),
+                    TaxReserve7PctVnd = Math.Round(32m * 50m * 25450m * 0.07m, 0),
+                    StartDateUtc = now.AddDays(-1),
+                    DueDateUtc = now.AddDays(45),
+                    Notes = "Mục tiêu match 88%, chuẩn bị gửi proposal tối nay.",
+                    UpdatedAtUtc = now.AddHours(-4)
+                }
+            );
+        }
+
+        if (!await db.CashflowEntries.AnyAsync())
+        {
+            var baseMonth = new DateTime(now.Year, now.Month, 1, 8, 0, 0, DateTimeKind.Utc);
+            var entries = new List<CashflowEntry>();
+            decimal[] ptIncome = { 18500000m, 21000000m, 24500000m, 28000000m, 34200000m, 40720000m };
+            decimal[] dsProfit = { 11200000m, 14600000m, 16800000m, 19400000m, 22900000m, 26500000m };
+            decimal[] livingExp = { 13500000m, 14200000m, 14800000m, 15200000m, 15900000m, 16100000m };
+            decimal[] opsExp = { 3200000m, 3800000m, 4100000m, 4500000m, 4900000m, 5200000m };
+            decimal[] taxRes = { 2100000m, 2450000m, 2850000m, 3300000m, 3950000m, 4650000m };
+
+            for (var i = 0; i < 6; i++)
+            {
+                var offset = i - 5;
+                var d = baseMonth.AddMonths(offset);
+                var ym = d.ToString("yyyyMM");
+                var label = d.ToString("MM/yyyy");
+
+                entries.Add(new CashflowEntry
+                {
+                    EntryCode = $"CF-PT-{ym}",
+                    OccurredDate = d.AddDays(4),
+                    EntryType = "Income",
+                    SourceCategory = "PartTimeFreelance",
+                    Title = $"Thu nhập Freelance & Part-time IT tháng {label}",
+                    Counterparty = i >= 4 ? "Nordic SaaS / Saigon Cloud" : "Khách hàng Remote APAC",
+                    Currency = "VND",
+                    OriginalAmount = ptIncome[i],
+                    FxRateToVnd = 1m,
+                    AmountVnd = ptIncome[i],
+                    TaxWithheldVnd = Math.Round(ptIncome[i] * 0.07m, 0),
+                    LinkedReferenceCode = i == 5 ? "DEAL-2026-002" : i == 4 ? "DEAL-2026-001" : "",
+                    Notes = "Quy đổi tỷ giá ngân hàng thực nhận.",
+                    CreatedAtUtc = d.AddDays(4)
+                });
+
+                entries.Add(new CashflowEntry
+                {
+                    EntryCode = $"CF-DS-{ym}",
+                    OccurredDate = d.AddDays(10),
+                    EntryType = "Income",
+                    SourceCategory = "DropshipNetProfit",
+                    Title = $"Lãi ròng TMĐT & Dropship 1688 tháng {label}",
+                    Counterparty = "Shopee / TikTok Shop / Website",
+                    Currency = "VND",
+                    OriginalAmount = dsProfit[i],
+                    FxRateToVnd = 1m,
+                    AmountVnd = dsProfit[i],
+                    TaxWithheldVnd = Math.Round(dsProfit[i] * 0.015m, 0),
+                    Notes = "Đã trừ giá vốn Landed Cost, phí sàn 2026 & Ads.",
+                    CreatedAtUtc = d.AddDays(10)
+                });
+
+                entries.Add(new CashflowEntry
+                {
+                    EntryCode = $"CF-LIV-{ym}",
+                    OccurredDate = d.AddDays(15),
+                    EntryType = "Expense",
+                    SourceCategory = "LivingExpense",
+                    Title = $"Chi phí sinh hoạt & nhà ở tháng {label}",
+                    Counterparty = "Chi tiêu cá nhân",
+                    Currency = "VND",
+                    OriginalAmount = livingExp[i],
+                    FxRateToVnd = 1m,
+                    AmountVnd = livingExp[i],
+                    IsTaxDeductible = false,
+                    Notes = "Tiền nhà, ăn uống, di chuyển.",
+                    CreatedAtUtc = d.AddDays(15)
+                });
+
+                entries.Add(new CashflowEntry
+                {
+                    EntryCode = $"CF-OPS-{ym}",
+                    OccurredDate = d.AddDays(18),
+                    EntryType = "Expense",
+                    SourceCategory = "AdsAndTools",
+                    Title = $"Chi phí Cloud, AI Tools & Dự phòng Ads tháng {label}",
+                    Counterparty = "Render / Neon / Meta / TikTok Ads",
+                    Currency = "VND",
+                    OriginalAmount = opsExp[i],
+                    FxRateToVnd = 1m,
+                    AmountVnd = opsExp[i],
+                    IsTaxDeductible = true,
+                    Notes = "Hóa đơn dịch vụ phục vụ vận hành & test sản phẩm.",
+                    CreatedAtUtc = d.AddDays(18)
+                });
+
+                entries.Add(new CashflowEntry
+                {
+                    EntryCode = $"CF-TAX-{ym}",
+                    OccurredDate = d.AddDays(22),
+                    EntryType = "TaxReserve",
+                    SourceCategory = "TaxReserve2026",
+                    Title = $"Trích lập Quỹ Dự phòng Thuế 2026 tháng {label}",
+                    Counterparty = "TK Dự phòng Thuế NĐ141/NĐ117",
+                    Currency = "VND",
+                    OriginalAmount = taxRes[i],
+                    FxRateToVnd = 1m,
+                    AmountVnd = taxRes[i],
+                    TaxWithheldVnd = taxRes[i],
+                    Notes = "Dự phòng 1.5% hàng hóa + 7% dịch vụ HKD 2026.",
+                    CreatedAtUtc = d.AddDays(22)
+                });
+            }
+
+            db.CashflowEntries.AddRange(entries);
+        }
+
+        if (!await db.OpsAlertRules.AnyAsync())
+        {
+            db.OpsAlertRules.AddRange(
+                new OpsAlertRule
+                {
+                    RuleCode = "RULE_RUNWAY_MIN_6M",
+                    RuleName = "Cảnh báo Runway Cá nhân dưới 6 tháng",
+                    MetricScope = "CashflowRunway",
+                    Comparator = "LT",
+                    ThresholdValue = 6m,
+                    Severity = "Critical",
+                    Channel = "InApp",
+                    IsEnabled = true,
+                    Description = "Đảm bảo quỹ dự phòng đủ chi tiêu tối thiểu 6 tháng liên tục.",
+                    CreatedAtUtc = now.AddDays(-10)
+                },
+                new OpsAlertRule
+                {
+                    RuleCode = "RULE_YTD_TAX_850M",
+                    RuleName = "Ngưỡng doanh thu HKD 2026 chạm 85% mốc 1 tỷ (850tr)",
+                    MetricScope = "TaxThresholdYtd2026",
+                    Comparator = "GTE",
+                    ThresholdValue = 850000000m,
+                    Severity = "Warning",
+                    Channel = "InApp",
+                    IsEnabled = true,
+                    Description = "Chuẩn bị hồ sơ chuyển chế độ kê khai hoặc tối ưu pháp nhân theo NĐ 141/2026.",
+                    CreatedAtUtc = now.AddDays(-9)
+                },
+                new OpsAlertRule
+                {
+                    RuleCode = "RULE_MONTHLY_BURN_CAP",
+                    RuleName = "Kiểm soát Chi tiêu & Vận hành Tháng vượt 25 triệu",
+                    MetricScope = "MonthlyExpenseCap",
+                    Comparator = "GT",
+                    ThresholdValue = 25000000m,
+                    Severity = "Warning",
+                    Channel = "InApp",
+                    IsEnabled = true,
+                    Description = "Cảnh báo khi chi phí sinh hoạt + Ads/Tools trong tháng vượt trần 25.000.000đ.",
+                    CreatedAtUtc = now.AddDays(-7)
+                },
+                new OpsAlertRule
+                {
+                    RuleCode = "RULE_JOB_FAIL_RATE",
+                    RuleName = "Tỷ lệ lỗi Scheduled Jobs vượt 15%",
+                    MetricScope = "JobFailureRate",
+                    Comparator = "GT",
+                    ThresholdValue = 15m,
+                    Severity = "Critical",
+                    Channel = "EmailDryRun",
+                    IsEnabled = true,
+                    Description = "Kiểm tra nhật ký thực thi Job tự động gần nhất để xử lý timeout hoặc API upstream.",
+                    CreatedAtUtc = now.AddDays(-5)
+                },
+                new OpsAlertRule
+                {
+                    RuleCode = "RULE_PIPELINE_STALE",
+                    RuleName = "Lead Freelance chất lượng cao (>=85%) chưa xử lý > 3 tin",
+                    MetricScope = "PipelineStaleLeads",
+                    Comparator = "GT",
+                    ThresholdValue = 3m,
+                    Severity = "Info",
+                    Channel = "InApp",
+                    IsEnabled = true,
+                    Description = "Nhắc đẩy cơ hội Remote Match >= 85% sang Pipeline Hợp đồng để không bỏ lỡ deadline.",
+                    CreatedAtUtc = now.AddDays(-3)
+                }
+            );
+        }
+
+        await db.SaveChangesAsync();
     }
 
     private static EcommerceOrder CreateSeedOrder(

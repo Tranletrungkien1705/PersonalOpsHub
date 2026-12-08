@@ -361,6 +361,26 @@ export default function DashboardPage({ subView, data, onRefresh, onNavigate, no
           </p>
         </div>
         <div className="row">
+          <button
+            type="button"
+            className="btn ghost"
+            onClick={() => api.export.cashflowBiXlsx().catch((err) => notify(err.message, 'err'))}
+          >
+            <Icon name="download" size={14} />
+            <span>Xuất Excel (.xlsx)</span>
+          </button>
+          <button
+            type="button"
+            className="btn ghost"
+            onClick={() => api.export.cashflowBiPdf().catch((err) => notify(err.message, 'err'))}
+          >
+            <Icon name="stickyNote" size={14} />
+            <span>In / Tải PDF</span>
+          </button>
+          <button type="button" className="btn ghost" onClick={() => onNavigate('finance', 'cashflow-bi')}>
+            <Icon name="wallet" size={15} />
+            <span>Cashflow &amp; Runway</span>
+          </button>
           <button type="button" className="btn" onClick={() => onNavigate('dashboard', 'launchpad')}>
             <Icon name="zap" size={15} />
             <span>Mở Chạy nhanh 1 chạm</span>

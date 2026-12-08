@@ -18,17 +18,17 @@ function buildPageTokens(currentPage, totalPages) {
  */
 export default function PaginationBar({
   page = 1,
-  pageSize = 10,
+  pageSize = 15,
   totalItems = 0,
   onPageChange,
   onPageSizeChange,
-  pageSizeOptions = [10, 15, 25, 50],
+  pageSizeOptions = [15, 25, 50],
   itemLabel = 'mục'
 }) {
   const safeTotal = Math.max(0, Number(totalItems) || 0);
   if (safeTotal === 0) return null;
 
-  const safeSize = Math.max(1, Number(pageSize) || 10);
+  const safeSize = Math.max(1, Number(pageSize) || 15);
   const totalPages = Math.max(1, Math.ceil(safeTotal / safeSize));
   const safePage = Math.min(Math.max(1, Number(page) || 1), totalPages);
   const start = (safePage - 1) * safeSize + 1;
@@ -44,7 +44,7 @@ export default function PaginationBar({
     <div className="pagination-bar" role="navigation" aria-label={`Phân trang ${itemLabel}`}>
       <div className="pagination-info">
         <span className="tnum">
-          Hiển thị <strong>{start}–{end}</strong> / <strong>{safeTotal}</strong> {itemLabel}
+          Trang <strong>{safePage} / {totalPages}</strong> · Tổng <strong>{safeTotal}</strong> {itemLabel} ({start}–{end})
         </span>
         {onPageSizeChange && (
           <select

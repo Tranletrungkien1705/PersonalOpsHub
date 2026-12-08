@@ -25,7 +25,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends libfontconfig1 
 ENV ASPNETCORE_ENVIRONMENT=Production
 ENV DOTNET_PROCESSOR_COUNT=1
 ENV DOTNET_GCServer=0
-ENV DOTNET_GCHeapHardLimit=0x16000000
+ENV DOTNET_GCHeapHardLimit=0x10000000
+ENV DOTNET_TieredPGO=0
 ENV DOTNET_hostBuilder__reloadConfigOnChange=false
 
 COPY --from=backend /app/publish ./

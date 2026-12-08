@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Xml;
 using ClosedXML.Excel;
 using Microsoft.AspNetCore.Authentication;
@@ -2864,5 +2865,172 @@ public class PersonalOpsTests
             SqliteConnection.ClearAllPools();
             if (File.Exists(testDbPath)) File.Delete(testDbPath);
         }
+    }
+
+    [Fact]
+    public async Task HealthzEndpoint_Returns200Json_AndDoesNotFallbackToHtml()
+    {
+        var testDbPath = Path.Combine(Path.GetTempPath(), $"personalops_healthz_{Guid.NewGuid():N}.db");
+        try
+        {
+            await using var factory = CreateTestFactory(testDbPath);
+            using var anon = factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false });
+
+            var resp = await anon.GetAsync("/healthz");
+            Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+            Assert.Equal("application/json", resp.Content.Headers.ContentType?.MediaType);
+            var body = await resp.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("healthy", body.GetProperty("status").GetString());
+            Assert.Equal("PersonalOpsHub", body.GetProperty("service").GetString());
+            Assert.True(body.GetProperty("dbReady").GetBoolean());
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (File.Exists(testDbPath)) File.Delete(testDbPath);
+        }
+    }
+
+    [Fact]
+    public async Task FinanceCashflowPipelineAndAlertRules_WorkEndToEndWithBinaryExports()
+    {
+        const string xlsxMime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+        const string pdfMime = "application/pdf";
+
+        var testDbPath = Path.Combine(Path.GetTempPath(), $"personalops_fin_{Guid.NewGuid():N}.db");
+        try
+        {
+            await using var factory = CreateTestFactory(testDbPath);
+            using var admin = await CreateAuthenticatedClientAsync(factory);
+
+            // 1. BI Report & Cashflow CRUD
+            var biResp = await admin.GetAsync("/api/v1/finance/cashflow/bi-report");
+            Assert.Equal(HttpStatusCode.OK, biResp.StatusCode);
+            var bi = await biResp.Content.ReadFromJsonAsync<CashflowBiReportDto>();
+            Assert.NotNull(bi);
+            Assert.True(bi!.TotalPartTimeIncomeVnd > 0);
+            Assert.True(bi.TotalDropshipNetProfitVnd > 0);
+            Assert.True(bi.RunwayMonths > 0);
+            Assert.Equal(6, bi.MonthlySeries.Count);
+
+            var cfCreate = await admin.PostAsJsonAsync("/api/v1/finance/cashflow", new UpsertCashflowEntryRequest
+            {
+                EntryCode = "CF-TEST-BI-01",
+                EntryType = "Income",
+                SourceCategory = "PartTimeFreelance",
+                Title = "Sprint Freelance API Integration",
+                Counterparty = "SG Tech Partner",
+                Currency = "USD",
+                OriginalAmount = 500m,
+                FxRateToVnd = 25000m,
+                TaxWithheldVnd = 875000m
+            });
+            Assert.Equal(HttpStatusCode.Created, cfCreate.StatusCode);
+            var createdEntry = await cfCreate.Content.ReadFromJsonAsync<CashflowEntry>();
+            Assert.NotNull(createdEntry);
+            Assert.Equal(12_500_000m, createdEntry!.AmountVnd);
+
+            // 2. Freelance Contract Pipeline (Convert lead + Advance stage to Paid + Cashflow Auto-sync)
+            var leadsJson = await admin.GetFromJsonAsync<JsonElement>("/api/v1/leads");
+            var firstLeadId = leadsJson[0].GetProperty("id").GetInt32();
+
+            var convertResp = await admin.PostAsync($"/api/v1/finance/pipeline/from-lead/{firstLeadId}", null);
+            Assert.Equal(HttpStatusCode.OK, convertResp.StatusCode);
+            var deal = await convertResp.Content.ReadFromJsonAsync<FreelanceContractDeal>();
+            Assert.NotNull(deal);
+
+            var advResp = await admin.PatchAsJsonAsync($"/api/v1/finance/pipeline/{deal!.Id}/stage", new AdvanceDealStageRequest
+            {
+                PipelineStage = "Paid",
+                InvoiceNumber = "INV-TEST-900",
+                PaidAmountVnd = 22_000_000m,
+                SyncToCashflow = true
+            });
+            Assert.Equal(HttpStatusCode.OK, advResp.StatusCode);
+            var advJson = await advResp.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.True(advJson.GetProperty("cashflowSynced").GetBoolean());
+            Assert.Equal("Paid", advJson.GetProperty("deal").GetProperty("pipelineStage").GetString());
+
+            // Verify 15/25/50 pagination response
+            var pipePaged = await admin.GetFromJsonAsync<JsonElement>("/api/v1/finance/pipeline?page=1&pageSize=15");
+            Assert.Equal(15, pipePaged.GetProperty("pageSize").GetInt32());
+            Assert.True(pipePaged.GetProperty("totalCount").GetInt32() >= 6);
+
+            // 3. Alert Rules CRUD & Live Evaluation
+            var ruleCreate = await admin.PostAsJsonAsync("/api/v1/finance/alert-rules", new UpsertAlertRuleRequest
+            {
+                RuleCode = "RULE-TEST-BURNCAP",
+                RuleName = "Test Monthly Burn Cap",
+                MetricScope = "MonthlyExpenseCap",
+                Comparator = "GT",
+                ThresholdValue = 1000m,
+                Severity = "Warning",
+                Channel = "InApp"
+            });
+            Assert.Equal(HttpStatusCode.Created, ruleCreate.StatusCode);
+
+            var evalResp = await admin.PostAsync("/api/v1/finance/alert-rules/evaluate", null);
+            Assert.Equal(HttpStatusCode.OK, evalResp.StatusCode);
+            var evalJson = await evalResp.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.True(evalJson.GetProperty("evaluatedCount").GetInt32() >= 6);
+
+            // 4. Binary Exports: cashflow-bi.xlsx, cashflow-bi.pdf, jobs.pdf
+            var cfXlsxResp = await admin.GetAsync("/api/v1/export/cashflow-bi.xlsx");
+            Assert.Equal(HttpStatusCode.OK, cfXlsxResp.StatusCode);
+            Assert.Equal(xlsxMime, cfXlsxResp.Content.Headers.ContentType?.MediaType);
+            var cfXlsxBytes = await cfXlsxResp.Content.ReadAsByteArrayAsync();
+            AssertZipMagic(cfXlsxBytes);
+            using (var ms = new MemoryStream(cfXlsxBytes))
+            using (var wb = new XLWorkbook(ms))
+            {
+                Assert.True(wb.Worksheets.Contains("BaoCao_Thang_Runway"));
+                Assert.True(wb.Worksheets.Contains("DongTien_ChiTiet"));
+                Assert.True(wb.Worksheets.Contains("Pipeline_HopDong_Freelance"));
+            }
+
+            var cfPdfResp = await admin.GetAsync("/api/v1/export/cashflow-bi.pdf");
+            Assert.Equal(HttpStatusCode.OK, cfPdfResp.StatusCode);
+            Assert.Equal(pdfMime, cfPdfResp.Content.Headers.ContentType?.MediaType);
+            AssertPdfMagic(await cfPdfResp.Content.ReadAsByteArrayAsync());
+
+            var jobsPdfResp = await admin.GetAsync("/api/v1/export/jobs.pdf");
+            Assert.Equal(HttpStatusCode.OK, jobsPdfResp.StatusCode);
+            Assert.Equal(pdfMime, jobsPdfResp.Content.Headers.ContentType?.MediaType);
+            AssertPdfMagic(await jobsPdfResp.Content.ReadAsByteArrayAsync());
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (File.Exists(testDbPath)) File.Delete(testDbPath);
+        }
+    }
+
+    [Fact]
+    public void PureReactAudit_ZeroIframeZeroHtmlZeroLegacyBrand()
+    {
+        var repoRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
+        var clientSrc = Path.Combine(repoRoot, "clientapp", "src");
+        var wwwroot = Path.Combine(repoRoot, "wwwroot");
+
+        Assert.True(Directory.Exists(clientSrc));
+        var srcFiles = Directory.GetFiles(clientSrc, "*.*", SearchOption.AllDirectories);
+        foreach (var file in srcFiles)
+        {
+            var text = File.ReadAllText(file);
+            Assert.DoesNotContain("<iframe", text, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("idoc" + "net", text, StringComparison.OrdinalIgnoreCase);
+            Assert.False(Regex.IsMatch(text, @"\be-?core\b", RegexOptions.IgnoreCase), $"Found legacy brand in {file}");
+        }
+
+        if (Directory.Exists(wwwroot))
+        {
+            var htmlFiles = Directory.GetFiles(wwwroot, "*.html", SearchOption.AllDirectories);
+            Assert.All(htmlFiles, f => Assert.Equal("index.html", Path.GetFileName(f), StringComparer.OrdinalIgnoreCase));
+        }
+
+        var cshtmlFiles = Directory.GetFiles(repoRoot, "*.cshtml", SearchOption.AllDirectories)
+            .Where(p => !p.Contains("\\obj\\", StringComparison.OrdinalIgnoreCase) && !p.Contains("\\bin\\", StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        Assert.Empty(cshtmlFiles);
     }
 }

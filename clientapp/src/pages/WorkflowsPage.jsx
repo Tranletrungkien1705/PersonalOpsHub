@@ -69,11 +69,11 @@ export default function WorkflowsPage({ subView, notify, onAnyChange }) {
   const [selectedWfLog, setSelectedWfLog] = useState(null);
 
   const [skuPage, setSkuPage] = useState(1);
-  const [skuPageSize, setSkuPageSize] = useState(10);
+  const [skuPageSize, setSkuPageSize] = useState(15);
   const [orderPage, setOrderPage] = useState(1);
-  const [orderPageSize, setOrderPageSize] = useState(10);
+  const [orderPageSize, setOrderPageSize] = useState(15);
   const [wfLogPage, setWfLogPage] = useState(1);
-  const [wfLogPageSize, setWfLogPageSize] = useState(10);
+  const [wfLogPageSize, setWfLogPageSize] = useState(15);
 
   async function loadAll() {
     try {

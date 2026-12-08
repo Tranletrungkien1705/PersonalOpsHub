@@ -130,7 +130,10 @@ public class DashboardController : ControllerBase
                 avgMargin,
                 contactsCount = await _db.CustomerContacts.CountAsync(ct),
                 emailLogsCount = await _db.EmailDeliveryLogs.CountAsync(ct),
-                suppliersCount = await _db.SupplierOffers.CountAsync(ct)
+                suppliersCount = await _db.SupplierOffers.CountAsync(ct),
+                cashflowCount = await _db.CashflowEntries.CountAsync(ct),
+                pipelineDealsCount = await _db.FreelanceContractDeals.CountAsync(ct),
+                alertRulesCount = await _db.OpsAlertRules.CountAsync(r => r.IsEnabled, ct)
             },
             channelStats,
             recentJobLogs,
