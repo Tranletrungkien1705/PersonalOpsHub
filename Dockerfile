@@ -1,4 +1,4 @@
-# Giai đoạn 1: Build Frontend React + Vite -> wwwroot
+# Giai Ä‘oáº¡n 1: Build Frontend React + Vite -> wwwroot
 FROM node:20-alpine AS frontend
 WORKDIR /src/clientapp
 COPY clientapp/package*.json ./
@@ -6,8 +6,8 @@ RUN npm ci --no-audit --no-fund
 COPY clientapp/ ./
 RUN npm run build
 
-# Giai đoạn 2: Build Backend .NET 8 tối ưu RAM cho Render Free (512MB)
-FROM mcr.microsoft.com/dotnet/sdk:8.0 AS backend
+# Giai Ä‘oáº¡n 2: Build Backend .NET 8 tá»‘i Æ°u RAM cho Render Free (512MB)
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS backend
 WORKDIR /src
 COPY PersonalOpsHub.csproj ./
 COPY Platform/VinaCore.Core/VinaCore.Core.csproj ./Platform/VinaCore.Core/
@@ -17,7 +17,7 @@ COPY --from=frontend /src/wwwroot ./wwwroot
 RUN dotnet publish PersonalOpsHub.csproj -c Release -p:LangVersion=12.0 -o /app/publish --no-restore \
     -m:1 /nr:false /p:UseSharedCompilation=false
 
-# Giai đoạn 3: Runtime nhẹ gọn cho Render Free
+# Giai Ä‘oáº¡n 3: Runtime nháº¹ gá»n cho Render Free
 FROM mcr.microsoft.com/dotnet/aspnet:8.0 AS runtime
 WORKDIR /app
 

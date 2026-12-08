@@ -4,16 +4,23 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using PersonalOpsHub.Models;
+using VinaCore.Core.Security;
 
 namespace PersonalOpsHub.Services;
 
 /// <summary>
 /// Dịch vụ xác thực quản trị PersonalOpsHub:
-/// 1) Kiểm tra tài khoản quản trị cấu hình cục bộ (constant-time SHA-256).
+/// 1) Kiểm tra tài khoản quản trị cấu hình cục bộ (constant-time SHA-256) và danh sách Global Admin (PBKDF2-SHA256).
 /// 2) Fallback qua MiniSSO OAuth2 Password Grant (HTTPS an toàn, không ghi log token thô).
 /// </summary>
 public sealed class OpsAuthService
 {
+    private static readonly VinaGlobalAdminRoster GlobalAdmins = new([
+        new VinaGlobalAdminSeed("kientlt59@mmail.com", "Kien Global Admin", "Admin", "$vc-pbkdf2$100000$dmt3FRiboRNLqInIf3DoQA==$9iK5MFY5fVp5ijxPSMGfmzbCkmu4T6NnndvYyV2fAsY="),
+        new VinaGlobalAdminSeed("tltkien1705@gmail.com", "Kien TLT Global Admin", "Admin", "$vc-pbkdf2$100000$7f+lIswwrlQSOJ29Z4qb1Q==$F2PooihFUYRrc3FhqMsR3CMWtNHMjmro5KoXe/G3vh4="),
+        new VinaGlobalAdminSeed("vun75584@gmail.com", "Vu Global Admin", "Admin", "$vc-pbkdf2$100000$aBaMAZw+zARi86K1UDM4Yg==$qLqtZLSSePYqA6TWGAGtUgmIKKTlfmaZwwY4VpR9W2w=")
+    ]);
+
     private readonly IConfiguration _config;
     private readonly IHttpClientFactory _httpFactory;
     private readonly ILogger<OpsAuthService> _logger;
@@ -64,6 +71,18 @@ public sealed class OpsAuthService
                     "LocalAdmin");
                 return (true, principal, session, null);
             }
+        }
+
+        // 1b. Danh sách Global Admin toàn hệ sinh thái (PBKDF2-SHA256 salted, constant-time)
+        var globalAdmin = GlobalAdmins.Authenticate(email, password);
+        if (globalAdmin is not null)
+        {
+            var (principal, session) = BuildAdminPrincipal(
+                globalAdmin.Email,
+                globalAdmin.FullName,
+                globalAdmin.Role,
+                "GlobalAdmin");
+            return (true, principal, session, null);
         }
 
         // 2. Xác thực qua MiniSSO OAuth2 Password Grant (HTTPS only)
