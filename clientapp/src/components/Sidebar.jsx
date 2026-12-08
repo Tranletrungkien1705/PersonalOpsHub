@@ -4,8 +4,10 @@ import Icon from './Icons';
 export default function Sidebar({
   title,
   items,
+  tierGroups = [],
   activeSub,
   onSelectSub,
+  onSelectTierItem,
   collapsed,
   onToggleCollapse,
   footerText,
@@ -16,10 +18,18 @@ export default function Sidebar({
   onSelectTab
 }) {
   const [filter, setFilter] = useState('');
+  const q = filter.trim().toLowerCase();
 
   const filtered = items.filter((item) =>
-    !filter.trim() || item.label.toLowerCase().includes(filter.trim().toLowerCase())
+    !q || item.label.toLowerCase().includes(q)
   );
+
+  const filteredTiers = tierGroups
+    .map((grp) => ({
+      ...grp,
+      items: grp.items.filter((it) => !q || it.label.toLowerCase().includes(q) || grp.label.toLowerCase().includes(q))
+    }))
+    .filter((grp) => grp.items.length > 0);
 
   return (
     <aside className={`ops-sidebar ${collapsed ? 'collapsed' : ''} ${mobileOpen ? 'mobile-open' : ''}`}>
@@ -86,29 +96,66 @@ export default function Sidebar({
       )}
 
       <nav className="ops-subnav" aria-label={title}>
-        {filtered.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            data-subview={item.id}
-            className={`ops-sublink ${activeSub === item.id ? 'active' : ''}`}
-            onClick={() => {
-              onSelectSub(item.id);
-              onCloseMobile?.();
-            }}
-            title={item.label}
-          >
-            <div className="ops-sublink-left">
-              <span className="ops-sublink-ico" aria-hidden="true">
-                <Icon name={item.iconName || 'zap'} size={16} strokeWidth={1.8} />
-              </span>
-              <span className="ops-sublink-label">{item.label}</span>
+        {filteredTiers.length > 0 ? (
+          filteredTiers.map((grp) => (
+            <div key={grp.label} className="ops-tier-group">
+              <div className="ops-tier-label">{grp.label}</div>
+              {grp.items.map((item) => {
+                const isActive = item.tab === activeTab && item.sub === activeSub;
+                return (
+                  <button
+                    key={`${item.tab}-${item.sub}`}
+                    type="button"
+                    data-subview={item.sub}
+                    className={`ops-sublink ${isActive ? 'active' : ''}`}
+                    onClick={() => {
+                      if (onSelectTierItem) onSelectTierItem(item);
+                      else onSelectSub(item.sub);
+                      onCloseMobile?.();
+                    }}
+                    title={item.label}
+                  >
+                    <div className="ops-sublink-left">
+                      <span className="ops-sublink-ico" aria-hidden="true">
+                        <Icon name={item.iconName || 'zap'} size={15} strokeWidth={1.8} />
+                      </span>
+                      <span className="ops-sublink-label">{item.label}</span>
+                    </div>
+                    {item.locked ? (
+                      <span className="ops-sublink-count" title="Đăng nhập Quản trị để mở">🔒</span>
+                    ) : item.count !== undefined ? (
+                      <span className="ops-sublink-count">{item.count}</span>
+                    ) : null}
+                  </button>
+                );
+              })}
             </div>
-            {item.count !== undefined && (
-              <span className="ops-sublink-count">{item.count}</span>
-            )}
-          </button>
-        ))}
+          ))
+        ) : (
+          filtered.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              data-subview={item.id}
+              className={`ops-sublink ${activeSub === item.id ? 'active' : ''}`}
+              onClick={() => {
+                onSelectSub(item.id);
+                onCloseMobile?.();
+              }}
+              title={item.label}
+            >
+              <div className="ops-sublink-left">
+                <span className="ops-sublink-ico" aria-hidden="true">
+                  <Icon name={item.iconName || 'zap'} size={16} strokeWidth={1.8} />
+                </span>
+                <span className="ops-sublink-label">{item.label}</span>
+              </div>
+              {item.count !== undefined && (
+                <span className="ops-sublink-count">{item.count}</span>
+              )}
+            </button>
+          ))
+        )}
       </nav>
 
       {!collapsed && (

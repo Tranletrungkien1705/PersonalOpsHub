@@ -290,6 +290,47 @@ export default function App() {
   const activeSubLabel = activeMenu.items.find((i) => i.id === subView)?.label || activeMenu.items[0]?.label;
   const showLockedGate = authChecked && activeTab !== 'sourcing' && !isAdmin;
 
+  const tierGroups = useMemo(() => ([
+    {
+      label: 'Tầng 1 · Đầu vào & Giá vốn (Input)',
+      items: [
+        { tab: 'sourcing', sub: 'suppliers', label: 'So sánh Giá vốn 1688 / VN', iconName: 'store', count: kpis.suppliersCount || 117 },
+        { tab: 'sourcing', sub: 'market-ops', label: 'Quét Thị trường & Workflow', iconName: 'zap' },
+        { tab: 'jobs', sub: 'macro', label: 'Quét Kinh tế Vĩ mô', iconName: 'globe', locked: !isAdmin },
+        { tab: 'utilities', sub: 'free-apis', label: 'Kho API Miễn phí ($0)', iconName: 'key', count: 12, locked: !isAdmin }
+      ]
+    },
+    {
+      label: 'Tầng 2 · Xử lý NCC, Kho & Đơn COD',
+      items: [
+        { tab: 'sourcing', sub: 'arbitrage', label: 'Lọc Bẫy Đỏ & Chọn NCC', iconName: 'trendingUp' },
+        { tab: 'sourcing', sub: 'pnl-ledger', label: 'Đặt hàng, TQ–VN & Nhập kho', iconName: 'calculator' },
+        { tab: 'sourcing', sub: 'video-studio', label: 'Kịch bản & Video 9:16', iconName: 'play' },
+        { tab: 'workflows', sub: 'studio', label: 'Studio Workflow TMĐT', iconName: 'gitBranch', count: kpis.activeWorkflows, locked: !isAdmin },
+        { tab: 'workflows', sub: 'orders', label: 'Bán hàng & Đơn COD', iconName: 'shoppingBag', count: kpis.pendingOrders, locked: !isAdmin }
+      ]
+    },
+    {
+      label: 'Tầng 3 · TT78, Thuế 2026 & Cảnh báo',
+      items: [
+        { tab: 'sourcing', sub: 'playbooks', label: 'TT78, Thuế 2026 & 35 App', iconName: 'shieldCheck', count: 12 },
+        { tab: 'finance', sub: 'alert-rules', label: 'Quy tắc Cảnh báo & SLA', iconName: 'alertTriangle', count: kpis.alertRulesCount, locked: !isAdmin },
+        { tab: 'jobs', sub: 'scheduler', label: 'Lập lịch Job Tự động', iconName: 'clock', count: kpis.totalJobs, locked: !isAdmin },
+        { tab: 'parttime-email', sub: 'email-campaigns', label: 'Email & Radar Việc làm', iconName: 'mail', count: kpis.emailLogsCount, locked: !isAdmin }
+      ]
+    },
+    {
+      label: 'Tầng 4 · 6 Hũ Dòng tiền, P&L & BI',
+      items: [
+        { tab: 'finance', sub: 'cashflow-bi', label: 'Đối soát 6 Hũ & P&L', iconName: 'wallet', count: kpis.cashflowCount, locked: !isAdmin },
+        { tab: 'finance', sub: 'contract-pipeline', label: 'Pipeline Hợp đồng 6 Chặng', iconName: 'briefcase', count: kpis.pipelineDealsCount, locked: !isAdmin },
+        { tab: 'workflows', sub: 'sku-profit', label: 'Biên ròng SKU & Lãi thật', iconName: 'package', locked: !isAdmin },
+        { tab: 'sourcing', sub: 'validation-14d', label: 'Kế hoạch Test 14 Ngày', iconName: 'listChecks' },
+        { tab: 'dashboard', sub: 'overview', label: 'Tổng quan & Quản trị Rủi ro', iconName: 'dashboard', locked: !isAdmin }
+      ]
+    }
+  ]), [kpis, isAdmin]);
+
   return (
     <div className="ops-shell">
       <Topbar
@@ -315,10 +356,12 @@ export default function App() {
 
       <div className="ops-body">
         <Sidebar
-          title={activeMenu.title}
+          title="Quy trình 4 Tầng"
           items={activeMenu.items}
+          tierGroups={tierGroups}
           activeSub={subView}
           onSelectSub={setSubView}
+          onSelectTierItem={(item) => handleSelectTab(item.tab, item.sub)}
           collapsed={sidebarCollapsed}
           onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
           footerText={health.provider === 'PostgreSQL (Neon)' ? 'Neon Postgres' : 'SQLite Local'}
@@ -414,6 +457,7 @@ export default function App() {
                   <SuppliersSourcingPage
                     subView={subView}
                     onSelectSubView={setSubView}
+                    onNavigateTab={handleSelectTab}
                     notify={notify}
                     onAnyChange={() => (isAdmin ? refreshDashboard(true) : Promise.resolve())}
                     isAdmin={isAdmin}

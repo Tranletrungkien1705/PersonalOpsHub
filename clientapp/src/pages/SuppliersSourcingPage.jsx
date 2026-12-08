@@ -9,6 +9,7 @@ import VideoRenderStudioView from '../components/sourcing/VideoRenderStudioView'
 import SkuAnalysis360Drawer from '../components/sourcing/SkuAnalysis360Drawer';
 import Tt78XmlPreviewModal from '../components/Tt78XmlPreviewModal';
 import { api, fmtMoney } from '../api/client';
+import { VinaWorkflowMap } from '../vinacore-ui';
 
 const CATEGORIES = [
   'Tất cả',
@@ -195,6 +196,7 @@ function getVerdictBadgeClass(verdict) {
 export default function SuppliersSourcingPage({
   subView,
   onSelectSubView,
+  onNavigateTab,
   notify,
   onAnyChange,
   isAdmin = false,
@@ -1581,8 +1583,116 @@ export default function SuppliersSourcingPage({
 
   const offersPool = allOffers.length > 0 ? allOffers : items;
 
+  const activeWorkflowStep =
+    subView === 'arbitrage' ? 'po-b2-red-ocean'
+      : subView === 'pnl-ledger' ? 'po-b3-inbound'
+        : subView === 'market-ops' ? 'po-b4-cod'
+          : subView === 'playbooks' ? 'po-b5-tt78'
+            : subView === 'validation-14d' ? 'po-b7-risk'
+              : 'po-b1-compare';
+
+  const workflowSteps = [
+    {
+      id: 'po-b1-compare',
+      stepNo: 1,
+      phase: 'input',
+      title: 'So sánh Giá vốn 1688/Taobao vs Sàn VN',
+      subtitle: 'Đối chiếu đa nguồn giá xưởng 1688, TikTok Shop, Shopee & Tổng kho VN',
+      role: 'Sourcing',
+      count: summary?.totalOffers ?? items.length,
+      countLabel: 'SKU',
+      status: 'ok',
+      action: () => onSelectSubView?.('suppliers')
+    },
+    {
+      id: 'po-b2-red-ocean',
+      stepNo: 2,
+      phase: 'approve',
+      title: 'Lọc Bẫy Đại Dương Đỏ & Chọn NCC',
+      subtitle: 'Loại mã bẫy giá vốn sát sàn & chốt xưởng Đầu Trâu đạt chuẩn >= 15%',
+      role: 'Quản lý',
+      count: summary?.winnerCount ?? 0,
+      countLabel: 'NÊN LÀM',
+      status: Number(summary?.trapCount || 0) > 0 ? 'warn' : 'ok',
+      action: () => onSelectSubView?.('arbitrage')
+    },
+    {
+      id: 'po-b3-inbound',
+      stepNo: 3,
+      phase: 'process',
+      title: 'Đặt hàng, Vận chuyển TQ–VN & Nhập kho',
+      subtitle: 'Theo dõi lô hàng TQ–VN, thông quan C/O Form E & nhập kho thực tế',
+      role: 'Kho vận',
+      countLabel: 'TQ–VN',
+      status: 'ok',
+      action: () => onSelectSubView?.('pnl-ledger')
+    },
+    {
+      id: 'po-b4-cod',
+      stepNo: 4,
+      phase: 'process',
+      title: 'Vận hành Bán hàng & Theo dõi Đơn COD',
+      subtitle: 'Quét thị trường, đẩy đơn đa kênh & kiểm soát rủi ro hoàn COD',
+      role: 'Bán hàng',
+      countLabel: 'COD',
+      status: 'ok',
+      action: () => {
+        if (isAdmin && onNavigateTab) onNavigateTab('workflows', 'orders');
+        else onSelectSubView?.('market-ops');
+      }
+    },
+    {
+      id: 'po-b5-tt78',
+      stepNo: 5,
+      phase: 'finance',
+      title: 'Hóa đơn TT78/Hilo & Thuế 2026',
+      subtitle: 'Phát hành XML TT78 2.1.0, XAdES-BES & tính 7 chế độ thuế 2026',
+      role: 'Kế toán',
+      countLabel: 'TT78',
+      status: 'ok',
+      action: () => setTt78ModalOpen(true)
+    },
+    {
+      id: 'po-b6-sixjars',
+      stepNo: 6,
+      phase: 'finance',
+      title: 'Đối soát 6 Hũ Dòng tiền & P&L',
+      subtitle: 'Phân bổ 6 Hũ tài chính, dòng tiền thuần & theo dõi số tháng Runway',
+      role: 'Tài chính',
+      countLabel: '6 Hũ',
+      status: 'ok',
+      action: () => {
+        if (isAdmin && onNavigateTab) onNavigateTab('finance', 'cashflow-bi');
+        else onSelectSubView?.('pnl-ledger');
+      }
+    },
+    {
+      id: 'po-b7-risk',
+      stepNo: 7,
+      phase: 'done',
+      title: 'Báo cáo Biên ròng & Quản trị Rủi ro',
+      subtitle: 'Chốt biên ròng sau thuế, kế hoạch test 14 ngày & xuất Excel/PDF',
+      role: 'Chủ shop',
+      count: `${summary?.avgWinnerMarginPct ?? 0}%`,
+      countLabel: 'biên TB',
+      status: 'ok',
+      action: () => {
+        if (isAdmin && onNavigateTab) onNavigateTab('dashboard', 'overview');
+        else onSelectSubView?.('validation-14d');
+      }
+    }
+  ];
+
   return (
     <div>
+      <VinaWorkflowMap
+        title="Luồng Sourcing 1688, Vận hành & Dòng tiền 6 Hũ (7 Bước)"
+        subtitle="Từ So sánh Giá vốn → Lọc Bẫy Đỏ → Nhập kho TQ–VN → Đơn COD → Hóa đơn TT78/Hilo → Đối soát 6 Hũ → Báo cáo Biên ròng."
+        steps={workflowSteps}
+        activeStepId={activeWorkflowStep}
+        onSelectStep={(step) => step?.action?.()}
+      />
+
       {subView === 'pnl-ledger' ? (
         <ShipmentLedgerView
           isAdmin={isAdmin}

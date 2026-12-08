@@ -3,6 +3,7 @@ import KpiCard from '../components/KpiCard';
 import Icon from '../components/Icons';
 import { ChannelRevenueChart, JobWorkflowSparkBars } from '../components/MiniCharts';
 import { api, fmtDate, fmtMoney } from '../api/client';
+import { VinaWorkflowMap } from '../vinacore-ui';
 import { formatJsonPretty, normalizeStepResult, parseJsonArraySafe } from '../utils/safety';
 
 export default function DashboardPage({ subView, data, onRefresh, onNavigate, notify }) {
@@ -348,8 +349,101 @@ export default function DashboardPage({ subView, data, onRefresh, onNavigate, no
     );
   }
 
+  const adminSteps = [
+    {
+      id: 'po-b1-compare',
+      stepNo: 1,
+      phase: 'input',
+      title: 'So sánh Giá vốn 1688/Taobao vs Sàn VN',
+      subtitle: 'Đối chiếu đa nguồn giá xưởng 1688, TikTok Shop & Tổng kho VN',
+      role: 'Sourcing',
+      count: kpis.suppliersCount || 117,
+      countLabel: 'NCC',
+      status: 'ok',
+      action: () => onNavigate('sourcing', 'suppliers')
+    },
+    {
+      id: 'po-b2-red-ocean',
+      stepNo: 2,
+      phase: 'approve',
+      title: 'Lọc Bẫy Đại Dương Đỏ & Chọn NCC',
+      subtitle: 'Loại bỏ bẫy giá vốn & chốt NCC biên ròng >= 15%',
+      role: 'Quản lý',
+      countLabel: 'Chọn NCC',
+      status: 'ok',
+      action: () => onNavigate('sourcing', 'arbitrage')
+    },
+    {
+      id: 'po-b3-inbound',
+      stepNo: 3,
+      phase: 'process',
+      title: 'Đặt hàng, Vận chuyển TQ–VN & Nhập kho',
+      subtitle: 'Quản lý lô vận chuyển TQ–VN, C/O & nhập kho tồn thực',
+      role: 'Kho vận',
+      count: kpis.lowStockCount ?? 0,
+      countLabel: 'tồn thấp',
+      status: Number(kpis.lowStockCount || 0) > 0 ? 'warn' : 'ok',
+      action: () => onNavigate('sourcing', 'pnl-ledger')
+    },
+    {
+      id: 'po-b4-cod',
+      stepNo: 4,
+      phase: 'process',
+      title: 'Vận hành Bán hàng & Theo dõi Đơn COD',
+      subtitle: 'Xử lý đơn hàng đa kênh & kiểm soát đơn hoàn COD',
+      role: 'Bán hàng',
+      count: kpis.pendingOrders ?? 0,
+      countLabel: 'đơn chờ',
+      status: Number(kpis.pendingOrders || 0) > 0 ? 'warn' : 'ok',
+      action: () => onNavigate('workflows', 'orders')
+    },
+    {
+      id: 'po-b5-tt78',
+      stepNo: 5,
+      phase: 'finance',
+      title: 'Hóa đơn TT78/Hilo & Thuế 2026',
+      subtitle: 'Xuất XML TT78 2.1.0, chữ ký XAdES-BES & tính thuế HKD/DN 2026',
+      role: 'Kế toán',
+      countLabel: 'TT78/Hilo',
+      status: 'ok',
+      action: () => onNavigate('sourcing', 'pnl-ledger')
+    },
+    {
+      id: 'po-b6-sixjars',
+      stepNo: 6,
+      phase: 'finance',
+      title: 'Đối soát 6 Hũ Dòng tiền & P&L',
+      subtitle: 'Theo dõi thu chi 6 Hũ, Runway & dòng tiền ròng đa nguồn',
+      role: 'Tài chính',
+      count: kpis.cashflowCount ?? 0,
+      countLabel: 'bút toán',
+      status: 'ok',
+      action: () => onNavigate('finance', 'cashflow-bi')
+    },
+    {
+      id: 'po-b7-risk',
+      stepNo: 7,
+      phase: 'done',
+      title: 'Báo cáo Biên ròng & Quản trị Rủi ro',
+      subtitle: 'Tổng hợp biên ròng, cảnh báo SLA & xuất báo cáo điều hành',
+      role: 'Chủ shop',
+      count: `${kpis.avgMargin ?? 0}%`,
+      countLabel: 'biên TB',
+      status: 'ok',
+      action: () => onNavigate('workflows', 'sku-profit')
+    }
+  ];
+
   return (
     <div data-view="overview">
+      <VinaWorkflowMap
+        title="Luồng Sourcing 1688, Vận hành & Dòng tiền 6 Hũ (7 Bước)"
+        subtitle="Từ So sánh Giá vốn → Lọc Bẫy Đỏ → Nhập kho TQ–VN → Đơn COD → Hóa đơn TT78/Hilo → Đối soát 6 Hũ → Báo cáo Biên ròng."
+        steps={adminSteps}
+        activeStepId="po-b7-risk"
+        onSelectStep={(step) => step?.action?.()}
+      />
+
       <div className="view-header">
         <div>
           <h1 className="view-title">
