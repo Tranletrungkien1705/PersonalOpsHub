@@ -170,41 +170,6 @@ export default function PartTimeEmailPage({ subView, notify, onAnyChange }) {
     }
   }
 
-  async function handlePushLeadToPipeline(lead) {
-    setConvertingLeadId(lead.id);
-    try {
-      const deal = await api.convertLeadToDeal(lead.id);
-      notify(`Đã đẩy "${lead.title}" vào Pipeline Hợp đồng (${deal.dealCode} · ${deal.pipelineStage}).`, 'ok');
-      if (onAnyChange) await onAnyChange();
-    } catch (err) {
-      notify(err.message, 'err');
-    } finally {
-      setConvertingLeadId(null);
-    }
-  }
-
-  async function handleDeleteContact(contact) {
-    try {
-      await api.deleteContact(contact.id);
-      notify(`Đã xóa khách hàng ${contact.fullName}.`, 'ok');
-      if (selectedContact?.id === contact.id) setSelectedContact(null);
-      await loadAll();
-      if (onAnyChange) await onAnyChange();
-    } catch (err) {
-      notify(err.message, 'err');
-    }
-  }
-
-  async function handleDeleteTemplate(tpl) {
-    try {
-      await api.deleteTemplate(tpl.id);
-      notify(`Đã xóa mẫu Email ${tpl.code}.`, 'ok');
-      await loadAll();
-    } catch (err) {
-      notify(err.message, 'err');
-    }
-  }
-
   async function handleRunCampaign(e) {
     e.preventDefault();
     try {
@@ -212,41 +177,6 @@ export default function PartTimeEmailPage({ subView, notify, onAnyChange }) {
       notify(res.summary, res.status === 'Failed' ? 'err' : 'ok');
       await loadAll();
       if (onAnyChange) await onAnyChange();
-    } catch (err) {
-      notify(err.message, 'err');
-    }
-  }
-
-  async function handlePushLeadToPipeline(lead) {
-    setConvertingLeadId(lead.id);
-    try {
-      const deal = await api.convertLeadToDeal(lead.id);
-      notify(`Đã đẩy "${lead.title}" vào Pipeline Hợp đồng (${deal.dealCode} · ${deal.pipelineStage}).`, 'ok');
-      if (onAnyChange) await onAnyChange();
-    } catch (err) {
-      notify(err.message, 'err');
-    } finally {
-      setConvertingLeadId(null);
-    }
-  }
-
-  async function handleDeleteContact(contact) {
-    try {
-      await api.deleteContact(contact.id);
-      notify(`Đã xóa khách hàng ${contact.fullName}.`, 'ok');
-      if (selectedContact?.id === contact.id) setSelectedContact(null);
-      await loadAll();
-      if (onAnyChange) await onAnyChange();
-    } catch (err) {
-      notify(err.message, 'err');
-    }
-  }
-
-  async function handleDeleteTemplate(tpl) {
-    try {
-      await api.deleteTemplate(tpl.id);
-      notify(`Đã xóa mẫu Email ${tpl.code}.`, 'ok');
-      await loadAll();
     } catch (err) {
       notify(err.message, 'err');
     }
@@ -266,81 +196,11 @@ export default function PartTimeEmailPage({ subView, notify, onAnyChange }) {
     }
   }
 
-  async function handlePushLeadToPipeline(lead) {
-    setConvertingLeadId(lead.id);
-    try {
-      const deal = await api.convertLeadToDeal(lead.id);
-      notify(`Đã đẩy "${lead.title}" vào Pipeline Hợp đồng (${deal.dealCode} · ${deal.pipelineStage}).`, 'ok');
-      if (onAnyChange) await onAnyChange();
-    } catch (err) {
-      notify(err.message, 'err');
-    } finally {
-      setConvertingLeadId(null);
-    }
-  }
-
-  async function handleDeleteContact(contact) {
-    try {
-      await api.deleteContact(contact.id);
-      notify(`Đã xóa khách hàng ${contact.fullName}.`, 'ok');
-      if (selectedContact?.id === contact.id) setSelectedContact(null);
-      await loadAll();
-      if (onAnyChange) await onAnyChange();
-    } catch (err) {
-      notify(err.message, 'err');
-    }
-  }
-
-  async function handleDeleteTemplate(tpl) {
-    try {
-      await api.deleteTemplate(tpl.id);
-      notify(`Đã xóa mẫu Email ${tpl.code}.`, 'ok');
-      await loadAll();
-    } catch (err) {
-      notify(err.message, 'err');
-    }
-  }
-
   async function handleSaveTemplate(e) {
     e.preventDefault();
     try {
       await api.saveTemplate(tplForm);
       notify(`Đã lưu mẫu Email ${tplForm.code}.`, 'ok');
-      await loadAll();
-    } catch (err) {
-      notify(err.message, 'err');
-    }
-  }
-
-  async function handlePushLeadToPipeline(lead) {
-    setConvertingLeadId(lead.id);
-    try {
-      const deal = await api.convertLeadToDeal(lead.id);
-      notify(`Đã đẩy "${lead.title}" vào Pipeline Hợp đồng (${deal.dealCode} · ${deal.pipelineStage}).`, 'ok');
-      if (onAnyChange) await onAnyChange();
-    } catch (err) {
-      notify(err.message, 'err');
-    } finally {
-      setConvertingLeadId(null);
-    }
-  }
-
-  async function handleDeleteContact(contact) {
-    try {
-      await api.deleteContact(contact.id);
-      notify(`Đã xóa khách hàng ${contact.fullName}.`, 'ok');
-      if (selectedContact?.id === contact.id) setSelectedContact(null);
-      await loadAll();
-      if (onAnyChange) await onAnyChange();
-    } catch (err) {
-      notify(err.message, 'err');
-    }
-  }
-
-  async function handleDeleteTemplate(tpl) {
-    try {
-      await api.deleteTemplate(tpl.id);
-      notify(`Đã xóa mẫu Email ${tpl.code}.`, 'ok');
       await loadAll();
     } catch (err) {
       notify(err.message, 'err');
@@ -573,6 +433,24 @@ export default function PartTimeEmailPage({ subView, notify, onAnyChange }) {
               <p className="view-subtitle">
                 Chọn mẫu HTML, phân khúc khách hàng, xem trước nội dung đã trộn biến trong sandbox an toàn và thực thi gửi.
               </p>
+            </div>
+            <div className="row">
+              <button
+                type="button"
+                className="btn ghost sm"
+                onClick={() => api.export.cashflowBiXlsx().catch((err) => notify(err.message, 'err'))}
+              >
+                <Icon name="download" size={14} />
+                <span>Xuất Excel (.xlsx)</span>
+              </button>
+              <button
+                type="button"
+                className="btn ghost sm"
+                onClick={() => api.export.cashflowBiPdf().catch((err) => notify(err.message, 'err'))}
+              >
+                <Icon name="stickyNote" size={14} />
+                <span>In / Tải PDF</span>
+              </button>
             </div>
           </div>
 

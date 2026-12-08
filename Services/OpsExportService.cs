@@ -4,19 +4,15 @@ using Microsoft.EntityFrameworkCore;
 using PersonalOpsHub.Data;
 using PersonalOpsHub.Interfaces;
 using PersonalOpsHub.Models;
-using QuestPDF.Fluent;
-using QuestPDF.Helpers;
-using QuestPDF.Infrastructure;
 
 namespace PersonalOpsHub.Services;
 
 /// <summary>
-/// Dịch vụ xuất báo cáo Excel (.xlsx via ClosedXML) và PDF (.pdf via QuestPDF) chuẩn Unicode tiếng Việt,
-/// tương thích Windows &amp; Linux Docker container.
+/// Dịch vụ xuất báo cáo Excel (.xlsx via ClosedXML) và PDF (.pdf via PdfSharpCore) chuẩn Unicode tiếng Việt,
+/// tương thích Windows &amp; Linux Docker container và tối ưu RAM &lt; 256MB cho Render Free.
 /// </summary>
 public sealed class OpsExportService
 {
-    private static readonly string PdfFont = OperatingSystem.IsLinux() ? "DejaVu Sans" : "Arial";
     private static readonly CultureInfo ViCulture = CultureInfo.GetCultureInfo("vi-VN");
 
     private const string BrandTeal = "#0F766E";
@@ -32,11 +28,6 @@ public sealed class OpsExportService
     private readonly SourcingIntelligenceService _intelligence;
     private readonly IShipmentLedgerService _ledger;
     private readonly CashflowBiService _cashflowBi;
-
-    static OpsExportService()
-    {
-        QuestPDF.Settings.License = LicenseType.Community;
-    }
 
     public OpsExportService(
         AppDbContext db,
@@ -303,251 +294,122 @@ public sealed class OpsExportService
         var sixPlatforms = GetSixPlatforms(dto);
         var ma = dto.MultiAngle;
 
-        var doc = Document.Create(container =>
+        using var pdf = new PdfLayoutWriter(
+            topLabel: "BÁO CÁO PHÂN TÍCH SKU 360°",
+            title: $"{dto.SkuCode} · {dto.ProductName}",
+            subtitle: $"Tỷ giá: {options.CnyRate:N0}đ/¥ · {FormatModeLabel(options.Mode)} · {FormatChannelLabel(options.Channel)} · Hoàn COD: {options.ReturnRatePct:0.#}%",
+            metaRight:
+            [
+                $"Ngành: {dto.Category}",
+                $"Ngày xuất: {DateTime.UtcNow.AddHours(7):dd/MM/yyyy}"
+            ],
+            footerLeft: "PersonalOps Hub · Báo cáo Phân tích SKU 360°",
+            landscape: false,
+            badgeText: dto.IsRedOceanTrap ? $"{dto.Verdict} · BẪY ĐỎ" : dto.Verdict);
+
+        pdf.AddBulletBox("THÔNG TIN NGUỒN HÀNG & KẾT LUẬN HỆ THỐNG", [
+            $"Ngành hàng: {dto.Category} ({dto.SubNiche}) | Nguồn: {dto.SourcePlatform} · {dto.SupplierName} ({dto.BadgeTier}, {dto.TrustScore:0.0}★) | MOQ: {dto.Moq} · {dto.WeightKg:0.###} kg",
+            $"Kết luận hệ thống: {dto.VerdictReason}"
+        ], tone: dto.IsRedOceanTrap ? "danger" : "teal");
+
+        pdf.AddKpiRow([
+            ("Giá vốn về tay", FormatVnd(dto.ActiveLandedCostVnd), $"Lẻ: {FormatVnd(dto.LandedCostRetailVnd)} | Lô: {FormatVnd(dto.LandedCostBulkVnd)}", "teal"),
+            ("Giá mục tiêu & Hệ số", FormatVnd(dto.TargetSalePriceVnd), $"Hệ số x{dto.PriceMultiple:0.00} · TT: {FormatVnd(dto.MarketPriceTikTokVn)}", "slate"),
+            ("Lãi ròng & Biên ròng", FormatVnd(dto.NetProfitVnd), $"Ròng: {dto.NetMarginPct:0.0}% · Gộp: {dto.GrossMarginPct:0.0}%", dto.NetProfitVnd >= 0 ? "ok" : "danger"),
+            ("Phí sàn & Hao hụt hoàn", $"-{FormatVnd(dto.ReturnLossPerOrderVnd)}/đơn", $"Sàn: {dto.PlatformFeePctApplied:0.#}% + {FormatVnd(dto.FixedOrderFeeVnd)}", "warn")
+        ]);
+
+        pdf.AddSectionHeading("1. Bảng Đối chiếu 6 Sàn TMĐT & Nguồn hàng");
+        pdf.AddTable(
+            headers: ["Nền tảng", "Vai trò", "Giá ước tính", "Giao & Tin cậy", "Ghi chú"],
+            weights: [1.8f, 1.4f, 1.1f, 1.3f, 2.4f],
+            rows: sixPlatforms.Select(p => (IReadOnlyList<string>)
+            [
+                p.PlatformName,
+                p.RoleLabel,
+                FormatVnd(p.EstimatedPriceVnd),
+                $"{p.LeadTimeLabel} / {p.TrustLevel}",
+                p.Note
+            ]).ToList(),
+            rightAlign: [false, false, true, false, false]);
+
+        pdf.AddSectionHeading("2. Ma trận 4 Kịch bản P&L (Bán lẻ · Combo · Lô C/O Form E · B2B)");
+        pdf.AddTable(
+            headers: ["Kịch bản", "SL", "Giá vốn/sp", "Doanh thu/đơn", "Phí + Ads + Hoàn", "Lãi ròng/đơn", "Biên / KQ"],
+            weights: [2.0f, 0.6f, 1.1f, 1.1f, 1.2f, 1.1f, 1.1f],
+            rows: ma.Scenarios.Select(s => (IReadOnlyList<string>)
+            [
+                $"{s.Title} — {s.KeyInsight}",
+                s.PackSize.ToString(ViCulture),
+                FormatVnd(s.UnitLandedCostVnd),
+                FormatVnd(s.SalePriceVnd),
+                FormatVnd(s.PlatformAndAdsCostVnd + s.ReturnLossVnd),
+                FormatVnd(s.NetProfitPerOrderVnd),
+                $"{s.NetMarginPct:0.0}% · {s.Verdict}"
+            ]).ToList(),
+            rightAlign: [false, true, true, true, true, true, false]);
+
+        pdf.AddSectionHeading("3. Đối thủ Định danh tại Thị trường Việt Nam");
+        pdf.AddTable(
+            headers: ["Đối thủ & Kênh", "Dải giá & Quy cách", "Sức cầu/tháng", "Điểm mạnh đối thủ", "Khe hở phản công"],
+            weights: [1.5f, 1.3f, 1.2f, 1.8f, 2.0f],
+            rows: ma.Competitors.Select(c => (IReadOnlyList<string>)
+            [
+                $"{c.CompetitorName} ({c.Channel})",
+                $"{c.PriceRangeLabel} | QC: {c.TypicalPackSize}",
+                c.MonthlyDemandSignal,
+                c.EdgeOverUs,
+                c.WeaknessToExploit
+            ]).ToList());
+
+        pdf.AddSectionHeading("4. Phản biện Bull / Bear & Điểm nghẽn Đánh giá 1–2★");
+        var bullLines = ma.BullCase.Select(pt => $"• {pt}").ToList();
+        if (!string.IsNullOrWhiteSpace(ma.GoCriteria)) bullLines.Add($"Tiêu chí Go: {ma.GoCriteria}");
+        var bearLines = ma.BearCase.Select(pt => $"• {pt}").ToList();
+        if (!string.IsNullOrWhiteSpace(ma.StopLossCriteria)) bearLines.Add($"Cắt lỗ: {ma.StopLossCriteria}");
+        pdf.AddTwoColumnInfoBoxes(
+            "KỊCH BẢN TÍCH CỰC (BULL CASE)", bullLines,
+            "RỦI RO CẦN CHẶN (BEAR CASE)", bearLines,
+            leftTone: "ok", rightTone: "danger");
+
+        if (ma.BuyerPainPoints.Count > 0)
         {
-            container.Page(page =>
-            {
-                ConfigureA4Page(page);
+            pdf.AddTable(
+                headers: ["Phàn nàn 1–2★ thực tế của khách VN", "Tần suất", "Giải pháp phản công thắng đối thủ"],
+                weights: [2.1f, 1.1f, 2.4f],
+                rows: ma.BuyerPainPoints.Select(pp => (IReadOnlyList<string>)
+                [
+                    pp.Complaint,
+                    pp.FrequencyLabel,
+                    pp.WinningCounterMove
+                ]).ToList());
+        }
 
-                page.Header().Column(col =>
-                {
-                    col.Item().Background(BrandTeal).Padding(12).Row(row =>
-                    {
-                        row.RelativeItem().Column(left =>
-                        {
-                            left.Item().Text("BÁO CÁO PHÂN TÍCH SKU 360°").Bold().FontSize(14).FontColor(Colors.White);
-                            left.Item().PaddingTop(2).Text($"{dto.SkuCode} · {dto.ProductName}").SemiBold().FontSize(10.5f).FontColor("#CCFBF1");
-                            left.Item().PaddingTop(2).Text($"Tỷ giá: {options.CnyRate:N0}đ/¥ · {FormatModeLabel(options.Mode)} · {FormatChannelLabel(options.Channel)} · Hoàn COD: {options.ReturnRatePct:0.#}%").FontSize(8.5f).FontColor("#E2E8F0");
-                        });
-                        row.ConstantItem(135).AlignRight().AlignMiddle().Column(right =>
-                        {
-                            var badgeBg = dto.Verdict == "NÊN LÀM" ? "#059669" : dto.Verdict == "COMBO / GOM LÔ" ? "#D97706" : "#DC2626";
-                            right.Item().Background(badgeBg).PaddingVertical(5).PaddingHorizontal(10).AlignCenter()
-                                .Text(dto.Verdict).Bold().FontSize(10).FontColor(Colors.White);
-                            if (dto.IsRedOceanTrap)
-                            {
-                                right.Item().PaddingTop(4).Background("#991B1B").PaddingVertical(3).PaddingHorizontal(8).AlignCenter()
-                                    .Text("BẪY ĐẠI DƯƠNG ĐỎ").Bold().FontSize(7.5f).FontColor(Colors.White);
-                            }
-                        });
-                    });
-                });
+        pdf.AddSectionHeading("5. Pháp lý Nhập khẩu, HS Code, QCVN & Biểu phí Sàn 2026");
+        pdf.AddBulletBox(string.Empty, [
+            $"• HS Code tham chiếu: {ma.ComplianceOps.HsCodeHint}",
+            $"• Thuế NK MFN vs C/O Form E: {ma.ComplianceOps.ImportDutyMfnVsFormE}",
+            $"• Kiểm tra chuyên ngành QCVN: {ma.ComplianceOps.SpecializedInspection}",
+            $"• Phí Shopee 2026: {ma.ComplianceOps.ShopeeFee2026}",
+            $"• Phí TikTok Shop 2026: {ma.ComplianceOps.TikTokFee2026}",
+            $"• Phí Lazada 2026: {ma.ComplianceOps.LazadaFee2026}",
+            $"• Dải hoàn COD đặc trưng: {ma.ComplianceOps.TypicalCodReturnBand} | {ma.ComplianceOps.PackagingAndWarrantyNote}"
+        ], tone: "slate");
 
-                page.Content().PaddingTop(10).Column(col =>
-                {
-                    col.Spacing(10);
+        pdf.AddSectionHeading("6. Chiến lược Cost-Down, Combo B2B & Tìm nguồn 1688");
+        var costLines = new List<string>
+        {
+            $"• Chiến lược hạ giá vốn: {(string.IsNullOrWhiteSpace(dto.CostDownStrategy) ? "Đàm phán OEM trắng bỏ hộp màu, gom lô >500kg C/O Form E." : dto.CostDownStrategy)}",
+            $"• Ý tưởng Combo / B2B: {(string.IsNullOrWhiteSpace(dto.ComboIdea) ? "Ghép Combo 2–3 món cùng xưởng nâng AOV > 250.000đ." : dto.ComboIdea)}",
+            $"• Từ khóa 1688: {(string.IsNullOrWhiteSpace(dto.SearchKeywordCn) ? "—" : dto.SearchKeywordCn)}"
+        };
+        if (!string.IsNullOrWhiteSpace(dto.Notes))
+        {
+            costLines.Add($"• Ghi chú kiểm định: {dto.Notes}");
+        }
+        pdf.AddBulletBox(string.Empty, costLines, tone: "teal");
 
-                    // Meta & Verdict Reason
-                    col.Item().Border(0.75f).BorderColor(BrandBorder).Background(BrandTealSoft).Padding(8).Column(c =>
-                    {
-                        c.Item().Text(t =>
-                        {
-                            t.Span("Ngành hàng: ").Bold();
-                            t.Span($"{dto.Category} ({dto.SubNiche})  |  ");
-                            t.Span("Nguồn: ").Bold();
-                            t.Span($"{dto.SourcePlatform} · {dto.SupplierName} ({dto.BadgeTier}, {dto.TrustScore:0.0}★)  |  ");
-                            t.Span("MOQ: ").Bold();
-                            t.Span($"{dto.Moq} · {dto.WeightKg:0.###} kg");
-                        });
-                        c.Item().PaddingTop(3).Text(t =>
-                        {
-                            t.Span("Kết luận hệ thống: ").Bold().FontColor(BrandTeal);
-                            t.Span(dto.VerdictReason);
-                        });
-                    });
-
-                    // 4 KPI Cards
-                    col.Item().Row(row =>
-                    {
-                        row.Spacing(8);
-                        RenderPdfKpiCard(row, "Giá vốn về tay (Active)", FormatVnd(dto.ActiveLandedCostVnd),
-                            $"Lẻ: {FormatVnd(dto.LandedCostRetailVnd)} | Lô: {FormatVnd(dto.LandedCostBulkVnd)}", BrandTeal);
-                        RenderPdfKpiCard(row, "Giá bán mục tiêu & Hệ số", FormatVnd(dto.TargetSalePriceVnd),
-                            $"Hệ số x{dto.PriceMultiple:0.00} · Thị trường: {FormatVnd(dto.MarketPriceTikTokVn)}", "#0284C7");
-                        RenderPdfKpiCard(row, "Lãi ròng & Biên ròng", FormatVnd(dto.NetProfitVnd),
-                            $"Biên ròng: {dto.NetMarginPct:0.0}% · Biên gộp: {dto.GrossMarginPct:0.0}%",
-                            dto.NetProfitVnd >= 0 ? "#059669" : "#DC2626");
-                        RenderPdfKpiCard(row, "Phí sàn & Hao hụt hoàn", $"-{FormatVnd(dto.ReturnLossPerOrderVnd)}/đơn",
-                            $"Phí sàn: {dto.PlatformFeePctApplied:0.#}% + {FormatVnd(dto.FixedOrderFeeVnd)}", "#D97706");
-                    });
-
-                    // Section 1: 6-Platform Comparison
-                    col.Item().Column(sec =>
-                    {
-                        sec.Item().PaddingBottom(4).Text("1. Bảng Đối chiếu 6 Sàn TMĐT & Nguồn hàng").Bold().FontSize(11).FontColor(BrandTeal);
-                        sec.Item().Table(table =>
-                        {
-                            table.ColumnsDefinition(c =>
-                            {
-                                c.RelativeColumn(1.8f);
-                                c.RelativeColumn(1.4f);
-                                c.RelativeColumn(1.1f);
-                                c.RelativeColumn(1.2f);
-                                c.RelativeColumn(2.4f);
-                            });
-                            RenderTableHeader(table, "Nền tảng", "Vai trò", "Giá ước tính", "Thời gian & Tin cậy", "Ghi chú");
-                            for (var i = 0; i < sixPlatforms.Count; i++)
-                            {
-                                var p = sixPlatforms[i];
-                                var bg = i % 2 == 1 ? ZebraBg : WhiteBg;
-                                RenderTableCell(table, p.PlatformName, bg, bold: true);
-                                RenderTableCell(table, p.RoleLabel, bg);
-                                RenderTableCell(table, FormatVnd(p.EstimatedPriceVnd), bg, alignRight: true, bold: true);
-                                RenderTableCell(table, $"{p.LeadTimeLabel}\n{p.TrustLevel}", bg);
-                                RenderTableCell(table, p.Note, bg);
-                            }
-                        });
-                    });
-
-                    // Section 2: 4 P&L Scenarios
-                    col.Item().Column(sec =>
-                    {
-                        sec.Item().PaddingBottom(4).Text("2. Ma trận 4 Kịch bản P&L (Bán lẻ · Combo · Lô C/O Form E · B2B)").Bold().FontSize(11).FontColor(BrandTeal);
-                        sec.Item().Table(table =>
-                        {
-                            table.ColumnsDefinition(c =>
-                            {
-                                c.RelativeColumn(2.0f);
-                                c.RelativeColumn(0.7f);
-                                c.RelativeColumn(1.1f);
-                                c.RelativeColumn(1.1f);
-                                c.RelativeColumn(1.2f);
-                                c.RelativeColumn(1.1f);
-                                c.RelativeColumn(1.1f);
-                            });
-                            RenderTableHeader(table, "Kịch bản", "SL", "Giá vốn/sp", "Doanh thu/đơn", "Phí & Ads + Hoàn", "Lãi ròng/đơn", "Biên / Kết luận");
-                            for (var i = 0; i < ma.Scenarios.Count; i++)
-                            {
-                                var s = ma.Scenarios[i];
-                                var bg = i % 2 == 1 ? ZebraBg : WhiteBg;
-                                RenderTableCell(table, $"{s.Title}\n{s.KeyInsight}", bg);
-                                RenderTableCell(table, s.PackSize.ToString(ViCulture), bg, alignRight: true);
-                                RenderTableCell(table, FormatVnd(s.UnitLandedCostVnd), bg, alignRight: true);
-                                RenderTableCell(table, FormatVnd(s.SalePriceVnd), bg, alignRight: true);
-                                RenderTableCell(table, FormatVnd(s.PlatformAndAdsCostVnd + s.ReturnLossVnd), bg, alignRight: true);
-                                RenderTableCell(table, FormatVnd(s.NetProfitPerOrderVnd), bg, alignRight: true, bold: true,
-                                    color: s.NetProfitPerOrderVnd >= 0 ? "#059669" : "#DC2626");
-                                RenderTableCell(table, $"{s.NetMarginPct:0.0}%\n{s.Verdict}", bg, bold: true);
-                            }
-                        });
-                    });
-
-                    // Section 3: Named VN Competitors
-                    col.Item().Column(sec =>
-                    {
-                        sec.Item().PaddingBottom(4).Text("3. Đối thủ Định danh tại Thị trường Việt Nam").Bold().FontSize(11).FontColor(BrandTeal);
-                        sec.Item().Table(table =>
-                        {
-                            table.ColumnsDefinition(c =>
-                            {
-                                c.RelativeColumn(1.5f);
-                                c.RelativeColumn(1.3f);
-                                c.RelativeColumn(1.2f);
-                                c.RelativeColumn(1.8f);
-                                c.RelativeColumn(2.0f);
-                            });
-                            RenderTableHeader(table, "Đối thủ & Kênh", "Dải giá & Quy cách", "Sức cầu/tháng", "Điểm mạnh đối thủ", "Khe hở để đánh thắng");
-                            for (var i = 0; i < ma.Competitors.Count; i++)
-                            {
-                                var comp = ma.Competitors[i];
-                                var bg = i % 2 == 1 ? ZebraBg : WhiteBg;
-                                RenderTableCell(table, $"{comp.CompetitorName}\n({comp.Channel})", bg, bold: true);
-                                RenderTableCell(table, $"{comp.PriceRangeLabel}\nQuy cách: {comp.TypicalPackSize}", bg);
-                                RenderTableCell(table, comp.MonthlyDemandSignal, bg);
-                                RenderTableCell(table, comp.EdgeOverUs, bg);
-                                RenderTableCell(table, comp.WeaknessToExploit, bg);
-                            }
-                        });
-                    });
-
-                    // Section 4: Bull/Bear & 1-2 Star Pain Points
-                    col.Item().Column(sec =>
-                    {
-                        sec.Item().PaddingBottom(4).Text("4. Phản biện Bull / Bear & Điểm nghẽn Đánh giá 1–2★").Bold().FontSize(11).FontColor(BrandTeal);
-                        sec.Item().Row(row =>
-                        {
-                            row.Spacing(8);
-                            row.RelativeItem().Border(0.75f).BorderColor("#BBF7D0").Background("#F0FDF4").Padding(8).Column(b =>
-                            {
-                                b.Item().Text("KỊCH BẢN TÍCH CỰC (BULL CASE)").Bold().FontSize(9).FontColor("#065F46");
-                                foreach (var pt in ma.BullCase)
-                                {
-                                    b.Item().PaddingTop(3).Text($"• {pt}").FontSize(8.8f);
-                                }
-                                if (!string.IsNullOrWhiteSpace(ma.GoCriteria))
-                                {
-                                    b.Item().PaddingTop(4).Text($"Tiêu chí Go: {ma.GoCriteria}").SemiBold().FontSize(8.5f).FontColor("#047857");
-                                }
-                            });
-                            row.RelativeItem().Border(0.75f).BorderColor("#FECACA").Background("#FEF2F2").Padding(8).Column(b =>
-                            {
-                                b.Item().Text("RỦI RO CẦN CHẶN (BEAR CASE)").Bold().FontSize(9).FontColor("#991B1B");
-                                foreach (var pt in ma.BearCase)
-                                {
-                                    b.Item().PaddingTop(3).Text($"• {pt}").FontSize(8.8f);
-                                }
-                                if (!string.IsNullOrWhiteSpace(ma.StopLossCriteria))
-                                {
-                                    b.Item().PaddingTop(4).Text($"Cắt lỗ: {ma.StopLossCriteria}").SemiBold().FontSize(8.5f).FontColor("#B91C1C");
-                                }
-                            });
-                        });
-
-                        if (ma.BuyerPainPoints.Count > 0)
-                        {
-                            sec.Item().PaddingTop(6).Table(table =>
-                            {
-                                table.ColumnsDefinition(c =>
-                                {
-                                    c.RelativeColumn(2.1f);
-                                    c.RelativeColumn(1.1f);
-                                    c.RelativeColumn(2.4f);
-                                });
-                                RenderTableHeader(table, "Phàn nàn 1–2★ thực tế của khách VN", "Tần suất", "Giải pháp phản công thắng đối thủ");
-                                for (var i = 0; i < ma.BuyerPainPoints.Count; i++)
-                                {
-                                    var pp = ma.BuyerPainPoints[i];
-                                    var bg = i % 2 == 1 ? ZebraBg : WhiteBg;
-                                    RenderTableCell(table, pp.Complaint, bg);
-                                    RenderTableCell(table, pp.FrequencyLabel, bg, bold: true);
-                                    RenderTableCell(table, pp.WinningCounterMove, bg);
-                                }
-                            });
-                        }
-                    });
-
-                    // Section 5: Compliance / HS Code / 2026 Platform Fees
-                    col.Item().Border(0.75f).BorderColor(BrandBorder).Padding(8).Column(sec =>
-                    {
-                        sec.Item().PaddingBottom(4).Text("5. Pháp lý Nhập khẩu, HS Code, QCVN & Biểu phí Sàn 2026").Bold().FontSize(11).FontColor(BrandTeal);
-                        sec.Item().Text(t => { t.Span("• HS Code tham chiếu: ").Bold(); t.Span(ma.ComplianceOps.HsCodeHint); });
-                        sec.Item().PaddingTop(2).Text(t => { t.Span("• Thuế NK MFN vs C/O Form E: ").Bold(); t.Span(ma.ComplianceOps.ImportDutyMfnVsFormE); });
-                        sec.Item().PaddingTop(2).Text(t => { t.Span("• Kiểm tra chuyên ngành QCVN: ").Bold(); t.Span(ma.ComplianceOps.SpecializedInspection); });
-                        sec.Item().PaddingTop(2).Text(t => { t.Span("• Phí Shopee 2026: ").Bold(); t.Span(ma.ComplianceOps.ShopeeFee2026); });
-                        sec.Item().PaddingTop(2).Text(t => { t.Span("• Phí TikTok Shop 2026: ").Bold(); t.Span(ma.ComplianceOps.TikTokFee2026); });
-                        sec.Item().PaddingTop(2).Text(t => { t.Span("• Phí Lazada 2026: ").Bold(); t.Span(ma.ComplianceOps.LazadaFee2026); });
-                        sec.Item().PaddingTop(2).Text(t => { t.Span("• Dải hoàn COD đặc trưng: ").Bold(); t.Span($"{ma.ComplianceOps.TypicalCodReturnBand} | {ma.ComplianceOps.PackagingAndWarrantyNote}"); });
-                    });
-
-                    // Section 6: Cost-Down Strategy & Combo
-                    col.Item().Border(0.75f).BorderColor(BrandBorder).Background(BrandTealSoft).Padding(8).Column(sec =>
-                    {
-                        sec.Item().PaddingBottom(4).Text("6. Chiến lược Cost-Down, Combo B2B & Tìm nguồn 1688").Bold().FontSize(11).FontColor(BrandTeal);
-                        sec.Item().Text(t => { t.Span("• Chiến lược hạ giá vốn: ").Bold(); t.Span(string.IsNullOrWhiteSpace(dto.CostDownStrategy) ? "Đàm phán OEM trắng bỏ hộp màu, gom lô >500kg C/O Form E." : dto.CostDownStrategy); });
-                        sec.Item().PaddingTop(2).Text(t => { t.Span("• Ý tưởng Combo / B2B: ").Bold(); t.Span(string.IsNullOrWhiteSpace(dto.ComboIdea) ? "Ghép Combo 2–3 món cùng xưởng nâng AOV > 250.000đ." : dto.ComboIdea); });
-                        sec.Item().PaddingTop(2).Text(t => { t.Span("• Từ khóa 1688: ").Bold(); t.Span(string.IsNullOrWhiteSpace(dto.SearchKeywordCn) ? "—" : dto.SearchKeywordCn); });
-                        if (!string.IsNullOrWhiteSpace(dto.Notes))
-                        {
-                            sec.Item().PaddingTop(2).Text(t => { t.Span("• Ghi chú kiểm định: ").Bold(); t.Span(dto.Notes); });
-                        }
-                    });
-                });
-
-                RenderPdfFooter(page, "PersonalOps Hub · Báo cáo Phân tích SKU 360°");
-            });
-        });
-
-        return doc.GeneratePdf();
+        return pdf.Build();
     }
 
     // ═══════════════════════════════════════════════════════════════════════════
@@ -794,208 +656,112 @@ public sealed class OpsExportService
         var cmp = _ledger.CompareAllRegimes(BuildSimRequestFromBatch(batch));
         var bd = batch.Breakdown;
 
-        var doc = Document.Create(container =>
+        using var pdf = new PdfLayoutWriter(
+            topLabel: "PHIẾU QUYẾT TOÁN LÔ HÀNG, P&L 7 CHẾ ĐỘ THUẾ 2026 & BÚT TOÁN KÉP",
+            title: $"{batch.BatchCode} · {batch.SkuCode} · {batch.ProductName}",
+            subtitle: $"NCC: {batch.SupplierName} · HS Code: {batch.HsCode} · {batch.ImportMode} · Chặng {batch.CurrentStage}/7",
+            metaRight:
+            [
+                batch.HasCoFormE ? "C/O Form E · NK 0%" : "MFN · Không C/O",
+                $"SLA: {batch.SlaStatus}"
+            ],
+            footerLeft: "PersonalOps Hub · Phiếu Quyết toán Lô hàng & Thuế 2026",
+            landscape: false,
+            badgeText: batch.HasCoFormE ? "C/O Form E 0%" : "MFN");
+
+        pdf.AddBulletBox("THÔNG TIN PHÁP LÝ & SẢN LƯỢNG LÔ HÀNG", [
+            $"Chế độ thuế áp dụng: {bd.TaxRegimeLabel} ({bd.TaxLawReference})",
+            $"Sản lượng: Đặt {batch.QuantityOrdered:N0} · Thực nhập {batch.QuantityReceived:N0} · Đã bán {batch.QuantitySold:N0} · Lỗi {batch.QuantityDamaged:N0} · Tồn khả dụng {batch.StockAvailable:N0} sp"
+        ], tone: "teal");
+
+        pdf.AddKpiRow([
+            ("Tổng vốn Landed Cost", FormatVnd(bd.TotalLandedBatchCostVnd), $"Giá vốn/sp: {FormatVnd(bd.LandedCostPerUnitVnd)} ({bd.SellableUnits:N0} sp)", "teal"),
+            ("Doanh thu dự kiến", FormatVnd(bd.ProjectedRevenueVnd), $"Giá bán: {FormatVnd(batch.ExpectedUnitSalePriceVnd)} · Thu: {FormatVnd(bd.RealizedRevenueVnd)}", "slate"),
+            ("Tổng thuế phải nộp", FormatVnd(bd.TotalTaxPayableVnd), $"Tiết kiệm C/O Form E: {FormatVnd(bd.CoFormEDutySavingsVnd)}", "warn"),
+            ("Lãi ròng sau thuế", FormatVnd(bd.NetProfitAfterTaxVnd), $"Biên: {bd.NetMarginAfterTaxPct:0.0}% · ROI: {bd.RoiPct:0.0}% · HV: {bd.BreakEvenUnits:N0}sp", bd.NetProfitAfterTaxVnd >= 0 ? "ok" : "danger")
+        ]);
+
+        var waterfallRows = new (string LLabel, decimal LVal, string RLabel, decimal RVal)[]
         {
-            container.Page(page =>
+            ($"Tiền hàng xưởng ({batch.QuantityOrdered:N0} x ¥{batch.FactoryUnitPriceCny:0.##})", bd.FactoryTotalVnd, "Doanh thu dự kiến (gồm VAT)", bd.ProjectedRevenueVnd),
+            ("Cước nội địa TQ + Quốc tế", bd.DomesticCnFreightVnd + bd.InternationalFreightVnd, "Doanh thu thuần (ex-VAT)", bd.NetRevenueExVatVnd),
+            ("Trị giá CIF tính thuế", bd.CifValueVnd, "Giá vốn hàng bán (COGS ex-VAT)", bd.CogsExVatVnd),
+            ($"Thuế NK ({(batch.HasCoFormE ? "0% C/O Form E" : $"{batch.ImportDutyRatePct:0.#}%")})", bd.ImportDutyVnd, $"Phí sàn TMĐT ({batch.PlatformFeePct:0.#}%)", bd.PlatformFeeVnd),
+            ($"Thuế GTGT khâu NK ({batch.ImportVatRatePct:0.#}%)", bd.ImportVatVnd, "Ngân sách Quảng cáo / Affiliate", bd.AdsCostVnd),
+            ("Dịch vụ hải quan & Phát sinh", bd.CustomsBrokerFeeVnd + bd.TotalIncidentalExpensesVnd, $"Hao hụt hoàn COD ({batch.ReturnRatePct:0.#}%)", bd.CodReturnLossVnd),
+            ("Tổng vốn Landed cả lô", bd.TotalLandedBatchCostVnd, "VAT phải nộp & Thuế TNDN/TNCN", bd.NetVatPayableVnd + bd.IncomeTaxVnd)
+        };
+
+        pdf.AddSectionHeading("1. Cấu trúc Giá vốn Landed Cost, Thuế & Waterfall P&L");
+        pdf.AddTable(
+            headers: ["Khoản mục Giá vốn & Nhập khẩu", "Số tiền (đ)", "Khoản mục Doanh thu, Chi phí & Thuế", "Số tiền (đ)"],
+            weights: [2.4f, 1.2f, 2.4f, 1.2f],
+            rows: waterfallRows.Select(item => (IReadOnlyList<string>)
+            [
+                item.LLabel,
+                FormatVnd(item.LVal),
+                item.RLabel,
+                FormatVnd(item.RVal)
+            ]).ToList(),
+            rightAlign: [false, true, false, true]);
+
+        pdf.AddSectionHeading("2. Bảng Đối chiếu 7 Chế độ Thuế Việt Nam 2026 (Cùng Lô hàng)");
+        pdf.AddTable(
+            headers: ["Chế độ thuế 2026", "Khấu trừ VAT", "VAT nộp", "TNDN/TNCN", "Lãi ròng sau thuế", "Biên"],
+            weights: [2.4f, 0.9f, 1.1f, 1.1f, 1.2f, 0.8f],
+            rows: cmp.Regimes.Select(reg =>
             {
-                ConfigureA4Page(page);
+                var rbd = reg.Breakdown;
+                var label = reg.IsHighestNetProfit ? $"{reg.RegimeName} [TỐI ƯU]" : reg.RegimeName;
+                return (IReadOnlyList<string>)
+                [
+                    $"{label} — {reg.LawCitation}",
+                    reg.VatDeductionEligible ? "Có" : "Không",
+                    FormatVnd(rbd.NetVatPayableVnd),
+                    FormatVnd(rbd.IncomeTaxVnd),
+                    FormatVnd(rbd.NetProfitAfterTaxVnd),
+                    $"{rbd.NetMarginAfterTaxPct:0.0}%"
+                ];
+            }).ToList(),
+            rightAlign: [false, false, true, true, true, true]);
 
-                page.Header().Column(col =>
-                {
-                    col.Item().Background(BrandTeal).Padding(12).Row(row =>
-                    {
-                        row.RelativeItem().Column(left =>
-                        {
-                            left.Item().Text("PHIẾU QUYẾT TOÁN LÔ HÀNG, P&L 7 CHẾ ĐỘ THUẾ 2026 & BÚT TOÁN KÉP").Bold().FontSize(12.5f).FontColor(Colors.White);
-                            left.Item().PaddingTop(2).Text($"{batch.BatchCode} · {batch.SkuCode} · {batch.ProductName}").SemiBold().FontSize(10).FontColor("#CCFBF1");
-                            left.Item().PaddingTop(2).Text($"NCC: {batch.SupplierName} · HS Code: {batch.HsCode} · {batch.ImportMode} · Chặng {batch.CurrentStage}/7").FontSize(8.5f).FontColor("#E2E8F0");
-                        });
-                        row.ConstantItem(130).AlignRight().AlignMiddle().Column(right =>
-                        {
-                            var coBg = batch.HasCoFormE ? "#059669" : "#64748B";
-                            right.Item().Background(coBg).PaddingVertical(4).PaddingHorizontal(8).AlignCenter()
-                                .Text(batch.HasCoFormE ? "C/O Form E · NK 0%" : "MFN · Không C/O").Bold().FontSize(8.5f).FontColor(Colors.White);
-                            var slaBg = batch.SlaStatus == "Quá hạn" ? "#DC2626" : batch.SlaStatus == "Sắp đến hạn" ? "#D97706" : "#0284C7";
-                            right.Item().PaddingTop(4).Background(slaBg).PaddingVertical(3).PaddingHorizontal(8).AlignCenter()
-                                .Text($"SLA: {batch.SlaStatus}").Bold().FontSize(8f).FontColor(Colors.White);
-                        });
-                    });
-                });
+        pdf.AddSectionHeading("3. 7 Bút toán Kế toán kép Chuẩn Thông tư 133 / 200");
+        pdf.AddTable(
+            headers: ["Chứng từ", "Chặng hạch toán", "TK Nợ", "TK Có", "Diễn giải nghiệp vụ", "Số tiền (đ)"],
+            weights: [1.3f, 1.5f, 0.8f, 0.8f, 2.6f, 1.1f],
+            rows: batch.AccountingEntries.Select(e => (IReadOnlyList<string>)
+            [
+                e.VoucherCode,
+                e.StageLabel,
+                e.DebitAccount,
+                e.CreditAccount,
+                e.Description,
+                FormatVnd(e.AmountVnd)
+            ]).ToList(),
+            rightAlign: [false, false, false, false, false, true]);
 
-                page.Content().PaddingTop(10).Column(col =>
-                {
-                    col.Spacing(10);
+        var stageLines = batch.WorkflowStages.Select(st => $"Bước {st.Stage}: {st.Title} [{st.Status}] · {st.ActionSummary}").ToList();
+        var expLines = new List<string>();
+        if (batch.Expenses.Count == 0)
+        {
+            expLines.Add("• Không có chi phí phát sinh thêm.");
+        }
+        else
+        {
+            expLines.AddRange(batch.Expenses.Take(6).Select(exp =>
+                $"• {exp.ExpenseType}: {FormatVnd(exp.AmountVnd)} ({(exp.HasVatInvoice ? "Có VAT" : "Không VAT")})"));
+        }
+        expLines.AddRange(batch.Movements.Take(6).Select(mov =>
+            $"• [{mov.MovementType}] {mov.Quantity:N0} sp tại {mov.WarehouseName} ({mov.MovedAtUtc:dd/MM})"));
 
-                    // Meta bar
-                    col.Item().Border(0.75f).BorderColor(BrandBorder).Background(BrandTealSoft).Padding(8).Column(c =>
-                    {
-                        c.Item().Text(t =>
-                        {
-                            t.Span("Chế độ thuế áp dụng: ").Bold().FontColor(BrandTeal);
-                            t.Span($"{bd.TaxRegimeLabel} ({bd.TaxLawReference})");
-                        });
-                        c.Item().PaddingTop(2).Text(t =>
-                        {
-                            t.Span("Sản lượng lô: ").Bold();
-                            t.Span($"Đặt {batch.QuantityOrdered:N0} · Thực nhập {batch.QuantityReceived:N0} · Đã bán {batch.QuantitySold:N0} · Lỗi {batch.QuantityDamaged:N0} · Tồn khả dụng {batch.StockAvailable:N0} sp");
-                        });
-                    });
+        pdf.AddTwoColumnInfoBoxes(
+            "4. Tiến độ 7 Chặng & Tọa độ Tuyến", stageLines,
+            "5. Chi phí Phát sinh & Nhật ký Kho MiniWMS", expLines,
+            leftTone: "slate", rightTone: "teal");
 
-                    // 4 KPI Cards
-                    col.Item().Row(row =>
-                    {
-                        row.Spacing(8);
-                        RenderPdfKpiCard(row, "Tổng vốn Landed Cost", FormatVnd(bd.TotalLandedBatchCostVnd),
-                            $"Giá vốn/sp: {FormatVnd(bd.LandedCostPerUnitVnd)} ({bd.SellableUnits:N0} sp bán được)", BrandTeal);
-                        RenderPdfKpiCard(row, "Doanh thu dự kiến", FormatVnd(bd.ProjectedRevenueVnd),
-                            $"Giá bán: {FormatVnd(batch.ExpectedUnitSalePriceVnd)}/sp · Đã thu: {FormatVnd(bd.RealizedRevenueVnd)}", "#0284C7");
-                        RenderPdfKpiCard(row, "Tổng thuế phải nộp", FormatVnd(bd.TotalTaxPayableVnd),
-                            $"Tiết kiệm C/O Form E: {FormatVnd(bd.CoFormEDutySavingsVnd)}", "#D97706");
-                        RenderPdfKpiCard(row, "Lãi ròng sau thuế", FormatVnd(bd.NetProfitAfterTaxVnd),
-                            $"Biên ròng: {bd.NetMarginAfterTaxPct:0.0}% · ROI: {bd.RoiPct:0.0}% · Hòa vốn: {bd.BreakEvenUnits:N0} sp",
-                            bd.NetProfitAfterTaxVnd >= 0 ? "#059669" : "#DC2626");
-                    });
+        pdf.AddSignatureRow(["Người lập phiếu", "Kế toán trưởng", "Giám đốc duyệt"]);
 
-                    // Section 1: Waterfall P&L
-                    col.Item().Column(sec =>
-                    {
-                        sec.Item().PaddingBottom(4).Text("1. Cấu trúc Giá vốn Landed Cost, Thuế & Waterfall P&L").Bold().FontSize(11).FontColor(BrandTeal);
-                        sec.Item().Table(table =>
-                        {
-                            table.ColumnsDefinition(c =>
-                            {
-                                c.RelativeColumn(2.4f);
-                                c.RelativeColumn(1.2f);
-                                c.RelativeColumn(2.4f);
-                                c.RelativeColumn(1.2f);
-                            });
-                            RenderTableHeader(table, "Khoản mục Giá vốn & Nhập khẩu", "Số tiền (đ)", "Khoản mục Doanh thu, Chi phí & Thuế", "Số tiền (đ)");
-
-                            var rows = new (string LLabel, decimal LVal, string RLabel, decimal RVal)[]
-                            {
-                                ($"Tiền hàng xưởng ({batch.QuantityOrdered:N0} × ¥{batch.FactoryUnitPriceCny:0.##})", bd.FactoryTotalVnd, "Doanh thu dự kiến (gồm VAT)", bd.ProjectedRevenueVnd),
-                                ("Cước nội địa TQ + Quốc tế", bd.DomesticCnFreightVnd + bd.InternationalFreightVnd, "Doanh thu thuần (ex-VAT)", bd.NetRevenueExVatVnd),
-                                ("Trị giá CIF tính thuế", bd.CifValueVnd, "Giá vốn hàng bán (COGS ex-VAT)", bd.CogsExVatVnd),
-                                ($"Thuế NK ({(batch.HasCoFormE ? "0% C/O Form E" : $"{batch.ImportDutyRatePct:0.#}%")})", bd.ImportDutyVnd, $"Phí sàn TMĐT ({batch.PlatformFeePct:0.#}%)", bd.PlatformFeeVnd),
-                                ($"Thuế GTGT khâu NK ({batch.ImportVatRatePct:0.#}%)", bd.ImportVatVnd, "Ngân sách Quảng cáo / Affiliate", bd.AdsCostVnd),
-                                ("Dịch vụ hải quan & Phát sinh", bd.CustomsBrokerFeeVnd + bd.TotalIncidentalExpensesVnd, $"Hao hụt hoàn COD ({batch.ReturnRatePct:0.#}%)", bd.CodReturnLossVnd),
-                                ("Tổng vốn Landed cả lô", bd.TotalLandedBatchCostVnd, "VAT phải nộp & Thuế TNDN/TNCN", bd.NetVatPayableVnd + bd.IncomeTaxVnd)
-                            };
-
-                            for (var i = 0; i < rows.Length; i++)
-                            {
-                                var item = rows[i];
-                                var bg = i == rows.Length - 1 ? BrandTealSoft : (i % 2 == 1 ? ZebraBg : WhiteBg);
-                                RenderTableCell(table, item.LLabel, bg, bold: i == rows.Length - 1);
-                                RenderTableCell(table, FormatVnd(item.LVal), bg, alignRight: true, bold: true);
-                                RenderTableCell(table, item.RLabel, bg, bold: i == rows.Length - 1);
-                                RenderTableCell(table, FormatVnd(item.RVal), bg, alignRight: true, bold: true);
-                            }
-                        });
-                    });
-
-                    // Section 2: 7 Tax Regimes Comparison
-                    col.Item().Column(sec =>
-                    {
-                        sec.Item().PaddingBottom(4).Text("2. Bảng Đối chiếu 7 Chế độ Thuế Việt Nam 2026 (Cùng Lô hàng)").Bold().FontSize(11).FontColor(BrandTeal);
-                        sec.Item().Table(table =>
-                        {
-                            table.ColumnsDefinition(c =>
-                            {
-                                c.RelativeColumn(2.4f);
-                                c.RelativeColumn(0.9f);
-                                c.RelativeColumn(1.1f);
-                                c.RelativeColumn(1.1f);
-                                c.RelativeColumn(1.2f);
-                                c.RelativeColumn(0.8f);
-                            });
-                            RenderTableHeader(table, "Chế độ thuế 2026", "Khấu trừ VAT", "VAT nộp", "TNDN/TNCN", "Lãi ròng sau thuế", "Biên");
-                            for (var i = 0; i < cmp.Regimes.Count; i++)
-                            {
-                                var reg = cmp.Regimes[i];
-                                var rbd = reg.Breakdown;
-                                var bg = reg.IsHighestNetProfit ? "#ECFDF5" : (i % 2 == 1 ? ZebraBg : WhiteBg);
-                                var label = reg.IsHighestNetProfit ? $"{reg.RegimeName} [TỐI ƯU]" : reg.RegimeName;
-                                RenderTableCell(table, $"{label}\n{reg.LawCitation}", bg, bold: reg.IsHighestNetProfit);
-                                RenderTableCell(table, reg.VatDeductionEligible ? "Có" : "Không", bg);
-                                RenderTableCell(table, FormatVnd(rbd.NetVatPayableVnd), bg, alignRight: true);
-                                RenderTableCell(table, FormatVnd(rbd.IncomeTaxVnd), bg, alignRight: true);
-                                RenderTableCell(table, FormatVnd(rbd.NetProfitAfterTaxVnd), bg, alignRight: true, bold: true,
-                                    color: rbd.NetProfitAfterTaxVnd >= 0 ? "#059669" : "#DC2626");
-                                RenderTableCell(table, $"{rbd.NetMarginAfterTaxPct:0.0}%", bg, alignRight: true, bold: true);
-                            }
-                        });
-                    });
-
-                    // Section 3: 7 Double-Entry Accounting Journal Entries (TT 133/200)
-                    col.Item().Column(sec =>
-                    {
-                        sec.Item().PaddingBottom(4).Text("3. 7 Bút toán Kế toán kép Chuẩn Thông tư 133 / 200").Bold().FontSize(11).FontColor(BrandTeal);
-                        sec.Item().Table(table =>
-                        {
-                            table.ColumnsDefinition(c =>
-                            {
-                                c.RelativeColumn(1.3f);
-                                c.RelativeColumn(1.5f);
-                                c.RelativeColumn(0.9f);
-                                c.RelativeColumn(0.9f);
-                                c.RelativeColumn(2.6f);
-                                c.RelativeColumn(1.1f);
-                            });
-                            RenderTableHeader(table, "Chứng từ", "Chặng hạch toán", "TK Nợ", "TK Có", "Diễn giải nghiệp vụ", "Số tiền (đ)");
-                            for (var i = 0; i < batch.AccountingEntries.Count; i++)
-                            {
-                                var e = batch.AccountingEntries[i];
-                                var bg = i % 2 == 1 ? ZebraBg : WhiteBg;
-                                RenderTableCell(table, e.VoucherCode, bg, bold: true);
-                                RenderTableCell(table, e.StageLabel, bg);
-                                RenderTableCell(table, e.DebitAccount, bg, bold: true, color: "#0284C7");
-                                RenderTableCell(table, e.CreditAccount, bg, bold: true, color: "#0F766E");
-                                RenderTableCell(table, e.Description, bg);
-                                RenderTableCell(table, FormatVnd(e.AmountVnd), bg, alignRight: true, bold: true);
-                            }
-                        });
-                    });
-
-                    // Section 4: Workflow Stages & Expenses/Movements Summary
-                    col.Item().Row(row =>
-                    {
-                        row.Spacing(8);
-                        row.RelativeItem().Border(0.75f).BorderColor(BrandBorder).Padding(8).Column(c =>
-                        {
-                            c.Item().Text("4. Tiến độ 7 Chặng & Tọa độ Tuyến").Bold().FontSize(10).FontColor(BrandTeal);
-                            foreach (var st in batch.WorkflowStages)
-                            {
-                                c.Item().PaddingTop(2).Text($"Bước {st.Stage}: {st.Title} [{st.Status}] · {st.ActionSummary}").FontSize(8.5f);
-                            }
-                        });
-                        row.RelativeItem().Border(0.75f).BorderColor(BrandBorder).Padding(8).Column(c =>
-                        {
-                            c.Item().Text("5. Chi phí Phát sinh & Nhật ký Kho MiniWMS").Bold().FontSize(10).FontColor(BrandTeal);
-                            if (batch.Expenses.Count == 0)
-                            {
-                                c.Item().PaddingTop(2).Text("• Không có chi phí phát sinh thêm.").FontSize(8.5f);
-                            }
-                            else
-                            {
-                                foreach (var exp in batch.Expenses.Take(6))
-                                {
-                                    c.Item().PaddingTop(2).Text($"• {exp.ExpenseType}: {FormatVnd(exp.AmountVnd)} ({(exp.HasVatInvoice ? "Có VAT" : "Không VAT")})").FontSize(8.5f);
-                                }
-                            }
-                            foreach (var mov in batch.Movements.Take(6))
-                            {
-                                c.Item().PaddingTop(2).Text($"• [{mov.MovementType}] {mov.Quantity:N0} sp tại {mov.WarehouseName} ({mov.MovedAtUtc:dd/MM})").FontSize(8.5f);
-                            }
-                        });
-                    });
-                });
-
-                RenderPdfFooter(page, "PersonalOps Hub · Phiếu Quyết toán Lô hàng & Thuế 2026");
-            });
-        });
-
-        return doc.GeneratePdf();
+        return pdf.Build();
     }
 
     // ═══════════════════════════════════════════════════════════════════════════
@@ -1006,130 +772,63 @@ public sealed class OpsExportService
     {
         var resp = _ledger.GetTaxPlaybooks();
 
-        var doc = Document.Create(container =>
+        using var pdf = new PdfLayoutWriter(
+            topLabel: "SỔ TAY NGHIỆP VỤ & PHÁP LÝ TMĐT VIỆT NAM 2026",
+            title: "SỔ TAY 12 PLAYBOOK NGHIỆP VỤ, THUẾ 2026 & ĐỐI CHIẾU PHÁP LÝ",
+            subtitle: $"Tổng hợp {resp.Total} Playbook chuẩn hóa theo NĐ 141/2026, NĐ 117/2025, NĐ 70/2025, Luật Thuế & TT 133/200/88",
+            metaRight:
+            [
+                $"Tổng Playbook: {resp.Total}",
+                $"Ngày xuất: {DateTime.UtcNow.AddHours(7):dd/MM/yyyy}"
+            ],
+            footerLeft: "PersonalOps Hub · Sổ tay 12 Playbook Nghiệp vụ & Pháp lý TMĐT 2026");
+
+        pdf.AddSectionHeading("Mục lục Tổng hợp 12 Playbook Nghiệp vụ & Pháp lý 2026");
+        pdf.AddTable(
+            headers: ["Mã PB", "Lĩnh vực", "Tiêu đề Playbook", "Công thức / Quy tắc nhanh"],
+            weights: [1.0f, 1.5f, 3.0f, 2.0f],
+            rows: resp.Playbooks.Select(pb => (IReadOnlyList<string>)
+            [
+                pb.Code,
+                pb.Domain,
+                pb.Title,
+                pb.QuickFormulaOrRule
+            ]).ToList());
+
+        foreach (var pb in resp.Playbooks)
         {
-            container.Page(page =>
+            pdf.AddSectionHeading($"{pb.Code} · {pb.Domain} — {pb.Title}");
+            var metaLines = new List<string> { pb.Summary };
+            if (pb.LegalCitations.Count > 0)
+                metaLines.Add($"Căn cứ pháp lý: {string.Join(" | ", pb.LegalCitations)}");
+            if (!string.IsNullOrWhiteSpace(pb.QuickFormulaOrRule))
+                metaLines.Add($"Quy tắc cốt lõi: {pb.QuickFormulaOrRule}");
+            pdf.AddBulletBox("TÓM TẮT & CĂN CỨ PHÁP LÝ", metaLines, tone: "teal");
+
+            if (pb.Steps.Count > 0)
             {
-                ConfigureA4Page(page);
+                pdf.AddTable(
+                    headers: ["Bước", "Quy trình & Giải thích", "Căn cứ & Ví dụ thực tế"],
+                    weights: [0.8f, 3.2f, 2.5f],
+                    rows: pb.Steps.Select(st => (IReadOnlyList<string>)
+                    [
+                        $"Bước {st.StepOrder}",
+                        $"{st.Title}: {st.Explanation}",
+                        string.IsNullOrWhiteSpace(st.PracticalExample)
+                            ? st.LawReference
+                            : $"{st.LawReference} | VD: {st.PracticalExample}"
+                    ]).ToList());
+            }
 
-                page.Header().Column(col =>
-                {
-                    col.Item().Background(BrandTeal).Padding(12).Row(row =>
-                    {
-                        row.RelativeItem().Column(left =>
-                        {
-                            left.Item().Text("SỔ TAY 12 PLAYBOOK NGHIỆP VỤ, THUẾ 2026 & ĐỐI CHIẾU PHÁP LÝ TMĐT VIỆT NAM").Bold().FontSize(12.5f).FontColor(Colors.White);
-                            left.Item().PaddingTop(2).Text($"Tổng hợp {resp.Total} Playbook chuẩn hóa theo Nghị định 141/2026, NĐ 117/2025, NĐ 70/2025, Luật Thuế TNDN/GTGT & Thông tư 133/200/88").FontSize(8.5f).FontColor("#CCFBF1");
-                        });
-                        row.ConstantItem(115).AlignRight().AlignMiddle().Text($"Ngày xuất:\n{DateTime.UtcNow.AddHours(7):dd/MM/yyyy}").FontSize(8.5f).FontColor(Colors.White);
-                    });
-                });
+            if (pb.CommonPitfalls.Count > 0)
+            {
+                pdf.AddBulletBox("Bẫy dễ bị phạt / Sai sót thường gặp:",
+                    pb.CommonPitfalls.Select(p => $"• {p}").ToList(),
+                    tone: "danger");
+            }
+        }
 
-                page.Content().PaddingTop(10).Column(col =>
-                {
-                    col.Spacing(10);
-
-                    // Index Table
-                    col.Item().Column(sec =>
-                    {
-                        sec.Item().PaddingBottom(4).Text("Mục lục Tổng hợp 12 Playbook Nghiệp vụ & Pháp lý 2026").Bold().FontSize(11).FontColor(BrandTeal);
-                        sec.Item().Table(table =>
-                        {
-                            table.ColumnsDefinition(c =>
-                            {
-                                c.RelativeColumn(1.0f);
-                                c.RelativeColumn(1.5f);
-                                c.RelativeColumn(3.0f);
-                                c.RelativeColumn(2.0f);
-                            });
-                            RenderTableHeader(table, "Mã PB", "Lĩnh vực", "Tiêu đề Playbook", "Công thức / Quy tắc nhanh");
-                            for (var i = 0; i < resp.Playbooks.Count; i++)
-                            {
-                                var pb = resp.Playbooks[i];
-                                var bg = i % 2 == 1 ? ZebraBg : WhiteBg;
-                                RenderTableCell(table, pb.Code, bg, bold: true, color: BrandTeal);
-                                RenderTableCell(table, pb.Domain, bg);
-                                RenderTableCell(table, pb.Title, bg, bold: true);
-                                RenderTableCell(table, pb.QuickFormulaOrRule, bg);
-                            }
-                        });
-                    });
-
-                    // Full Playbooks Detail
-                    foreach (var pb in resp.Playbooks)
-                    {
-                        col.Item().Border(0.75f).BorderColor(BrandBorder).Padding(10).Column(card =>
-                        {
-                            card.Spacing(5);
-
-                            card.Item().Background(BrandTealSoft).Padding(7).Column(head =>
-                            {
-                                head.Item().Text($"{pb.Code} · {pb.Domain}").Bold().FontSize(9).FontColor(BrandTeal);
-                                head.Item().PaddingTop(1).Text(pb.Title).Bold().FontSize(10.5f).FontColor(SlateDark);
-                                head.Item().PaddingTop(2).Text(pb.Summary).FontSize(8.8f).FontColor(SlateMuted);
-                            });
-
-                            if (pb.LegalCitations.Count > 0)
-                            {
-                                card.Item().Text(t =>
-                                {
-                                    t.DefaultTextStyle(s => s.FontSize(8.8f));
-                                    t.Span("Căn cứ pháp lý: ").Bold().FontColor("#0284C7");
-                                    t.Span(string.Join(" | ", pb.LegalCitations));
-                                });
-                            }
-
-                            if (!string.IsNullOrWhiteSpace(pb.QuickFormulaOrRule))
-                            {
-                                card.Item().Border(0.5f).BorderColor("#6EE7B7").Background("#ECFDF5").Padding(6).Text(t =>
-                                {
-                                    t.DefaultTextStyle(s => s.FontSize(8.8f));
-                                    t.Span("Quy tắc cốt lõi: ").Bold().FontColor("#065F46");
-                                    t.Span(pb.QuickFormulaOrRule).SemiBold().FontColor("#064E3B");
-                                });
-                            }
-
-                            foreach (var st in pb.Steps)
-                            {
-                                card.Item().BorderBottom(0.5f).BorderColor("#E2E8F0").PaddingBottom(4).Column(s =>
-                                {
-                                    s.Item().Text(t =>
-                                    {
-                                        t.DefaultTextStyle(x => x.FontSize(9f));
-                                        t.Span($"Bước {st.StepOrder}: {st.Title} ").Bold();
-                                        if (!string.IsNullOrWhiteSpace(st.LawReference))
-                                        {
-                                            t.Span($"[{st.LawReference}]").SemiBold().FontColor("#0284C7");
-                                        }
-                                    });
-                                    s.Item().PaddingTop(1).Text(st.Explanation).FontSize(8.6f);
-                                    if (!string.IsNullOrWhiteSpace(st.PracticalExample))
-                                    {
-                                        s.Item().PaddingTop(1).Text($"Ví dụ thực tế: {st.PracticalExample}").Italic().FontSize(8.4f).FontColor(SlateMuted);
-                                    }
-                                });
-                            }
-
-                            if (pb.CommonPitfalls.Count > 0)
-                            {
-                                card.Item().Background("#FEF2F2").Border(0.5f).BorderColor("#FECACA").Padding(6).Column(pit =>
-                                {
-                                    pit.Item().Text("Bẫy dễ bị phạt / Sai sót thường gặp:").Bold().FontSize(8.8f).FontColor("#991B1B");
-                                    foreach (var p in pb.CommonPitfalls)
-                                    {
-                                        pit.Item().PaddingTop(1).Text($"• {p}").FontSize(8.4f).FontColor("#7F1D1D");
-                                    }
-                                });
-                            }
-                        });
-                    }
-                });
-
-                RenderPdfFooter(page, "PersonalOps Hub · Sổ tay 12 Playbook Nghiệp vụ & Pháp lý TMĐT 2026");
-            });
-        });
-
-        return doc.GeneratePdf();
+        return pdf.Build();
     }
 
     // ═══════════════════════════════════════════════════════════════════════════
@@ -1349,113 +1048,61 @@ public sealed class OpsExportService
         var bi = await _cashflowBi.BuildBiReportAsync(ct);
         var deals = await _db.FreelanceContractDeals.AsNoTracking().OrderByDescending(x => x.UpdatedAtUtc).Take(12).ToListAsync(ct);
 
-        var doc = Document.Create(container =>
-        {
-            container.Page(page =>
-            {
-                ConfigureA4Page(page);
+        using var pdf = new PdfLayoutWriter(
+            topLabel: "BÁO CÁO TÀI CHÍNH CÁ NHÂN & PIPELINE",
+            title: "BÁO CÁO DÒNG TIỀN ĐA NGUỒN, TIẾT KIỆM RÒNG & RUNWAY BI 2026",
+            subtitle: "Part-time / Freelance · Lãi ròng Dropship 1688 · Dự phòng Thuế NĐ 141/117 · Pipeline Hợp đồng",
+            metaRight:
+            [
+                $"Runway: {bi.RunwayMonths:0.0} tháng",
+                $"Ngưỡng 1 tỷ: {bi.TaxThreshold1BnPct:0.0}%"
+            ],
+            footerLeft: "PersonalOps Hub · Báo cáo Cashflow, Runway BI & Pipeline Hợp đồng 2026",
+            badgeText: $"Runway {bi.RunwayMonths:0.0}T");
 
-                page.Header().Background(BrandTeal).Padding(12).Row(row =>
-                {
-                    row.RelativeItem().Column(left =>
-                    {
-                        left.Item().Text("BÁO CÁO DÒNG TIỀN ĐA NGUỒN, TIẾT KIỆM RÒNG & RUNWAY BI 2026").Bold().FontSize(13).FontColor(Colors.White);
-                        left.Item().PaddingTop(2).Text("Part-time / Freelance · Lãi ròng Dropship 1688 · Dự phòng Thuế NĐ141/NĐ117 · Pipeline Hợp đồng")
-                            .FontSize(8.5f).FontColor("#CCFBF1");
-                    });
-                    row.ConstantItem(130).AlignRight().AlignMiddle().Column(right =>
-                    {
-                        right.Item().Text($"Runway: {bi.RunwayMonths:0.0} tháng").Bold().FontSize(10.5f).FontColor(Colors.White);
-                        right.Item().Text($"Ngưỡng 1 tỷ: {bi.TaxThreshold1BnPct:0.0}%").FontSize(8.5f).FontColor("#CCFBF1");
-                    });
-                });
+        pdf.AddKpiRow([
+            ("Tổng Thu Đa Nguồn", FormatVnd(bi.TotalIncomeVnd), $"PT: {FormatVnd(bi.TotalPartTimeIncomeVnd)} | DS: {FormatVnd(bi.TotalDropshipNetProfitVnd)}", "teal"),
+            ("Tiết kiệm Ròng Lũy kế", FormatVnd(bi.NetCumulativeSavingsVnd), $"TB tháng: {FormatVnd(bi.AvgMonthlyNetSavingsVnd)}", "ok"),
+            ("Runway Cá nhân", $"{bi.RunwayMonths:0.0} tháng", $"Burn TB: {FormatVnd(bi.AvgMonthlyBurnVnd)}/tháng", "slate"),
+            ("Dự phòng Thuế 2026", FormatVnd(bi.TotalTaxReservedVnd), $"Phải nộp: {FormatVnd(bi.EstimatedTax2026DueVnd)} ({bi.TaxReserveCoveragePct:0.#}%)", "warn")
+        ]);
 
-                page.Content().PaddingTop(10).Column(col =>
-                {
-                    col.Spacing(10);
+        pdf.AddBulletBox("KIỂM SOÁT NGƯỠNG THUẾ HKD 2026 (NĐ 141/2026)", [
+            $"{FormatVnd(bi.YtdGrossRevenueVnd)} / 1.000.000.000đ ({bi.TaxThreshold1BnPct:0.0}%) — {bi.TaxThresholdStatus}"
+        ], tone: bi.TaxThreshold1BnPct >= 85 ? "warn" : "teal");
 
-                    col.Item().Row(row =>
-                    {
-                        row.Spacing(8);
-                        RenderPdfKpiCard(row, "Tổng Thu Đa Nguồn", FormatVnd(bi.TotalIncomeVnd),
-                            $"Part-time: {FormatVnd(bi.TotalPartTimeIncomeVnd)} | Dropship: {FormatVnd(bi.TotalDropshipNetProfitVnd)}", BrandTeal);
-                        RenderPdfKpiCard(row, "Tiết kiệm Ròng Lũy kế", FormatVnd(bi.NetCumulativeSavingsVnd),
-                            $"TB tháng: {FormatVnd(bi.AvgMonthlyNetSavingsVnd)}", "#059669");
-                        RenderPdfKpiCard(row, "Runway Cá nhân", $"{bi.RunwayMonths:0.0} tháng",
-                            $"Burn TB: {FormatVnd(bi.AvgMonthlyBurnVnd)}/tháng", "#0284C7");
-                        RenderPdfKpiCard(row, "Dự phòng Thuế 2026", FormatVnd(bi.TotalTaxReservedVnd),
-                            $"Ước tính phải nộp: {FormatVnd(bi.EstimatedTax2026DueVnd)} ({bi.TaxReserveCoveragePct:0.#}%)", "#D97706");
-                    });
+        pdf.AddSectionHeading("1. Diễn biến Thu – Chi – Dự phòng Thuế & Tiết kiệm Ròng Theo Tháng");
+        pdf.AddTable(
+            headers: ["Tháng", "Part-time", "Dropship", "Chi phí", "Thuế 2026", "Tiết kiệm ròng", "Tỷ lệ"],
+            weights: [0.9f, 1.2f, 1.2f, 1.2f, 1.1f, 1.2f, 0.8f],
+            rows: bi.MonthlySeries.Select(m => (IReadOnlyList<string>)
+            [
+                m.MonthLabel,
+                FormatVnd(m.PartTimeIncomeVnd),
+                FormatVnd(m.DropshipNetProfitVnd),
+                FormatVnd(m.TotalExpenseVnd),
+                FormatVnd(m.TaxReserveVnd),
+                FormatVnd(m.NetSavingsVnd),
+                $"{m.SavingsRatePct:0.0}%"
+            ]).ToList(),
+            rightAlign: [false, true, true, true, true, true, true]);
 
-                    col.Item().Border(0.75f).BorderColor(BrandBorder).Background(BrandTealSoft).Padding(8).Column(c =>
-                    {
-                        c.Item().Text(t =>
-                        {
-                            t.Span("Kiểm soát Ngưỡng Thuế HKD 2026 (NĐ 141/2026): ").Bold().FontColor(BrandTeal);
-                            t.Span($"{FormatVnd(bi.YtdGrossRevenueVnd)} / 1.000.000.000đ ({bi.TaxThreshold1BnPct:0.0}%) — {bi.TaxThresholdStatus}");
-                        });
-                    });
+        pdf.AddSectionHeading("2. Pipeline Hợp đồng Freelance & Công nợ Thực thu");
+        pdf.AddTable(
+            headers: ["Mã HĐ", "Dự án", "Khách hàng", "Chặng", "Giá trị HĐ", "Đã thu"],
+            weights: [1.1f, 2.2f, 1.4f, 1.0f, 1.1f, 1.1f],
+            rows: deals.Select(d => (IReadOnlyList<string>)
+            [
+                d.DealCode,
+                d.ProjectTitle,
+                d.ClientName,
+                d.PipelineStage,
+                FormatVnd(d.ContractValueVnd),
+                FormatVnd(d.PaidAmountVnd)
+            ]).ToList(),
+            rightAlign: [false, false, false, false, true, true]);
 
-                    col.Item().Text("1. Diễn biến Thu – Chi – Dự phòng Thuế & Tiết kiệm Ròng Theo Tháng").Bold().FontSize(10.5f).FontColor(BrandTeal);
-                    col.Item().Table(table =>
-                    {
-                        table.ColumnsDefinition(c =>
-                        {
-                            c.ConstantColumn(55);
-                            c.RelativeColumn(1.2f);
-                            c.RelativeColumn(1.2f);
-                            c.RelativeColumn(1.2f);
-                            c.RelativeColumn(1.1f);
-                            c.RelativeColumn(1.2f);
-                            c.ConstantColumn(55);
-                        });
-                        RenderTableHeader(table, "Tháng", "Part-time", "Dropship", "Chi phí", "Thuế 2026", "Tiết kiệm ròng", "Tỷ lệ");
-                        for (var i = 0; i < bi.MonthlySeries.Count; i++)
-                        {
-                            var m = bi.MonthlySeries[i];
-                            var bg = i % 2 == 1 ? ZebraBg : WhiteBg;
-                            RenderTableCell(table, m.MonthLabel, bg, bold: true);
-                            RenderTableCell(table, FormatVnd(m.PartTimeIncomeVnd), bg, alignRight: true);
-                            RenderTableCell(table, FormatVnd(m.DropshipNetProfitVnd), bg, alignRight: true);
-                            RenderTableCell(table, FormatVnd(m.TotalExpenseVnd), bg, alignRight: true);
-                            RenderTableCell(table, FormatVnd(m.TaxReserveVnd), bg, alignRight: true);
-                            RenderTableCell(table, FormatVnd(m.NetSavingsVnd), bg, alignRight: true, bold: true, color: m.NetSavingsVnd >= 0 ? "#059669" : "#DC2626");
-                            RenderTableCell(table, $"{m.SavingsRatePct:0.0}%", bg, alignRight: true);
-                        }
-                    });
-
-                    col.Item().Text("2. Pipeline Hợp đồng Freelance & Công nợ Thực thu").Bold().FontSize(10.5f).FontColor(BrandTeal);
-                    col.Item().Table(table =>
-                    {
-                        table.ColumnsDefinition(c =>
-                        {
-                            c.ConstantColumn(80);
-                            c.RelativeColumn(2.1f);
-                            c.RelativeColumn(1.4f);
-                            c.ConstantColumn(80);
-                            c.ConstantColumn(82);
-                            c.ConstantColumn(82);
-                        });
-                        RenderTableHeader(table, "Mã HĐ", "Dự án", "Khách hàng", "Chặng", "Giá trị HĐ", "Đã thu");
-                        for (var i = 0; i < deals.Count; i++)
-                        {
-                            var d = deals[i];
-                            var bg = i % 2 == 1 ? ZebraBg : WhiteBg;
-                            RenderTableCell(table, d.DealCode, bg, bold: true);
-                            RenderTableCell(table, d.ProjectTitle, bg);
-                            RenderTableCell(table, d.ClientName, bg);
-                            RenderTableCell(table, d.PipelineStage, bg, bold: true);
-                            RenderTableCell(table, FormatVnd(d.ContractValueVnd), bg, alignRight: true);
-                            RenderTableCell(table, FormatVnd(d.PaidAmountVnd), bg, alignRight: true, color: "#059669");
-                        }
-                    });
-                });
-
-                RenderPdfFooter(page, "PersonalOps Hub · Báo cáo Cashflow, Runway BI & Pipeline Hợp đồng 2026");
-            });
-        });
-
-        return doc.GeneratePdf();
+        return pdf.Build();
     }
 
     public async Task<byte[]> ExportJobsPdfAsync(CancellationToken ct = default)
@@ -1463,79 +1110,50 @@ public sealed class OpsExportService
         var jobs = await _db.ScheduledJobs.AsNoTracking().OrderBy(j => j.Id).ToListAsync(ct);
         var logs = await _db.JobExecutionLogs.AsNoTracking().OrderByDescending(l => l.StartedAt).Take(25).ToListAsync(ct);
 
-        var doc = Document.Create(container =>
-        {
-            container.Page(page =>
-            {
-                ConfigureA4Page(page);
-                page.Header().Background(BrandTeal).Padding(12).Column(col =>
-                {
-                    col.Item().Text("BÁO CÁO LỊCH TRÌNH SCHEDULED JOBS & NHẬT KÝ THỰC THI").Bold().FontSize(13).FontColor(Colors.White);
-                    col.Item().PaddingTop(2).Text($"Tổng {jobs.Count} Jobs · {jobs.Count(j => j.IsEnabled)} Đang bật · {logs.Count} Nhật ký gần nhất")
-                        .FontSize(8.5f).FontColor("#CCFBF1");
-                });
+        using var pdf = new PdfLayoutWriter(
+            topLabel: "BÁO CÁO LỊCH TRÌNH & NHẬT KÝ TỰ ĐỘNG",
+            title: "BÁO CÁO LỊCH TRÌNH SCHEDULED JOBS & NHẬT KÝ THỰC THI",
+            subtitle: $"Tổng {jobs.Count} Jobs · {jobs.Count(j => j.IsEnabled)} Đang bật · {logs.Count} Nhật ký gần nhất",
+            metaRight:
+            [
+                $"Jobs đang bật: {jobs.Count(j => j.IsEnabled)}/{jobs.Count}",
+                $"Ngày xuất: {DateTime.UtcNow.AddHours(7):dd/MM/yyyy}"
+            ],
+            footerLeft: "PersonalOps Hub · Báo cáo Scheduled Jobs & Execution Audit");
 
-                page.Content().PaddingTop(10).Column(col =>
-                {
-                    col.Spacing(10);
-                    col.Item().Text("1. Danh sách Scheduled Jobs").Bold().FontSize(10.5f).FontColor(BrandTeal);
-                    col.Item().Table(table =>
-                    {
-                        table.ColumnsDefinition(c =>
-                        {
-                            c.ConstantColumn(95);
-                            c.RelativeColumn(2f);
-                            c.ConstantColumn(85);
-                            c.ConstantColumn(65);
-                            c.ConstantColumn(60);
-                        });
-                        RenderTableHeader(table, "Mã Job", "Tên tác vụ", "Lịch chạy", "Trạng thái", "Lượt chạy");
-                        for (var i = 0; i < jobs.Count; i++)
-                        {
-                            var j = jobs[i];
-                            var bg = i % 2 == 1 ? ZebraBg : WhiteBg;
-                            RenderTableCell(table, j.Code, bg, bold: true);
-                            RenderTableCell(table, j.Name, bg);
-                            RenderTableCell(table, j.ScheduleCron, bg);
-                            RenderTableCell(table, j.LastStatus, bg);
-                            RenderTableCell(table, j.TotalRuns.ToString(ViCulture), bg, alignRight: true);
-                        }
-                    });
+        pdf.AddSectionHeading("1. Danh sách Scheduled Jobs");
+        pdf.AddTable(
+            headers: ["Mã Job", "Tên tác vụ", "Lịch chạy", "Trạng thái", "Lượt chạy"],
+            weights: [1.3f, 2.2f, 1.2f, 0.9f, 0.8f],
+            rows: jobs.Select(j => (IReadOnlyList<string>)
+            [
+                j.Code,
+                j.Name,
+                j.ScheduleCron,
+                j.LastStatus,
+                j.TotalRuns.ToString(ViCulture)
+            ]).ToList(),
+            rightAlign: [false, false, false, false, true]);
 
-                    col.Item().Text("2. Lịch sử Thực thi Gần nhất").Bold().FontSize(10.5f).FontColor(BrandTeal);
-                    col.Item().Table(table =>
-                    {
-                        table.ColumnsDefinition(c =>
-                        {
-                            c.ConstantColumn(82);
-                            c.RelativeColumn(1.5f);
-                            c.ConstantColumn(55);
-                            c.ConstantColumn(52);
-                            c.RelativeColumn(2.2f);
-                        });
-                        RenderTableHeader(table, "Thời điểm", "Tên Job", "Trạng thái", "Độ trễ", "Tóm tắt kết quả");
-                        for (var i = 0; i < logs.Count; i++)
-                        {
-                            var l = logs[i];
-                            var bg = i % 2 == 1 ? ZebraBg : WhiteBg;
-                            RenderTableCell(table, l.StartedAt.ToString("dd/MM HH:mm", ViCulture), bg);
-                            RenderTableCell(table, l.JobName, bg, bold: true);
-                            RenderTableCell(table, l.Status, bg);
-                            RenderTableCell(table, $"{l.DurationMs}ms", bg, alignRight: true);
-                            RenderTableCell(table, l.Summary, bg);
-                        }
-                    });
-                });
+        pdf.AddSectionHeading("2. Lịch sử Thực thi Gần nhất");
+        pdf.AddTable(
+            headers: ["Thời điểm", "Tên Job", "Trạng thái", "Độ trễ", "Tóm tắt kết quả"],
+            weights: [1.1f, 1.6f, 0.8f, 0.8f, 2.3f],
+            rows: logs.Select(l => (IReadOnlyList<string>)
+            [
+                l.StartedAt.ToString("dd/MM HH:mm", ViCulture),
+                l.JobName,
+                l.Status,
+                $"{l.DurationMs}ms",
+                l.Summary
+            ]).ToList(),
+            rightAlign: [false, false, false, true, false]);
 
-                RenderPdfFooter(page, "PersonalOps Hub · Báo cáo Scheduled Jobs & Execution Audit");
-            });
-        });
-
-        return doc.GeneratePdf();
+        return pdf.Build();
     }
 
     // ═══════════════════════════════════════════════════════════════════════════
-    // SHARED HELPERS (ClosedXML + QuestPDF + Data Mapping)
+    // SHARED HELPERS (ClosedXML + PdfSharpCore + Data Mapping)
     // ═══════════════════════════════════════════════════════════════════════════
 
     private static void ApplyHeaderRow(IXLWorksheet ws, (string Title, double Width)[] columns)
@@ -1603,69 +1221,6 @@ public sealed class OpsExportService
         using var ms = new MemoryStream();
         wb.SaveAs(ms);
         return ms.ToArray();
-    }
-
-    private static void ConfigureA4Page(PageDescriptor page)
-    {
-        page.Size(PageSizes.A4);
-        page.Margin(22);
-        page.PageColor(Colors.White);
-        page.DefaultTextStyle(x => x.FontFamily(PdfFont).FontSize(9.5f).FontColor(SlateDark));
-    }
-
-    private static void RenderPdfFooter(PageDescriptor page, string leftTitle)
-    {
-        page.Footer().PaddingTop(6).BorderTop(0.5f).BorderColor(BrandBorder).Row(row =>
-        {
-            row.RelativeItem().Text(leftTitle).FontSize(8).FontColor(SlateMuted);
-            row.ConstantItem(120).AlignRight().Text(x =>
-            {
-                x.DefaultTextStyle(s => s.FontSize(8).FontColor(SlateMuted));
-                x.Span("Trang ");
-                x.CurrentPageNumber();
-                x.Span(" / ");
-                x.TotalPages();
-            });
-        });
-    }
-
-    private static void RenderPdfKpiCard(RowDescriptor row, string label, string value, string sub, string accentHex)
-    {
-        row.RelativeItem().Border(0.75f).BorderColor(BrandBorder).Background(ZebraBg).Padding(8).Column(c =>
-        {
-            c.Item().Text(label).FontSize(8).FontColor(SlateMuted);
-            c.Item().PaddingTop(2).Text(value).Bold().FontSize(12).FontColor(accentHex);
-            c.Item().PaddingTop(2).Text(sub).FontSize(7.8f).FontColor(SlateMuted);
-        });
-    }
-
-    private static void RenderTableHeader(TableDescriptor table, params string[] headers)
-    {
-        table.Header(header =>
-        {
-            foreach (var h in headers)
-            {
-                header.Cell().Background(BrandTeal).Padding(5).Text(h).Bold().FontSize(8.5f).FontColor(Colors.White);
-            }
-        });
-    }
-
-    private static void RenderTableCell(
-        TableDescriptor table,
-        string text,
-        string bgHex,
-        bool alignRight = false,
-        bool bold = false,
-        string? color = null)
-    {
-        var cell = table.Cell().Background(bgHex).BorderBottom(0.5f).BorderColor(BrandBorder).Padding(5);
-        var aligned = alignRight ? cell.AlignRight() : cell;
-        aligned.Text(span =>
-        {
-            var s = span.Span(text).FontSize(8.5f);
-            if (bold) s.Bold();
-            if (!string.IsNullOrWhiteSpace(color)) s.FontColor(color);
-        });
     }
 
     private static List<PlatformBenchmarkDto> GetSixPlatforms(SupplierOfferEvaluatedDto dto)

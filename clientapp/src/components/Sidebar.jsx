@@ -1,7 +1,20 @@
 import React, { useState } from 'react';
 import Icon from './Icons';
 
-export default function Sidebar({ title, items, activeSub, onSelectSub, collapsed, onToggleCollapse, footerText }) {
+export default function Sidebar({
+  title,
+  items,
+  activeSub,
+  onSelectSub,
+  collapsed,
+  onToggleCollapse,
+  footerText,
+  mobileOpen = false,
+  onCloseMobile,
+  topTabs = [],
+  activeTab,
+  onSelectTab
+}) {
   const [filter, setFilter] = useState('');
 
   const filtered = items.filter((item) =>
@@ -9,19 +22,54 @@ export default function Sidebar({ title, items, activeSub, onSelectSub, collapse
   );
 
   return (
-    <aside className={`ops-sidebar ${collapsed ? 'collapsed' : ''}`}>
+    <aside className={`ops-sidebar ${collapsed ? 'collapsed' : ''} ${mobileOpen ? 'mobile-open' : ''}`}>
       <div className="ops-sidebar-head">
         <span className="ops-sidebar-title">{title}</span>
-        <button
-          type="button"
-          className="ops-collapse-btn"
-          onClick={onToggleCollapse}
-          aria-label={collapsed ? 'Mở rộng thanh điều hướng' : 'Thu gọn thanh điều hướng'}
-          title={collapsed ? 'Mở rộng menu' : 'Thu gọn menu'}
-        >
-          <Icon name={collapsed ? 'chevronRight' : 'chevronLeft'} size={15} />
-        </button>
+        <div className="row" style={{ gap: 6, flexWrap: 'nowrap' }}>
+          <button
+            type="button"
+            className="ops-collapse-btn ops-desktop-only"
+            onClick={onToggleCollapse}
+            aria-label={collapsed ? 'Mở rộng thanh điều hướng' : 'Thu gọn thanh điều hướng'}
+            title={collapsed ? 'Mở rộng menu' : 'Thu gọn menu'}
+          >
+            <Icon name={collapsed ? 'chevronRight' : 'chevronLeft'} size={15} />
+          </button>
+          {onCloseMobile && (
+            <button
+              type="button"
+              className="ops-collapse-btn ops-mobile-only"
+              onClick={onCloseMobile}
+              aria-label="Đóng menu"
+              title="Đóng menu"
+            >
+              <Icon name="x" size={15} />
+            </button>
+          )}
+        </div>
       </div>
+
+      {topTabs.length > 0 && (
+        <div className="ops-mobile-modules">
+          <div className="ops-mobile-modules-label">Phân hệ chính</div>
+          <div className="ops-mobile-modules-grid">
+            {topTabs.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                className={`ops-mobile-mod-btn ${activeTab === t.id ? 'active' : ''}`}
+                onClick={() => {
+                  onSelectTab?.(t.id);
+                  onCloseMobile?.();
+                }}
+              >
+                <Icon name={t.iconName} size={13} />
+                <span>{t.label}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {!collapsed && (
         <div className="ops-sidebar-search">
@@ -44,7 +92,10 @@ export default function Sidebar({ title, items, activeSub, onSelectSub, collapse
             type="button"
             data-subview={item.id}
             className={`ops-sublink ${activeSub === item.id ? 'active' : ''}`}
-            onClick={() => onSelectSub(item.id)}
+            onClick={() => {
+              onSelectSub(item.id);
+              onCloseMobile?.();
+            }}
             title={item.label}
           >
             <div className="ops-sublink-left">

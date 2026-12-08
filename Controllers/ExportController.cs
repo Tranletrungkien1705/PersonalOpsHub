@@ -7,7 +7,7 @@ using PersonalOpsHub.Services;
 namespace PersonalOpsHub.Controllers;
 
 /// <summary>
-/// Xuất báo cáo Excel (.xlsx) và PDF (.pdf) chuẩn Unicode tiếng Việt cho Nguồn hàng, Sổ cái Lô hàng, Luật 2026 &amp; Jobs.
+/// Xuất báo cáo Excel (.xlsx via ClosedXML) và PDF (.pdf via PdfSharpCore) chuẩn Unicode tiếng Việt cho Nguồn hàng, Sổ cái Lô hàng, Luật 2026 &amp; Jobs.
 /// </summary>
 [ApiController]
 [Route("api/v1/export")]

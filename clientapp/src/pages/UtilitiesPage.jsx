@@ -93,7 +93,25 @@ export default function UtilitiesPage({ subView, notify }) {
                 Danh mục tài nguyên miễn phí (Bản đồ, Việc làm, Vĩ mô, CloudAMQP, Cloudflare, Brevo/Resend, Neon). Copy nhanh endpoint hoặc mở tài liệu.
               </p>
             </div>
-            <span className="badge success">Curated Free-Tier Stack</span>
+            <div className="row">
+              <button
+                type="button"
+                className="btn ghost sm"
+                onClick={() => api.export.sourcingXlsx().catch((err) => notify(err.message, 'err'))}
+              >
+                <Icon name="download" size={14} />
+                <span>Xuất Excel (.xlsx)</span>
+              </button>
+              <button
+                type="button"
+                className="btn ghost sm"
+                onClick={() => api.export.playbooksLawPdf().catch((err) => notify(err.message, 'err'))}
+              >
+                <Icon name="stickyNote" size={14} />
+                <span>In / Tải PDF</span>
+              </button>
+              <span className="badge success">Curated Free-Tier Stack</span>
+            </div>
           </div>
 
           <div className="card">
@@ -194,6 +212,24 @@ export default function UtilitiesPage({ subView, notify }) {
               <p className="view-subtitle">
                 Lưu nhanh checklist vận hành sáng, công thức tính giá và mục tiêu thu nhập. Ghim ghi chú quan trọng lên Dashboard.
               </p>
+            </div>
+            <div className="row">
+              <button
+                type="button"
+                className="btn ghost sm"
+                onClick={() => api.export.cashflowBiXlsx().catch((err) => notify(err.message, 'err'))}
+              >
+                <Icon name="download" size={14} />
+                <span>Xuất Excel (.xlsx)</span>
+              </button>
+              <button
+                type="button"
+                className="btn ghost sm"
+                onClick={() => api.export.cashflowBiPdf().catch((err) => notify(err.message, 'err'))}
+              >
+                <Icon name="stickyNote" size={14} />
+                <span>In / Tải PDF</span>
+              </button>
             </div>
           </div>
 

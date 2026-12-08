@@ -12,6 +12,42 @@ public class LoginRequest
     [Required(ErrorMessage = "Vui lòng nhập mật khẩu.")]
     [MaxLength(200)]
     public string Password { get; set; } = string.Empty;
+
+    [MaxLength(160)]
+    public string? FullName { get; set; }
+
+    [MaxLength(40)]
+    public string? Phone { get; set; }
+
+    public bool? ConsentProfileAndLogin { get; set; }
+    public bool ConsentPreferencesAndAiHistory { get; set; }
+}
+
+/// <summary>Yêu cầu đăng ký tài khoản &amp; xác nhận đồng thuận NĐ 13/2023/NĐ-CP.</summary>
+public class RegisterRequest
+{
+    [Required(ErrorMessage = "Vui lòng nhập họ và tên.")]
+    [MaxLength(160)]
+    public string FullName { get; set; } = string.Empty;
+
+    [Required(ErrorMessage = "Vui lòng nhập email.")]
+    [MaxLength(200)]
+    public string Email { get; set; } = string.Empty;
+
+    [MaxLength(40)]
+    public string? Phone { get; set; }
+
+    [MaxLength(100)]
+    public string? Role { get; set; }
+
+    [Required(ErrorMessage = "Vui lòng nhập mật khẩu (>= 6 ký tự).")]
+    [MinLength(6, ErrorMessage = "Mật khẩu cần ít nhất 6 ký tự.")]
+    [MaxLength(200)]
+    public string Password { get; set; } = string.Empty;
+
+    public bool ConsentProfileAndLogin { get; set; }
+    public bool ConsentPreferencesAndAiHistory { get; set; }
+    public string? PolicyVersion { get; set; }
 }
 
 /// <summary>Thông tin phiên đăng nhập hiện tại.</summary>

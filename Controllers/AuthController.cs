@@ -17,10 +17,12 @@ namespace PersonalOpsHub.Controllers;
 public class AuthController : ControllerBase
 {
     private readonly OpsAuthService _authService;
+    private readonly ConsentStoreService _consentStore;
 
-    public AuthController(OpsAuthService authService)
+    public AuthController(OpsAuthService authService, ConsentStoreService consentStore)
     {
         _authService = authService;
+        _consentStore = consentStore;
     }
 
     [HttpGet("session")]
@@ -59,10 +61,43 @@ public class AuthController : ControllerBase
             return BadRequest(new { message = "Vui lòng nhập đầy đủ email và mật khẩu." });
         }
 
+        if (req.ConsentProfileAndLogin == false)
+        {
+            return BadRequest(new
+            {
+                error = "CONSENT_TIER1_REQUIRED",
+                message = ConsentStoreService.RequiredErrorMessage
+            });
+        }
+
         var result = await _authService.AuthenticateAsync(req.Email, req.Password, ct);
         if (!result.Success || result.Principal == null || result.Session == null)
         {
             return Unauthorized(new { message = result.ErrorMessage ?? "Email hoặc mật khẩu không đúng." });
+        }
+
+        if (req.ConsentProfileAndLogin == true)
+        {
+            var email = result.Session.Email ?? req.Email.Trim();
+            var fullName = string.IsNullOrWhiteSpace(req.FullName)
+                ? (result.Session.DisplayName ?? email)
+                : req.FullName.Trim();
+            var ip = HttpContext.Request.Headers["X-Forwarded-For"].FirstOrDefault()?.Split(',', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()?.Trim()
+                     ?? HttpContext.Connection.RemoteIpAddress?.ToString();
+            var ua = HttpContext.Request.Headers.UserAgent.ToString();
+            await _consentStore.AcceptAsync(
+                new AcceptConsentRequest(
+                    UserId: email,
+                    Email: email,
+                    FullName: fullName,
+                    Phone: req.Phone,
+                    Role: result.Session.Role ?? "Admin",
+                    SystemCode: "PersonalOpsHub",
+                    ConsentProfileAndLogin: true,
+                    ConsentPreferencesAndAiHistory: req.ConsentPreferencesAndAiHistory),
+                ip,
+                ua,
+                ct);
         }
 
         await HttpContext.SignInAsync(
@@ -76,6 +111,62 @@ public class AuthController : ControllerBase
             });
 
         return Ok(result.Session);
+    }
+
+    [HttpPost("register")]
+    [AllowAnonymous]
+    [EnableRateLimiting("auth-login")]
+    public async Task<IActionResult> Register([FromBody] RegisterRequest req, CancellationToken ct)
+    {
+        if (!req.ConsentProfileAndLogin)
+        {
+            return BadRequest(new
+            {
+                error = "CONSENT_TIER1_REQUIRED",
+                message = ConsentStoreService.RequiredErrorMessage
+            });
+        }
+
+        if (string.IsNullOrWhiteSpace(req.FullName) || string.IsNullOrWhiteSpace(req.Email) || string.IsNullOrWhiteSpace(req.Password))
+        {
+            return BadRequest(new { message = "Vui lòng nhập đầy đủ họ tên, email và mật khẩu." });
+        }
+
+        var normalizedEmail = req.Email.Trim().ToLowerInvariant();
+        var ip = HttpContext.Request.Headers["X-Forwarded-For"].FirstOrDefault()?.Split(',', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()?.Trim()
+                 ?? HttpContext.Connection.RemoteIpAddress?.ToString();
+        var ua = HttpContext.Request.Headers.UserAgent.ToString();
+
+        var consentRecord = await _consentStore.AcceptAsync(
+            new AcceptConsentRequest(
+                UserId: normalizedEmail,
+                Email: normalizedEmail,
+                FullName: req.FullName.Trim(),
+                Phone: req.Phone,
+                Role: string.IsNullOrWhiteSpace(req.Role) ? "DropshipManager" : req.Role.Trim(),
+                SystemCode: "PersonalOpsHub",
+                ConsentProfileAndLogin: true,
+                ConsentPreferencesAndAiHistory: req.ConsentPreferencesAndAiHistory,
+                PolicyVersion: req.PolicyVersion),
+            ip,
+            ua,
+            ct);
+
+        var session = new AuthSessionDto
+        {
+            Authenticated = false,
+            Email = normalizedEmail,
+            DisplayName = req.FullName.Trim(),
+            Role = "Member",
+            AuthProvider = "PersonalOpsHubRegister"
+        };
+
+        return Ok(new
+        {
+            registered = true,
+            consent = consentRecord,
+            session
+        });
     }
 
     [HttpPost("logout")]

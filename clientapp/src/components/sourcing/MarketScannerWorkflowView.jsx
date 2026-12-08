@@ -1333,7 +1333,7 @@ export default function MarketScannerWorkflowView({
                 )}
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1.45fr)', gap: 8 }}>
+              <div className="sim-sku-filter-row">
                 <div className="input-icon-wrap">
                   <span className="input-icon-left">
                     <Icon name="search" size={14} />

@@ -108,10 +108,20 @@ export async function downloadBinaryFile(url, fallbackName = 'export.bin', optio
 export const api = {
   health: () => request('/api/v1/health'),
   getSession: () => request('/api/v1/auth/session'),
-  login: (email, password) =>
-    request('/api/v1/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) }),
+  login: (email, password, extra = {}) =>
+    request('/api/v1/auth/login', { method: 'POST', body: JSON.stringify({ email, password, ...extra }) }),
+  register: (body) =>
+    request('/api/v1/auth/register', { method: 'POST', body: JSON.stringify(body) }),
   logout: () =>
     request('/api/v1/auth/logout', { method: 'POST' }),
+  consent: {
+    policy: () => request('/api/v1/consent/policy'),
+    me: ({ userId, email } = {}) => request(`/api/v1/consent/me${buildQueryString({ userId, email })}`),
+    accept: (body) => request('/api/v1/consent/accept', { method: 'POST', body: JSON.stringify(body) }),
+    revoke: (body) => request('/api/v1/consent/revoke', { method: 'POST', body: JSON.stringify(body) }),
+    exportUrl: ({ userId, email, download = 1 } = {}) =>
+      `/api/v1/consent/export${buildQueryString({ userId, email, download })}`
+  },
   dashboard: () => request('/api/v1/dashboard/summary'),
 
   // Jobs

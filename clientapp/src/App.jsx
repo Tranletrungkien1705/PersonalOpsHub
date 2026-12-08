@@ -3,6 +3,7 @@ import Topbar, { TOP_TABS } from './components/Topbar';
 import Sidebar from './components/Sidebar';
 import CommandPalette from './components/CommandPalette';
 import LoginModal from './components/LoginModal';
+import PrivacyModal from './components/PrivacyModal';
 import Toast from './components/Toast';
 import Icon from './components/Icons';
 import DashboardPage from './pages/DashboardPage';
@@ -22,6 +23,8 @@ export default function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [loginOpen, setLoginOpen] = useState(false);
+  const [privacyOpen, setPrivacyOpen] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [toasts, setToasts] = useState([]);
   const [health, setHealth] = useState({ provider: 'SQLite', dbConnected: true, dbReady: true });
   const [session, setSession] = useState(GUEST_SESSION);
@@ -207,6 +210,7 @@ export default function App() {
   }), [kpis]);
 
   function handleSelectTab(tabId, targetSub) {
+    setMobileNavOpen(false);
     if (tabId !== 'sourcing' && !isAdmin) {
       setLoginOpen(true);
       return;
@@ -275,6 +279,10 @@ export default function App() {
     ];
   }, [isAdmin]);
 
+  const visibleTopTabs = useMemo(
+    () => (isAdmin ? TOP_TABS : TOP_TABS.filter((t) => !t.privateOnly)),
+    [isAdmin]
+  );
   const activeMenu = subMenus[activeTab] || subMenus.sourcing;
   const activeTabLabel = TOP_TABS.find((t) => t.id === activeTab)?.label || 'Nguồn hàng 1688';
   const activeSubLabel = activeMenu.items.find((i) => i.id === subView)?.label || activeMenu.items[0]?.label;
@@ -290,8 +298,18 @@ export default function App() {
         isAdmin={isAdmin}
         session={session}
         onOpenLogin={() => setLoginOpen(true)}
+        onOpenPrivacy={() => setPrivacyOpen(true)}
         onLogout={handleLogout}
+        onToggleMobileMenu={() => setMobileNavOpen((v) => !v)}
       />
+
+      {mobileNavOpen && (
+        <div
+          className="mobile-nav-backdrop"
+          onClick={() => setMobileNavOpen(false)}
+          aria-hidden="true"
+        />
+      )}
 
       <div className="ops-body">
         <Sidebar
@@ -302,6 +320,11 @@ export default function App() {
           collapsed={sidebarCollapsed}
           onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
           footerText={health.provider === 'PostgreSQL (Neon)' ? 'Neon Postgres' : 'SQLite Local'}
+          mobileOpen={mobileNavOpen}
+          onCloseMobile={() => setMobileNavOpen(false)}
+          topTabs={visibleTopTabs}
+          activeTab={activeTab}
+          onSelectTab={(tab) => handleSelectTab(tab)}
         />
 
         <main className="ops-main">
@@ -416,6 +439,15 @@ export default function App() {
         open={loginOpen}
         onClose={() => setLoginOpen(false)}
         onSuccess={handleLoginSuccess}
+        onRegistered={(res) => {
+          notify(`Đã đăng ký & lưu đồng thuận NĐ 13/2023 cho ${res?.consent?.email || 'tài khoản mới'}.`, 'ok');
+        }}
+      />
+      <PrivacyModal
+        open={privacyOpen}
+        onClose={() => setPrivacyOpen(false)}
+        session={session}
+        notify={notify}
       />
       <Toast
         toasts={toasts}

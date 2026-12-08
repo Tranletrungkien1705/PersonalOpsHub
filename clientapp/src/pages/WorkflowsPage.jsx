@@ -354,10 +354,28 @@ export default function WorkflowsPage({ subView, notify, onAnyChange }) {
                 Thiết kế &amp; thực thi tuần tự từng bước luồng tự động hóa TMĐT. Nhấn vào từng thẻ Pipeline để mở Inspector Drawer.
               </p>
             </div>
-            <button type="button" className="btn" onClick={() => setWfModal(true)}>
-              <Icon name="plus" size={15} />
-              <span>Tạo Workflow mới</span>
-            </button>
+            <div className="row">
+              <button
+                type="button"
+                className="btn ghost sm"
+                onClick={() => api.export.ledgerXlsx().catch((err) => notify(err.message, 'err'))}
+              >
+                <Icon name="download" size={14} />
+                <span>Xuất Excel (.xlsx)</span>
+              </button>
+              <button
+                type="button"
+                className="btn ghost sm"
+                onClick={() => api.export.batchPnlPdf(1).catch(() => api.export.playbooksLawPdf()).catch((err) => notify(err.message, 'err'))}
+              >
+                <Icon name="stickyNote" size={14} />
+                <span>In / Tải PDF</span>
+              </button>
+              <button type="button" className="btn" onClick={() => setWfModal(true)}>
+                <Icon name="plus" size={15} />
+                <span>Tạo Workflow mới</span>
+              </button>
+            </div>
           </div>
 
           {lastRunDetail && (
@@ -478,6 +496,22 @@ export default function WorkflowsPage({ subView, notify, onAnyChange }) {
               </p>
             </div>
             <div className="row">
+              <button
+                type="button"
+                className="btn ghost sm"
+                onClick={() => api.export.sourcingXlsx().catch((err) => notify(err.message, 'err'))}
+              >
+                <Icon name="download" size={14} />
+                <span>Xuất Excel (.xlsx)</span>
+              </button>
+              <button
+                type="button"
+                className="btn ghost sm"
+                onClick={() => api.export.batchPnlPdf(1).catch(() => api.export.playbooksLawPdf()).catch((err) => notify(err.message, 'err'))}
+              >
+                <Icon name="stickyNote" size={14} />
+                <span>In / Tải PDF</span>
+              </button>
               <select value={channelFilter} onChange={(e) => setChannelFilter(e.target.value)} style={{ width: 155 }} aria-label="Lọc kênh SKU">
                 {CHANNELS.map((c) => <option key={c} value={c}>{c}</option>)}
               </select>
@@ -685,6 +719,22 @@ export default function WorkflowsPage({ subView, notify, onAnyChange }) {
               </p>
             </div>
             <div className="row">
+              <button
+                type="button"
+                className="btn ghost sm"
+                onClick={() => api.export.ledgerXlsx().catch((err) => notify(err.message, 'err'))}
+              >
+                <Icon name="download" size={14} />
+                <span>Xuất Excel (.xlsx)</span>
+              </button>
+              <button
+                type="button"
+                className="btn ghost sm"
+                onClick={() => api.export.batchPnlPdf(1).catch(() => api.export.playbooksLawPdf()).catch((err) => notify(err.message, 'err'))}
+              >
+                <Icon name="stickyNote" size={14} />
+                <span>In / Tải PDF</span>
+              </button>
               <select value={channelFilter} onChange={(e) => setChannelFilter(e.target.value)} style={{ width: 150 }} aria-label="Lọc kênh đơn hàng">
                 {CHANNELS.map((c) => <option key={c} value={c}>{c}</option>)}
               </select>
@@ -796,10 +846,28 @@ export default function WorkflowsPage({ subView, notify, onAnyChange }) {
                 Nhấn vào từng lần chạy để mở Step-by-Step Trace Drawer kiểm tra kết quả từng bước.
               </p>
             </div>
-            <button type="button" className="btn ghost" onClick={loadAll}>
-              <Icon name="refresh" size={15} />
-              <span>Làm mới</span>
-            </button>
+            <div className="row">
+              <button
+                type="button"
+                className="btn ghost sm"
+                onClick={() => api.export.ledgerXlsx().catch((err) => notify(err.message, 'err'))}
+              >
+                <Icon name="download" size={14} />
+                <span>Xuất Excel (.xlsx)</span>
+              </button>
+              <button
+                type="button"
+                className="btn ghost sm"
+                onClick={() => api.export.playbooksLawPdf().catch((err) => notify(err.message, 'err'))}
+              >
+                <Icon name="stickyNote" size={14} />
+                <span>In / Tải PDF</span>
+              </button>
+              <button type="button" className="btn ghost" onClick={loadAll}>
+                <Icon name="refresh" size={15} />
+                <span>Làm mới</span>
+              </button>
+            </div>
           </div>
 
           <div className="card">

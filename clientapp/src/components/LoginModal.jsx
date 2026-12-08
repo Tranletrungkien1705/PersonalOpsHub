@@ -1,10 +1,26 @@
 import React, { useEffect, useRef, useState } from 'react';
 import Icon from './Icons';
+import ConsentCheckbox from './ConsentCheckbox';
 import { api } from '../api/client';
 
-export default function LoginModal({ open, onClose, onSuccess }) {
+const ROLE_OPTIONS = [
+  { value: 'DropshipManager', label: 'DropshipManager (Điều hành Nguồn hàng 1688)' },
+  { value: 'Accountant', label: 'Accountant (Kế toán Thuế & HĐĐT)' },
+  { value: 'Warehouse', label: 'Warehouse (Thủ kho & Nhập khẩu)' },
+  { value: 'Sales', label: 'Sales / CSKH (Kinh doanh & Đơn hàng)' },
+  { value: 'Admin', label: 'Admin (Quản trị hệ thống)' }
+];
+
+export default function LoginModal({ open, onClose, onSuccess, onRegistered }) {
+  const [mode, setMode] = useState('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [fullName, setFullName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [role, setRole] = useState('DropshipManager');
+  const [tier1, setTier1] = useState(false);
+  const [tier2, setTier2] = useState(false);
+  const [consentErr, setConsentErr] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -15,27 +31,58 @@ export default function LoginModal({ open, onClose, onSuccess }) {
       setError('');
       setPassword('');
       setShowPassword(false);
+      setConsentErr(false);
       setTimeout(() => emailRef.current?.focus(), 40);
     }
-  }, [open]);
+  }, [open, mode]);
 
   if (!open) return null;
 
   async function handleSubmit(e) {
     e.preventDefault();
     if (!email.trim() || !password) {
-      setError('Vui lòng nhập đầy đủ email và mật khẩu quản trị.');
+      setError('Vui lòng nhập đầy đủ email và mật khẩu.');
+      return;
+    }
+    if (!tier1) {
+      setConsentErr(true);
+      setError('Vui lòng tích đồng ý Mức 1 (NĐ 13/2023/NĐ-CP) trước khi tiếp tục.');
       return;
     }
 
     setLoading(true);
     setError('');
+    setConsentErr(false);
     try {
-      const session = await api.login(email.trim(), password);
-      if (onSuccess) onSuccess(session);
-      onClose();
+      if (mode === 'register') {
+        if (!fullName.trim()) {
+          setError('Vui lòng nhập họ và tên.');
+          setLoading(false);
+          return;
+        }
+        const res = await api.register({
+          fullName: fullName.trim(),
+          email: email.trim(),
+          phone: phone.trim() || null,
+          role,
+          password,
+          consentProfileAndLogin: true,
+          consentPreferencesAndAiHistory: tier2
+        });
+        onRegistered?.(res);
+        onClose();
+      } else {
+        const session = await api.login(email.trim(), password, {
+          consentProfileAndLogin: true,
+          consentPreferencesAndAiHistory: tier2,
+          fullName: fullName.trim() || undefined,
+          phone: phone.trim() || undefined
+        });
+        onSuccess?.(session);
+        onClose();
+      }
     } catch (err) {
-      setError(err?.message || 'Email hoặc mật khẩu không đúng.');
+      setError(err?.message || 'Thao tác không thành công.');
     } finally {
       setLoading(false);
     }
@@ -48,7 +95,7 @@ export default function LoginModal({ open, onClose, onSuccess }) {
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
-        aria-label="Đăng nhập Quản trị PersonalOps Hub"
+        aria-label="Đăng nhập Quản trị & Đăng ký PersonalOps Hub"
       >
         <div className="modal-head">
           <div className="row" style={{ gap: 10 }}>
@@ -56,9 +103,11 @@ export default function LoginModal({ open, onClose, onSuccess }) {
               <Icon name="lock" size={16} />
             </div>
             <div>
-              <h2 style={{ margin: 0, fontSize: 15.5, fontWeight: 800 }}>Đăng nhập Quản trị</h2>
+              <h2 style={{ margin: 0, fontSize: 15.5, fontWeight: 800 }}>
+                {mode === 'login' ? 'Đăng nhập Quản trị (First-Login)' : 'Đăng ký & Đồng thuận NĐ 13/2023'}
+              </h2>
               <div className="muted" style={{ fontSize: 11.5 }}>
-                Mở khóa Tổng quan, Job, Email, Workflow TMĐT &amp; Chỉnh sửa Nguồn hàng
+                Mở khóa Tổng quan, Job, Email, Workflow TMĐT &amp; Lưu vết NĐ 13/2023/NĐ-CP
               </div>
             </div>
           </div>
@@ -68,11 +117,28 @@ export default function LoginModal({ open, onClose, onSuccess }) {
         </div>
 
         <form onSubmit={handleSubmit}>
-          <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 11 }}>
+            <div className="pill-tabs" style={{ marginBottom: 2 }}>
+              <button
+                type="button"
+                className={`pill-tab ${mode === 'login' ? 'active' : ''}`}
+                onClick={() => setMode('login')}
+              >
+                Đăng nhập Quản trị
+              </button>
+              <button
+                type="button"
+                className={`pill-tab ${mode === 'register' ? 'active' : ''}`}
+                onClick={() => setMode('register')}
+              >
+                Đăng ký &amp; Đồng thuận NĐ 13
+              </button>
+            </div>
+
             <div className="login-info-banner">
               <Icon name="shieldCheck" size={15} />
               <span>
-                Khu vực Nguồn hàng 1688–TikTok mở công khai. Các màn hình điều hành cá nhân (Tổng quan, Job, Email, Workflow, Tiện ích) yêu cầu đăng nhập Quản trị.
+                Khu vực Nguồn hàng 1688–TikTok mở công khai. Đăng nhập Quản trị (LocalAdmin / MiniSSO) hoặc đăng ký xác nhận lưu trữ dữ liệu cá nhân NĐ 13/2023/NĐ-CP.
               </span>
             </div>
 
@@ -83,8 +149,34 @@ export default function LoginModal({ open, onClose, onSuccess }) {
               </div>
             )}
 
+            {mode === 'register' && (
+              <div className="form-grid">
+                <div>
+                  <label htmlFor="reg-fullname">Họ và tên (*)</label>
+                  <input
+                    id="reg-fullname"
+                    type="text"
+                    required
+                    placeholder="Nguyễn Minh Hoàng"
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label htmlFor="reg-phone">Số điện thoại</label>
+                  <input
+                    id="reg-phone"
+                    type="tel"
+                    placeholder="0901234567"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                  />
+                </div>
+              </div>
+            )}
+
             <div>
-              <label htmlFor="login-email">Email quản trị</label>
+              <label htmlFor="login-email">Email {mode === 'login' ? 'quản trị' : 'đăng ký (*)'}</label>
               <input
                 ref={emailRef}
                 id="login-email"
@@ -98,14 +190,15 @@ export default function LoginModal({ open, onClose, onSuccess }) {
             </div>
 
             <div>
-              <label htmlFor="login-password">Mật khẩu</label>
+              <label htmlFor="login-password">Mật khẩu {mode === 'register' ? '(>= 6 ký tự)' : ''}</label>
               <div className="password-input-wrap">
                 <input
                   id="login-password"
                   type={showPassword ? 'text' : 'password'}
-                  autoComplete="current-password"
+                  autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
                   required
-                  placeholder="Nhập mật khẩu quản trị hoặc MiniSSO..."
+                  minLength={mode === 'register' ? 6 : undefined}
+                  placeholder={mode === 'login' ? 'Nhập mật khẩu quản trị hoặc MiniSSO...' : 'Nhập mật khẩu (>= 6 ký tự)...'}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                 />
@@ -120,15 +213,44 @@ export default function LoginModal({ open, onClose, onSuccess }) {
                 </button>
               </div>
             </div>
+
+            {mode === 'register' && (
+              <div>
+                <label htmlFor="reg-role">Vai trò công việc</label>
+                <select id="reg-role" value={role} onChange={(e) => setRole(e.target.value)}>
+                  {ROLE_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <ConsentCheckbox
+              consentProfileAndLogin={tier1}
+              consentPreferencesAndAiHistory={tier2}
+              onChange={({ consentProfileAndLogin, consentPreferencesAndAiHistory }) => {
+                setTier1(consentProfileAndLogin);
+                setTier2(consentPreferencesAndAiHistory);
+                if (consentProfileAndLogin) setConsentErr(false);
+              }}
+              showError={consentErr}
+              disabled={loading}
+            />
           </div>
 
           <div className="modal-foot">
             <button type="button" className="btn gray sm" onClick={onClose} disabled={loading}>
               Hủy
             </button>
-            <button type="submit" className="btn sm" disabled={loading}>
-              <Icon name="logIn" size={14} />
-              <span>{loading ? 'Đang xác thực...' : 'Đăng nhập Quản trị'}</span>
+            <button type="submit" className="btn sm" disabled={loading || !tier1}>
+              <Icon name={mode === 'login' ? 'logIn' : 'checkCircle'} size={14} />
+              <span>
+                {loading
+                  ? 'Đang xử lý...'
+                  : mode === 'login'
+                    ? 'Đăng nhập Quản trị'
+                    : 'Đăng ký & Lưu đồng thuận'}
+              </span>
             </button>
           </div>
         </form>

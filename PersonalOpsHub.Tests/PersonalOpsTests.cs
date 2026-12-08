@@ -3032,5 +3032,127 @@ public class PersonalOpsTests
             .Where(p => !p.Contains("\\obj\\", StringComparison.OrdinalIgnoreCase) && !p.Contains("\\bin\\", StringComparison.OrdinalIgnoreCase))
             .ToArray();
         Assert.Empty(cshtmlFiles);
+
+        var csproj = File.ReadAllText(Path.Combine(repoRoot, "PersonalOpsHub.csproj"));
+        Assert.Contains("PdfSharpCore", csproj, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("QuestPDF", csproj, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task Nd13ConsentEndpoints_AndAuthRegister_EnforceTier1AndVerifySsoFallbackSecret()
+    {
+        var testDbPath = Path.Combine(Path.GetTempPath(), $"personalops_consent_{Guid.NewGuid():N}.db");
+        try
+        {
+            await using var factory = CreateTestFactory(testDbPath);
+            using var anon = factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false });
+
+            // 1. Policy endpoint
+            var policyResp = await anon.GetAsync("/api/v1/consent/policy");
+            Assert.Equal(HttpStatusCode.OK, policyResp.StatusCode);
+            var policyJson = await policyResp.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("2026.1", policyJson.GetProperty("policyVersion").GetString());
+            Assert.Contains("13/2023", policyJson.GetProperty("decree").GetString());
+
+            // 2. Register rejected with 400 when Tier 1 is unchecked
+            var regReject = await anon.PostAsJsonAsync("/api/v1/auth/register", new RegisterRequest
+            {
+                FullName = "Nguyễn Văn Test",
+                Email = "consent.test@personalops.vn",
+                Password = "Password123!",
+                ConsentProfileAndLogin = false,
+                ConsentPreferencesAndAiHistory = true
+            });
+            Assert.Equal(HttpStatusCode.BadRequest, regReject.StatusCode);
+
+            // 3. Accept rejected with 400 when Tier 1 is unchecked
+            var acceptReject = await anon.PostAsJsonAsync("/api/v1/consent/accept", new
+            {
+                email = "consent.test@personalops.vn",
+                fullName = "Nguyễn Văn Test",
+                consentProfileAndLogin = false,
+                consentPreferencesAndAiHistory = false
+            });
+            Assert.Equal(HttpStatusCode.BadRequest, acceptReject.StatusCode);
+
+            // 4. Register succeeds when Tier 1 is checked -> persists UserConsentRecord
+            var regOk = await anon.PostAsJsonAsync("/api/v1/auth/register", new RegisterRequest
+            {
+                FullName = "Nguyễn Văn Test",
+                Email = "consent.test@personalops.vn",
+                Phone = "0909123456",
+                Role = "DropshipManager",
+                Password = "Password123!",
+                ConsentProfileAndLogin = true,
+                ConsentPreferencesAndAiHistory = true
+            });
+            Assert.Equal(HttpStatusCode.OK, regOk.StatusCode);
+
+            var me = await anon.GetFromJsonAsync<JsonElement>("/api/v1/consent/me?email=consent.test%40personalops.vn");
+            Assert.True(me.GetProperty("hasAcceptedTier1").GetBoolean());
+            Assert.True(me.GetProperty("hasAcceptedTier2").GetBoolean());
+            Assert.False(me.GetProperty("isRevoked").GetBoolean());
+
+            // 5. Revoke Tier 2 only -> Tier 1 stays true, Tier 2 becomes false
+            var revokeT2 = await anon.PostAsJsonAsync("/api/v1/consent/revoke", new
+            {
+                email = "consent.test@personalops.vn",
+                revokeTier2Only = true
+            });
+            Assert.Equal(HttpStatusCode.OK, revokeT2.StatusCode);
+
+            var afterT2 = await anon.GetFromJsonAsync<JsonElement>("/api/v1/consent/me?email=consent.test%40personalops.vn");
+            Assert.True(afterT2.GetProperty("hasAcceptedTier1").GetBoolean());
+            Assert.False(afterT2.GetProperty("hasAcceptedTier2").GetBoolean());
+
+            // 6. Export JSON download=1
+            var exportResp = await anon.GetAsync("/api/v1/consent/export?email=consent.test%40personalops.vn&download=1");
+            Assert.Equal(HttpStatusCode.OK, exportResp.StatusCode);
+            Assert.Equal("application/json", exportResp.Content.Headers.ContentType?.MediaType);
+            var exportText = await exportResp.Content.ReadAsStringAsync();
+            Assert.Contains("consent.test@personalops.vn", exportText);
+
+            // 7. Login rejected when ConsentProfileAndLogin explicitly false, accepted when true
+            var loginReject = await anon.PostAsJsonAsync("/api/v1/auth/login", new LoginRequest
+            {
+                Email = TestAdminEmail,
+                Password = TestAdminPassword,
+                ConsentProfileAndLogin = false
+            });
+            Assert.Equal(HttpStatusCode.BadRequest, loginReject.StatusCode);
+
+            var loginOk = await anon.PostAsJsonAsync("/api/v1/auth/login", new LoginRequest
+            {
+                Email = TestAdminEmail,
+                Password = TestAdminPassword,
+                ConsentProfileAndLogin = true,
+                ConsentPreferencesAndAiHistory = true
+            });
+            Assert.Equal(HttpStatusCode.OK, loginOk.StatusCode);
+
+            // 8. Verify OpsAuthService sends default "service-secret-demo" when SSO_CLIENT_SECRET env var is unset
+            string? capturedBody = null;
+            var cfg = new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?> { ["Auth:SsoAuthority"] = "https://sso.example.test" })
+                .Build();
+            var jwt = BuildFakeJwt(new { email = "admin@sso.test", name = "SSO Admin", roles = new[] { "Admin" } });
+            var ssoClientFactory = new StubHttpClientFactory(new StubHttpMessageHandler(req =>
+            {
+                capturedBody = req.Content?.ReadAsStringAsync().GetAwaiter().GetResult();
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(JsonSerializer.Serialize(new { access_token = jwt }), Encoding.UTF8, "application/json")
+                };
+            }));
+            var ssoSvc = new OpsAuthService(cfg, ssoClientFactory, NullLogger<OpsAuthService>.Instance);
+            var ssoRes = await ssoSvc.AuthenticateAsync("admin@sso.test", "Pass123!");
+            Assert.True(ssoRes.Success);
+            Assert.Contains("client_secret=service-secret-demo", capturedBody ?? string.Empty);
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (File.Exists(testDbPath)) File.Delete(testDbPath);
+        }
     }
 }
