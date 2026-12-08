@@ -14,6 +14,8 @@ import SuppliersSourcingPage from './pages/SuppliersSourcingPage';
 import UtilitiesPage from './pages/UtilitiesPage';
 import FinancePipelinePage from './pages/FinancePipelinePage';
 import { api } from './api/client';
+import './vinacore-ui/styles/vinacore-responsive.css';
+import { VinaCopilotDrawer } from './vinacore-ui';
 
 const GUEST_SESSION = { authenticated: false, email: null, displayName: null, role: null, authProvider: null };
 
@@ -452,6 +454,24 @@ export default function App() {
       <Toast
         toasts={toasts}
         onDismiss={(id) => setToasts((prev) => prev.filter((t) => t.id !== id))}
+      />
+
+      <VinaCopilotDrawer
+        key={isAdmin ? `admin-${session?.email || 'owner'}` : 'guest'}
+        botName="PersonalOpsCopilot"
+        roleLabel={isAdmin ? 'Chủ sở hữu cá nhân · Admin' : 'Khách (Đăng nhập Quản trị để mở khóa)'}
+        suggestedPrompts={[
+          'Tổng hợp dòng tiền đa nguồn, tiết kiệm ròng và số tháng Runway',
+          'Kiểm tra tiến độ doanh thu và ngưỡng thuế HKD 1 tỷ NĐ 141/2026',
+          'Danh sách Pipeline hợp đồng Freelance đang theo dõi',
+          'Tạo nháp hợp đồng Freelance dự án AI Dashboard khách hàng TechVN giá 1500 USD'
+        ]}
+        welcomeMessage={
+          isAdmin
+            ? 'Xin chào! Tôi là PersonalOpsCopilot — trợ lý AI Tài chính & Điều hành cá nhân. Tôi có thể tổng hợp dòng tiền & Runway, kiểm tra ngưỡng thuế HKD 1 tỷ NĐ 141/2026, xem Pipeline hợp đồng hoặc tạo hợp đồng nháp (qua Thẻ Xác Nhận).'
+            : 'Xin chào! Tôi là PersonalOpsCopilot. Vui lòng bấm Đăng nhập Quản trị ở góc trên để mở khóa tra cứu Dòng tiền, Runway, Ngưỡng thuế 1 tỷ NĐ 141/2026 và Pipeline hợp đồng Freelance.'
+        }
+        onActionConfirmed={() => refreshDashboard(isAdmin)}
       />
     </div>
   );

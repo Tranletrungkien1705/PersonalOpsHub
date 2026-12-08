@@ -135,8 +135,15 @@ public sealed class PdfLayoutWriter : IDisposable
         lock (FontLock)
         {
             if (_fontResolverInitialized) return;
-            if (GlobalFontSettings.FontResolver is not PersonalOpsPdfFontResolver)
-                GlobalFontSettings.FontResolver = new PersonalOpsPdfFontResolver();
+            try
+            {
+                if (GlobalFontSettings.FontResolver is null)
+                    GlobalFontSettings.FontResolver = new PersonalOpsPdfFontResolver();
+            }
+            catch (InvalidOperationException)
+            {
+                // Keep existing locked font resolver.
+            }
             _fontResolverInitialized = true;
         }
     }

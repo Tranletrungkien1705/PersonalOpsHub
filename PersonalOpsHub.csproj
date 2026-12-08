@@ -11,9 +11,16 @@
   <ItemGroup>
     <Compile Remove="PersonalOpsHub.Tests/**/*.cs" />
     <Content Remove="PersonalOpsHub.Tests/**/*" />
+    <Compile Remove="Platform/**/*.cs" />
+    <Content Remove="Platform/**/*" />
+    <None Remove="Platform/**/*" />
     <Compile Remove="clientapp/**/*" />
     <Content Remove="clientapp/**/*" />
     <None Remove="clientapp/**/*" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="Platform\VinaCore.Core\VinaCore.Core.csproj" />
   </ItemGroup>
 
   <ItemGroup>

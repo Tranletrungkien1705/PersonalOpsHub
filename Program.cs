@@ -13,6 +13,10 @@ using Microsoft.EntityFrameworkCore;
 using PersonalOpsHub.Data;
 using PersonalOpsHub.Interfaces;
 using PersonalOpsHub.Services;
+using VinaCore.Core;
+using VinaCore.Core.Copilot;
+
+PdfLayoutWriter.EnsureFontResolver();
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -23,7 +27,7 @@ if (!string.IsNullOrWhiteSpace(portEnv) && int.TryParse(portEnv, out int port))
 }
 
 DbUtil.ConfigureDatabase(builder.Services, builder.Configuration);
-var (usePostgres, _) = DbUtil.ResolveConnection(builder.Configuration);
+var (usePostgres, resolvedConn) = DbUtil.ResolveConnection(builder.Configuration);
 
 // Đăng ký toàn bộ dịch vụ theo kiến trúc SOLID
 builder.Services.AddSingleton<DatabaseReadyState>();
@@ -45,6 +49,30 @@ builder.Services.AddScoped<OpsExportService>();
 builder.Services.AddScoped<CashflowBiService>();
 builder.Services.AddSingleton<Tt78HiloXmlService>();
 builder.Services.AddSingleton<ConsentStoreService>();
+
+builder.Services.AddSingleton<IVinaCopilotTool, GetCashflowAndRunwaySummaryTool>();
+builder.Services.AddSingleton<IVinaCopilotTool, CheckHkd1BillionTaxThresholdTool>();
+builder.Services.AddSingleton<IVinaCopilotTool, ListFreelanceDealPipelineTool>();
+builder.Services.AddSingleton<IVinaCopilotTool, CreateFreelanceDealDraftTool>();
+builder.Services.AddVinaCorePlatform(opts =>
+{
+    opts.ConnectionString = resolvedConn;
+    opts.SystemCode = "PersonalOpsHub";
+    opts.ResolveActor = PersonalOpsCopilotHelper.ResolveActor;
+    opts.Persona = new VinaCopilotPersona(
+        BotName: "PersonalOpsCopilot",
+        SystemCode: "PersonalOpsHub",
+        RoleTitle: "Chủ sở hữu cá nhân · Admin",
+        WelcomeMessage: "Xin chào! Tôi là PersonalOpsCopilot — trợ lý AI Tài chính & Điều hành cá nhân. Sau khi đăng nhập Quản trị, tôi có thể tổng hợp dòng tiền đa nguồn & Runway, kiểm tra ngưỡng thuế HKD 1 tỷ (NĐ 141/2026), xem Pipeline hợp đồng Freelance hoặc tạo hợp đồng nháp (qua Thẻ Xác Nhận).",
+        SuggestedPrompts:
+        [
+            "Tổng hợp dòng tiền đa nguồn, tiết kiệm ròng và số tháng Runway",
+            "Kiểm tra tiến độ doanh thu và ngưỡng thuế HKD 1 tỷ NĐ 141/2026",
+            "Danh sách Pipeline hợp đồng Freelance đang theo dõi",
+            "Tạo nháp hợp đồng Freelance dự án AI Dashboard khách hàng TechVN giá 1500 USD"
+        ],
+        SystemInstruction: "Bạn là PersonalOpsCopilot của PersonalOpsHub. Luôn đối chiếu số liệu từ CashflowBiService & FreelanceContractDeals và dùng Thẻ Xác Nhận trước khi tạo hợp đồng mới.");
+});
 
 // Lưu trữ DataProtection Keys bền vững trong Neon PostgreSQL / SQLite qua Render Free restarts
 builder.Services.AddSingleton<IXmlRepository, DbXmlKeyRepository>();
@@ -279,6 +307,7 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
+app.MapVinaCopilotEndpoints("/api/v1/copilot", PersonalOpsCopilotHelper.ResolveActor);
 app.MapGet("/healthz", async (AppDbContext db, DatabaseReadyState ready, ILogger<Program> logger, CancellationToken ct) =>
 {
     var provider = db.Database.IsNpgsql() ? "PostgreSQL (Neon)" : "SQLite";
