@@ -7,6 +7,7 @@ import PlaybooksEcosystemView from '../components/sourcing/PlaybooksEcosystemVie
 import MarketScannerWorkflowView from '../components/sourcing/MarketScannerWorkflowView';
 import VideoRenderStudioView from '../components/sourcing/VideoRenderStudioView';
 import SkuAnalysis360Drawer from '../components/sourcing/SkuAnalysis360Drawer';
+import Tt78XmlPreviewModal from '../components/Tt78XmlPreviewModal';
 import { api, fmtMoney } from '../api/client';
 
 const CATEGORIES = [
@@ -221,6 +222,8 @@ export default function SuppliersSourcingPage({
   const [loading, setLoading] = useState(false);
   const [promotingId, setPromotingId] = useState(null);
   const [exportingXlsx, setExportingXlsx] = useState(false);
+  const [exportingPdf, setExportingPdf] = useState(false);
+  const [tt78ModalOpen, setTt78ModalOpen] = useState(false);
 
   const [selectedOffer, setSelectedOffer] = useState(null);
   const [page, setPage] = useState(1);
@@ -732,6 +735,24 @@ export default function SuppliersSourcingPage({
     }
   }
 
+  async function handleExportBatchPdf() {
+    if (exportingPdf) return;
+    setExportingPdf(true);
+    try {
+      try {
+        await api.export.batchPnlPdf(1);
+        notify('Đã tải xuống Phiếu P&L & Thuế 2026 (.pdf) cho lô #1.', 'ok');
+      } catch {
+        await api.export.playbooksLawPdf();
+        notify('Đã tải xuống Sổ tay 12 Playbook & Luật 2026 (.pdf).', 'ok');
+      }
+    } catch (err) {
+      notify(err?.message || 'Không thể xuất file PDF.', 'err');
+    } finally {
+      setExportingPdf(false);
+    }
+  }
+
   function renderWarmupBanner() {
     if (!warmingUp) return null;
     return (
@@ -885,6 +906,25 @@ export default function SuppliersSourcingPage({
             >
               <Icon name="download" size={14} />
               <span>{exportingXlsx ? 'Đang xuất...' : 'Xuất Excel (.xlsx)'}</span>
+            </button>
+            <button
+              type="button"
+              className="btn ghost sm"
+              disabled={exportingPdf}
+              onClick={handleExportBatchPdf}
+              title="Tải phiếu P&L Lô hàng #1 (.pdf)"
+            >
+              <Icon name="stickyNote" size={14} />
+              <span>{exportingPdf ? 'Đang tạo PDF...' : 'In / Tải PDF'}</span>
+            </button>
+            <button
+              type="button"
+              className="btn ghost sm"
+              onClick={() => setTt78ModalOpen(true)}
+              title="Kiểm định 12 tiêu chí XML TT78 2.1.0 & Payload Hilo CQT cho Lô #1"
+            >
+              <Icon name="shieldCheck" size={14} />
+              <span>XML TT78 / Hilo</span>
             </button>
             {isAdmin ? (
               <>
@@ -1737,6 +1777,18 @@ export default function SuppliersSourcingPage({
           </div>
         </div>
       )}
+
+      <Tt78XmlPreviewModal
+        open={tt78ModalOpen}
+        onClose={() => setTt78ModalOpen(false)}
+        title="HĐĐT TT78 2.1.0 & Payload Hilo · Lô #1"
+        subtitle="Kiểm định 12 tiêu chí TT78/2021/TT-BTC, chữ ký XAdES-BES & JSON Cổng Hilo CQT"
+        previewKey="home-batch-1"
+        loadPreview={() => api.export.batchTt78Preview(1)}
+        downloadUrl={() => api.export.batchTt78XmlUrl(1)}
+        fallbackFilename="PersonalOps_TT78_Hilo_Batch1.xml"
+        notify={notify}
+      />
     </div>
   );
 }
