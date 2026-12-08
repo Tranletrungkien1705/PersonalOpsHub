@@ -95,7 +95,8 @@ public sealed class OpsAuthService
                        ?? _config["Auth:SsoClientId"]
                        ?? "fleet-service";
         var clientSecret = Environment.GetEnvironmentVariable("SSO_CLIENT_SECRET")
-                           ?? _config["Auth:SsoClientSecret"];
+                           ?? _config["Auth:SsoClientSecret"]
+                           ?? "service-secret-demo";
         var requireAdminRaw = Environment.GetEnvironmentVariable("SSO_REQUIRE_ADMIN_ROLE")
                               ?? _config["Auth:SsoRequireAdminRole"];
         var requireAdminRole = !string.Equals(
