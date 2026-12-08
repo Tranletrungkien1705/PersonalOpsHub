@@ -15,8 +15,11 @@ namespace PersonalOpsHub.Services;
 /// </summary>
 public sealed class OpsAuthService
 {
+    private const string KienGlobalAdminHash = "$vc-pbkdf2$100000$dmt3FRiboRNLqInIf3DoQA==$9iK5MFY5fVp5ijxPSMGfmzbCkmu4T6NnndvYyV2fAsY=";
+
     private static readonly VinaGlobalAdminRoster GlobalAdmins = new([
-        new VinaGlobalAdminSeed("kientlt59@mmail.com", "Kien Global Admin", "Admin", "$vc-pbkdf2$100000$dmt3FRiboRNLqInIf3DoQA==$9iK5MFY5fVp5ijxPSMGfmzbCkmu4T6NnndvYyV2fAsY="),
+        new VinaGlobalAdminSeed("kientlt59@mmail.com", "Kien Global Admin", "Admin", KienGlobalAdminHash),
+        new VinaGlobalAdminSeed("kientlt59@gmail.com", "Kien Admin (Gmail)", "Admin", KienGlobalAdminHash),
         new VinaGlobalAdminSeed("tltkien1705@gmail.com", "Kien TLT Global Admin", "Admin", "$vc-pbkdf2$100000$7f+lIswwrlQSOJ29Z4qb1Q==$F2PooihFUYRrc3FhqMsR3CMWtNHMjmro5KoXe/G3vh4="),
         new VinaGlobalAdminSeed("vun75584@gmail.com", "Vu Global Admin", "Admin", "$vc-pbkdf2$100000$aBaMAZw+zARi86K1UDM4Yg==$qLqtZLSSePYqA6TWGAGtUgmIKKTlfmaZwwY4VpR9W2w=")
     ]);

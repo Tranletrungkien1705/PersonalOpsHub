@@ -3155,4 +3155,24 @@ public class PersonalOpsTests
             if (File.Exists(testDbPath)) File.Delete(testDbPath);
         }
     }
+
+    [Fact]
+    public void OpsAuthService_GlobalAdminRoster_ContainsAllFourActiveAdminsWithValidPbkdf2Hashes()
+    {
+        var field = typeof(OpsAuthService).GetField(
+            "GlobalAdmins",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+        Assert.NotNull(field);
+        var roster = Assert.IsType<VinaCore.Core.Security.VinaGlobalAdminRoster>(field!.GetValue(null));
+
+        var expectedAdmins = new[] { "kientlt59@mmail.com", "kientlt59@gmail.com", "tltkien1705@gmail.com", "vun75584@gmail.com" };
+        foreach (var email in expectedAdmins)
+        {
+            var entry = roster.Entries.FirstOrDefault(e => string.Equals(e.Email, email, StringComparison.OrdinalIgnoreCase));
+            Assert.NotNull(entry);
+            Assert.True(entry!.IsActive);
+            Assert.Equal("Admin", entry.Role);
+            Assert.True(VinaCore.Core.Security.VinaPasswordHash.IsValidHashFormat(entry.PasswordHash));
+        }
+    }
 }
