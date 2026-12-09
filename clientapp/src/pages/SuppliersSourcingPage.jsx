@@ -9,7 +9,12 @@ import VideoRenderStudioView from '../components/sourcing/VideoRenderStudioView'
 import SkuAnalysis360Drawer from '../components/sourcing/SkuAnalysis360Drawer';
 import Tt78XmlPreviewModal from '../components/Tt78XmlPreviewModal';
 import { api, fmtMoney } from '../api/client';
-import { VinaWorkflowMap } from '../vinacore-ui';
+import { VinaWorkflowMap, useVinaPageExport } from '../vinacore-ui';
+
+function SourcingExportBridge({ config, deps }) {
+  useVinaPageExport(config, deps);
+  return null;
+}
 
 const CATEGORIES = [
   'Tất cả',
@@ -257,6 +262,7 @@ export default function SuppliersSourcingPage({
   const warmupAttemptsRef = useRef(0);
   const itemsRef = useRef([]);
   const isMountedRef = useRef(true);
+  const modalBackdropRef = useRef(false);
 
   function getEconParams() {
     return {
@@ -898,26 +904,6 @@ export default function SuppliersSourcingPage({
             <button type="button" className="btn ghost sm" onClick={handleExportCsv}>
               <Icon name="download" size={14} />
               <span>Xuất CSV</span>
-            </button>
-            <button
-              type="button"
-              className="btn ghost sm"
-              disabled={exportingXlsx}
-              onClick={handleExportXlsx}
-              title="Xuất Excel 3 sheet (NguonHang_1688, SoSanh_6San, TongHop_15Nganh)"
-            >
-              <Icon name="download" size={14} />
-              <span>{exportingXlsx ? 'Đang xuất...' : 'Xuất Excel (.xlsx)'}</span>
-            </button>
-            <button
-              type="button"
-              className="btn ghost sm"
-              disabled={exportingPdf}
-              onClick={handleExportBatchPdf}
-              title="Tải phiếu P&L Lô hàng #1 (.pdf)"
-            >
-              <Icon name="stickyNote" size={14} />
-              <span>{exportingPdf ? 'Đang tạo PDF...' : 'In / Tải PDF'}</span>
             </button>
             <button
               type="button"
@@ -1582,6 +1568,99 @@ export default function SuppliersSourcingPage({
   }
 
   const offersPool = allOffers.length > 0 ? allOffers : items;
+  const usesLocalExportBridge = subView === 'suppliers' || subView === 'arbitrage' || subView === 'validation-14d';
+
+  const localExportConfig = useMemo(() => {
+    if (subView === 'arbitrage') {
+      const pool = (allOffers.length > 0 ? allOffers : items);
+      const highlights = pool.filter((x) => x.isRedOceanTrap || x.verdict === 'LOẠI' || x.verdict === 'NÊN LÀM');
+      const rows = (highlights.length ? highlights : pool).slice(0, 80).map((x) => [
+        x.skuCode,
+        x.productName,
+        x.category,
+        x.sourcePlatform,
+        x.verdict,
+        Math.round(Number(x.activeLandedCostVnd || 0)),
+        Math.round(Number(x.marketPriceTikTokVn || 0)),
+        Math.round(Number(x.netProfitVnd || 0)),
+        `${Number(x.netMarginPct || 0).toFixed(1)}%`
+      ]);
+      return {
+        title: 'Phá vỡ Giá vốn 1688 & Bẫy Đại Dương Đỏ',
+        onExportExcel: () => api.export.tableXlsx({
+          title: 'Phá vỡ Giá vốn 1688 & Bẫy Đại Dương Đỏ',
+          subtitle: `Tổng ${rows.length} mã đối chiếu · Tỷ giá 1¥ = ${Math.round(Number(cnyRate) || 3550).toLocaleString('vi-VN')}đ`,
+          fileName: 'pha-vo-gia-von-1688.xlsx',
+          columns: ['SKU', 'Sản phẩm', 'Ngành', 'Nguồn', 'Kết luận', 'Landed Cost', 'Giá TikTok VN', 'Lãi ròng', 'Biên ròng'],
+          rows
+        }),
+        onExportPdf: () => api.export.tablePdf({
+          title: 'Phá vỡ Giá vốn 1688 & Bẫy Đại Dương Đỏ',
+          subtitle: `Đối chiếu Winner vs Bẫy Đỏ (${rows.length} mã tiêu biểu)`,
+          fileName: 'pha-vo-gia-von-1688.pdf',
+          columns: ['SKU', 'Sản phẩm', 'Kết luận', 'Landed Cost', 'TikTok VN', 'Lãi ròng', 'Biên'],
+          rows: rows.map((r) => [r[0], r[1], r[4], fmtMoney(r[5]), fmtMoney(r[6]), fmtMoney(r[7]), r[8]])
+        })
+      };
+    }
+
+    if (subView === 'validation-14d') {
+      const topWinners = summary?.topWinners || [];
+      const rows = TEST_14D_PHASES.flatMap((phase) =>
+        phase.steps.map((step) => [
+          phase.days,
+          phase.title,
+          step.text,
+          checklist[step.id] ? 'Đã hoàn thành' : 'Chưa làm',
+          topWinners[0] ? `${topWinners[0].skuCode} (+${fmtMoney(topWinners[0].netProfitVnd)})` : '—'
+        ])
+      );
+      return {
+        title: 'Kế hoạch Kiểm chứng Nhanh 14 Ngày',
+        onExportExcel: () => api.export.tableXlsx({
+          title: 'Kế hoạch Kiểm chứng Nhanh 14 Ngày & Top Winner',
+          subtitle: `Tiến độ checklist: ${doneStepsCount}/${allChecklistSteps.length} bước · Top ${topWinners.length} Winner SKU`,
+          fileName: 'ke-hoach-test-14-ngay.xlsx',
+          columns: ['Giai đoạn', 'Mục tiêu', 'Hành động chi tiết', 'Trạng thái', 'SKU Winner dẫn đầu'],
+          rows
+        }),
+        onExportPdf: () => api.export.tablePdf({
+          title: 'Kế hoạch Kiểm chứng Nhanh 14 Ngày',
+          subtitle: `Tiến độ checklist: ${doneStepsCount}/${allChecklistSteps.length} bước`,
+          fileName: 'ke-hoach-test-14-ngay.pdf',
+          columns: ['Giai đoạn', 'Mục tiêu', 'Hành động chi tiết', 'Trạng thái'],
+          rows: rows.map((r) => [r[0], r[1], r[2], r[3]])
+        })
+      };
+    }
+
+    const supRows = items.slice(0, 120).map((o) => [
+      o.skuCode,
+      o.productName,
+      o.category,
+      o.sourcePlatform,
+      o.supplierName,
+      fmtMoney(o.activeLandedCostVnd),
+      fmtMoney(o.targetSalePriceVnd),
+      fmtMoney(o.netProfitVnd),
+      `${Number(o.netMarginPct || 0).toFixed(1)}%`,
+      o.verdict
+    ]);
+    return {
+      title: 'NCC 1688 & Giá vốn Thực',
+      onExportExcel: handleExportXlsx,
+      onExportPdf: () => api.export.tablePdf({
+        title: 'NCC 1688 & TikTok Shop VN — Đối chiếu Giá vốn Thực',
+        subtitle: `Ngành: ${categoryFilter} · Kênh: ${channel} · ${items.length} SKU`,
+        fileName: 'nguon-hang-1688-doi-chieu.pdf',
+        columns: ['SKU', 'Sản phẩm', 'Ngành', 'Nguồn', 'Xưởng / NCC', 'Vốn tay VN', 'Giá bán', 'Lãi ròng', 'Biên', 'Kết luận'],
+        rows: supRows
+      })
+    };
+  }, [
+    subView, items, allOffers, summary, checklist, doneStepsCount, allChecklistSteps.length,
+    categoryFilter, platformFilter, verdictFilter, sortBy, searchQuery, cnyRate, mode, channel, returnRatePct
+  ]);
 
   const activeWorkflowStep =
     subView === 'arbitrage' ? 'po-b2-red-ocean'
@@ -1685,6 +1764,12 @@ export default function SuppliersSourcingPage({
 
   return (
     <div>
+      {usesLocalExportBridge && (
+        <SourcingExportBridge
+          config={localExportConfig}
+          deps={[localExportConfig]}
+        />
+      )}
       <VinaWorkflowMap
         title="Luồng Sourcing 1688, Vận hành & Dòng tiền 6 Hũ (7 Bước)"
         subtitle="Từ So sánh Giá vốn → Lọc Bẫy Đỏ → Nhập kho TQ–VN → Đơn COD → Hóa đơn TT78/Hilo → Đối soát 6 Hũ → Báo cáo Biên ròng."
@@ -1759,7 +1844,14 @@ export default function SuppliersSourcingPage({
       />
 
       {modalOpen && (
-        <div className="modal-bg" onClick={() => setModalOpen(false)}>
+        <div
+          className="modal-bg"
+          onMouseDown={(e) => { modalBackdropRef.current = e.target === e.currentTarget; }}
+          onClick={(e) => {
+            if (modalBackdropRef.current && e.target === e.currentTarget) setModalOpen(false);
+            modalBackdropRef.current = false;
+          }}
+        >
           <div className="modal wide" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={editingId ? 'Sửa hồ sơ nguồn hàng' : 'Thêm NCC mới'}>
             <div className="modal-head">
               <h2>{editingId ? `Cập nhật NCC ${form.skuCode}` : 'Thêm Nhà cung cấp / Nguồn hàng mới'}</h2>

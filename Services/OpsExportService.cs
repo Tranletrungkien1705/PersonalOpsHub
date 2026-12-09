@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using ClosedXML.Excel;
 using Microsoft.EntityFrameworkCore;
 using PersonalOpsHub.Data;
@@ -6,6 +7,13 @@ using PersonalOpsHub.Interfaces;
 using PersonalOpsHub.Models;
 
 namespace PersonalOpsHub.Services;
+
+public sealed record OpsExportTableRequest(
+    string Title,
+    string Subtitle,
+    List<string> Columns,
+    List<List<object?>> Rows,
+    string? FileName = null);
 
 /// <summary>
 /// Dịch vụ xuất báo cáo Excel (.xlsx via ClosedXML) và PDF (.pdf via PdfSharpCore) chuẩn Unicode tiếng Việt,
@@ -1291,4 +1299,96 @@ public sealed class OpsExportService
 
     private static bool ContainsIgnoreCase(string? source, string needle)
         => !string.IsNullOrEmpty(source) && source.Contains(needle, StringComparison.OrdinalIgnoreCase);
+
+    public byte[] BuildTableWorkbook(OpsExportTableRequest req)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.Worksheets.Add("DuLieu_ManHinh");
+        var cols = req.Columns;
+        var rows = req.Rows ?? [];
+        var specs = new (string Title, double Width)[cols.Count];
+        for (int c = 0; c < cols.Count; c++)
+        {
+            int maxLen = cols[c].Length;
+            for (int r = 0; r < Math.Min(rows.Count, 100); r++)
+            {
+                if (c < rows[r].Count)
+                    maxLen = Math.Max(maxLen, FormatTableCell(rows[r][c]).Length);
+            }
+            specs[c] = (cols[c], Math.Clamp(maxLen + 5, 13, 46));
+        }
+        ApplyHeaderRow(ws, specs);
+
+        for (int r = 0; r < rows.Count; r++)
+        {
+            var row = rows[r];
+            for (int c = 0; c < cols.Count; c++)
+            {
+                var raw = c < row.Count ? row[c] : null;
+                var cell = ws.Cell(r + 2, c + 1);
+                if (raw is JsonElement je && je.ValueKind == JsonValueKind.Number && je.TryGetDecimal(out var dec))
+                {
+                    SetDecimalCell(cell, dec, "#,##0.##");
+                }
+                else if (raw is decimal d) SetDecimalCell(cell, d, "#,##0.##");
+                else if (raw is double dbVal) SetDecimalCell(cell, (decimal)dbVal, "#,##0.##");
+                else if (raw is int iv) SetIntCell(cell, iv);
+                else if (raw is long lv) SetDecimalCell(cell, lv, "#,##0");
+                else cell.Value = FormatTableCell(raw);
+            }
+            StyleBodyRow(ws, r + 2, cols.Count);
+        }
+        return SaveWorkbookToBytes(wb);
+    }
+
+    public byte[] BuildTablePdf(OpsExportTableRequest req)
+    {
+        var headers = req.Columns;
+        var rows = (req.Rows ?? [])
+            .Select(r => (IReadOnlyList<string>)Enumerable.Range(0, headers.Count)
+                .Select(i => i < r.Count ? FormatTableCell(r[i]) : "")
+                .ToList())
+            .ToList();
+
+        var weights = new float[headers.Count];
+        for (int c = 0; c < headers.Count; c++)
+        {
+            int maxLen = headers[c].Length;
+            for (int r = 0; r < Math.Min(rows.Count, 40); r++)
+                maxLen = Math.Max(maxLen, rows[r][c].Length);
+            weights[c] = Math.Clamp(maxLen / 6f, 0.7f, 2.8f);
+        }
+
+        var upperTitle = (string.IsNullOrWhiteSpace(req.Title) ? "BÁO CÁO PERSONALOPS HUB" : req.Title).ToUpper(ViCulture);
+        using var pdf = new PdfLayoutWriter(
+            "PERSONALOPS HUB · BÁO CÁO MÀN HÌNH CHUYÊN BIỆT",
+            upperTitle,
+            string.IsNullOrWhiteSpace(req.Subtitle) ? $"Tổng số bản ghi: {rows.Count}" : req.Subtitle,
+            [$"Số bản ghi: {rows.Count}", $"Ngày xuất: {DateTime.UtcNow.AddHours(7):dd/MM/yyyy HH:mm}"],
+            $"PersonalOps Hub — {req.Title}",
+            landscape: headers.Count >= 6);
+
+        pdf.AddTable(headers, weights, rows);
+        return pdf.Build();
+    }
+
+    private static string FormatTableCell(object? raw)
+    {
+        if (raw is null) return "";
+        if (raw is JsonElement je)
+        {
+            return je.ValueKind switch
+            {
+                JsonValueKind.Null or JsonValueKind.Undefined => "",
+                JsonValueKind.String => je.GetString() ?? "",
+                JsonValueKind.Number => je.TryGetInt64(out var l)
+                    ? l.ToString("#,##0", ViCulture)
+                    : je.TryGetDecimal(out var dec) ? dec.ToString("#,##0.##", ViCulture) : je.ToString(),
+                JsonValueKind.True => "Có",
+                JsonValueKind.False => "Không",
+                _ => je.ToString()
+            };
+        }
+        return Convert.ToString(raw, ViCulture) ?? "";
+    }
 }

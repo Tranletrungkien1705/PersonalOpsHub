@@ -1,8 +1,9 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../components/Icons';
 import KpiCard from '../components/KpiCard';
 import PaginationBar from '../components/PaginationBar';
 import { api, fmtDate, fmtMoney } from '../api/client';
+import { useVinaPageExport } from '../vinacore-ui';
 
 const ENTRY_TYPES = ['Tất cả', 'Income', 'Expense', 'TaxReserve'];
 const SOURCE_CATEGORIES = [
@@ -182,7 +183,46 @@ export default function FinancePipelinePage({ subView, notify, onAnyChange }) {
   const [jobLogPage, setJobLogPage] = useState(1);
   const [jobLogPageSize, setJobLogPageSize] = useState(15);
   const [jobLogStatus, setJobLogStatus] = useState('Tất cả');
-  const [exportingKey, setExportingKey] = useState('');
+  const cfBackdropDown = useRef(false);
+  const dealBackdropDown = useRef(false);
+  const ruleBackdropDown = useRef(false);
+
+  useVinaPageExport(() => {
+    const today = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+    if (subView === 'contract-pipeline') {
+      const items = dealsData.items || [];
+      const payload = {
+        title: 'Pipeline Ứng tuyển & Hợp đồng Freelance 6 Chặng',
+        subtitle: `Tổng ${dealsData.totalCount ?? items.length} hồ sơ hợp đồng`,
+        columns: ['Mã Deal', 'Dự án', 'Khách hàng', 'Nguồn', 'Giai đoạn', 'Mô hình', 'Đơn giá', 'Đã thu (VND)', 'Số Invoice'],
+        rows: items.map((d) => [d.dealCode, d.projectTitle, d.clientName, d.platformSource, d.pipelineStage, d.billingModel, `${d.hourlyOrFixedRate} ${d.currency}`, d.paidAmountVnd || 0, d.invoiceNumber || '—'])
+      };
+      return {
+        title: payload.title,
+        onExportExcel: () => api.export.tableXlsx({ ...payload, fileName: `PersonalOps_PipelineHopDong_${today}.xlsx` }),
+        onExportPdf: () => api.export.tablePdf({ ...payload, fileName: `PersonalOps_PipelineHopDong_${today}.pdf` })
+      };
+    }
+    if (subView === 'alert-rules') {
+      const items = rulesData.items || [];
+      const payload = {
+        title: 'Quy tắc Cảnh báo Ngưỡng & SLA Vận hành',
+        subtitle: `Tổng ${rulesData.totalCount ?? items.length} quy tắc cảnh báo`,
+        columns: ['Mã quy tắc', 'Tên quy tắc', 'Phạm vi chỉ số', 'Điều kiện', 'Ngưỡng', 'Mức độ', 'Kênh', 'Trạng thái'],
+        rows: items.map((r) => [r.ruleCode, r.ruleName, r.metricScope, r.comparator, r.thresholdValue, r.severity, r.channel, r.isEnabled ? 'Đang bật' : 'Tạm tắt'])
+      };
+      return {
+        title: payload.title,
+        onExportExcel: () => api.export.tableXlsx({ ...payload, fileName: `PersonalOps_QuyTacCanhBao_${today}.xlsx` }),
+        onExportPdf: () => api.export.tablePdf({ ...payload, fileName: `PersonalOps_QuyTacCanhBao_${today}.pdf` })
+      };
+    }
+    return {
+      title: 'Thu Chi Đa nguồn, Tiết kiệm ròng & Runway BI',
+      onExportExcel: () => api.export.cashflowBiXlsx(),
+      onExportPdf: () => api.export.cashflowBiPdf()
+    };
+  }, [subView, dealsData.items, dealsData.totalCount, rulesData.items, rulesData.totalCount]);
 
   async function loadBiAndCashflow() {
     try {
@@ -391,24 +431,6 @@ export default function FinancePipelinePage({ subView, notify, onAnyChange }) {
               </p>
             </div>
             <div className="row">
-              <button
-                type="button"
-                className="btn ghost"
-                disabled={exportingKey === 'cf-xlsx'}
-                onClick={() => handleExport('cf-xlsx', api.export.cashflowBiXlsx, 'Excel Cashflow BI (.xlsx)')}
-              >
-                <Icon name="download" size={14} />
-                <span>{exportingKey === 'cf-xlsx' ? 'Đang xuất...' : 'Xuất Excel (.xlsx)'}</span>
-              </button>
-              <button
-                type="button"
-                className="btn ghost"
-                disabled={exportingKey === 'cf-pdf'}
-                onClick={() => handleExport('cf-pdf', api.export.cashflowBiPdf, 'PDF Báo cáo Cashflow & Runway (.pdf)')}
-              >
-                <Icon name="stickyNote" size={14} />
-                <span>{exportingKey === 'cf-pdf' ? 'Đang tạo...' : 'In / Tải PDF'}</span>
-              </button>
               <button
                 type="button"
                 className="btn"
@@ -650,24 +672,6 @@ export default function FinancePipelinePage({ subView, notify, onAnyChange }) {
             <div className="row">
               <button
                 type="button"
-                className="btn ghost"
-                disabled={exportingKey === 'pipe-xlsx'}
-                onClick={() => handleExport('pipe-xlsx', api.export.cashflowBiXlsx, 'Excel Pipeline Hợp đồng (.xlsx)')}
-              >
-                <Icon name="download" size={14} />
-                <span>Xuất Excel (.xlsx)</span>
-              </button>
-              <button
-                type="button"
-                className="btn ghost"
-                disabled={exportingKey === 'pipe-pdf'}
-                onClick={() => handleExport('pipe-pdf', api.export.cashflowBiPdf, 'PDF Pipeline Hợp đồng (.pdf)')}
-              >
-                <Icon name="stickyNote" size={14} />
-                <span>In / Tải PDF</span>
-              </button>
-              <button
-                type="button"
                 className="btn"
                 onClick={() => {
                   setDealEditingId(null);
@@ -838,14 +842,6 @@ export default function FinancePipelinePage({ subView, notify, onAnyChange }) {
               </p>
             </div>
             <div className="row">
-              <button type="button" className="btn ghost" onClick={() => handleExport('job-xlsx', api.export.jobsXlsx, 'Excel Jobs (.xlsx)')}>
-                <Icon name="download" size={14} />
-                <span>Xuất Excel (.xlsx)</span>
-              </button>
-              <button type="button" className="btn ghost" onClick={() => handleExport('job-pdf', api.export.jobsPdf, 'PDF Jobs & SLA (.pdf)')}>
-                <Icon name="stickyNote" size={14} />
-                <span>In / Tải PDF</span>
-              </button>
               <button type="button" className="btn ghost" onClick={evaluateRulesNow}>
                 <Icon name="zap" size={14} />
                 <span>Đánh giá Quy tắc Ngay</span>
@@ -1071,7 +1067,14 @@ export default function FinancePipelinePage({ subView, notify, onAnyChange }) {
       )}
 
       {cfModalOpen && (
-        <div className="modal-bg" onClick={() => setCfModalOpen(false)}>
+        <div
+          className="modal-bg"
+          onMouseDown={(e) => { cfBackdropDown.current = e.target === e.currentTarget; }}
+          onClick={(e) => {
+            if (cfBackdropDown.current && e.target === e.currentTarget) setCfModalOpen(false);
+            cfBackdropDown.current = false;
+          }}
+        >
           <form className="modal" onClick={(e) => e.stopPropagation()} onSubmit={saveCashflow}>
             <div className="modal-head">
               <h2>{cfEditingId ? 'Chỉnh sửa bút toán dòng tiền' : 'Ghi nhận Thu / Chi / Dự phòng Thuế'}</h2>
@@ -1141,7 +1144,14 @@ export default function FinancePipelinePage({ subView, notify, onAnyChange }) {
       )}
 
       {dealModalOpen && (
-        <div className="modal-bg" onClick={() => setDealModalOpen(false)}>
+        <div
+          className="modal-bg"
+          onMouseDown={(e) => { dealBackdropDown.current = e.target === e.currentTarget; }}
+          onClick={(e) => {
+            if (dealBackdropDown.current && e.target === e.currentTarget) setDealModalOpen(false);
+            dealBackdropDown.current = false;
+          }}
+        >
           <form className="modal" onClick={(e) => e.stopPropagation()} onSubmit={saveDeal}>
             <div className="modal-head">
               <h2>{dealEditingId ? 'Cập nhật Hợp đồng Freelance' : 'Thêm Hợp đồng / Cơ hội Pipeline'}</h2>
@@ -1211,7 +1221,14 @@ export default function FinancePipelinePage({ subView, notify, onAnyChange }) {
       )}
 
       {ruleModalOpen && (
-        <div className="modal-bg" onClick={() => setRuleModalOpen(false)}>
+        <div
+          className="modal-bg"
+          onMouseDown={(e) => { ruleBackdropDown.current = e.target === e.currentTarget; }}
+          onClick={(e) => {
+            if (ruleBackdropDown.current && e.target === e.currentTarget) setRuleModalOpen(false);
+            ruleBackdropDown.current = false;
+          }}
+        >
           <form className="modal" onClick={(e) => e.stopPropagation()} onSubmit={saveRule}>
             <div className="modal-head">
               <h2>{ruleEditingId ? 'Sửa Quy tắc Cảnh báo' : 'Tạo Quy tắc Cảnh báo Ngưỡng'}</h2>

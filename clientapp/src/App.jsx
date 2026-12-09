@@ -4,6 +4,7 @@ import Sidebar from './components/Sidebar';
 import CommandPalette from './components/CommandPalette';
 import LoginModal from './components/LoginModal';
 import PrivacyModal from './components/PrivacyModal';
+import Tt78XmlPreviewModal from './components/Tt78XmlPreviewModal';
 import Toast from './components/Toast';
 import Icon from './components/Icons';
 import DashboardPage from './pages/DashboardPage';
@@ -15,21 +16,25 @@ import UtilitiesPage from './pages/UtilitiesPage';
 import FinancePipelinePage from './pages/FinancePipelinePage';
 import { api } from './api/client';
 import './vinacore-ui/styles/vinacore-responsive.css';
-import { VinaCopilotDrawer } from './vinacore-ui';
+import { VinaCopilotDrawer, VinaPageExportProvider, useVinaPageExportContext } from './vinacore-ui';
 
 const GUEST_SESSION = { authenticated: false, email: null, displayName: null, role: null, authProvider: null };
 
-export default function App() {
+function AppContent() {
+  const { exportConfig } = useVinaPageExportContext();
+  const [exportBusy, setExportBusy] = useState('');
   const [activeTab, setActiveTab] = useState('sourcing');
   const [subView, setSubView] = useState('suppliers');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [loginOpen, setLoginOpen] = useState(false);
   const [privacyOpen, setPrivacyOpen] = useState(false);
+  const [globalTt78Open, setGlobalTt78Open] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [toasts, setToasts] = useState([]);
   const [health, setHealth] = useState({ provider: 'SQLite', dbConnected: true, dbReady: true });
   const [session, setSession] = useState(GUEST_SESSION);
+  const [ssoSession, setSsoSession] = useState(null);
   const [authChecked, setAuthChecked] = useState(false);
   const [dashData, setDashData] = useState(null);
 
@@ -86,10 +91,27 @@ export default function App() {
     }
 
     async function init() {
+      const sp = new URLSearchParams(window.location.search);
+      const ssoErr = sp.get('sso_error');
+      if (ssoErr) {
+        notify(`Đăng nhập MiniSSO chưa hoàn tất (${ssoErr}).`, 'err');
+        sp.delete('sso_error');
+        const qs = sp.toString();
+        window.history.replaceState({}, '', `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`);
+      }
       try {
-        const [sess, h] = await Promise.all([api.getSession(), api.health()]);
+        const [sess, sso, h] = await Promise.all([
+          api.getSession(),
+          api.getSsoSession().catch(() => null),
+          api.health()
+        ]);
         if (cancelled) return;
-        const resolvedSession = sess && sess.authenticated ? sess : GUEST_SESSION;
+        const resolvedSession = sess && sess.authenticated
+          ? { ...sess, tenant: sess.tenant || sso?.tenant }
+          : (sso?.authenticated
+            ? { authenticated: true, email: sso.email, displayName: sso.name, role: sso.roles?.[0] || 'Admin', tenant: sso.tenant, authProvider: 'MiniSSO' }
+            : GUEST_SESSION);
+        setSsoSession(sso);
         setSession(resolvedSession);
         setAuthChecked(true);
         if (h) setHealth(h);
@@ -229,16 +251,44 @@ export default function App() {
   }
 
   async function handleLogout() {
+    let ssoLogoutUrl = null;
     try {
       await api.logout();
+      const ssoOut = await api.ssoLogout().catch(() => null);
+      if ((session?.authProvider === 'MiniSSO' || ssoSession?.authenticated) && ssoOut?.ssoLogoutUrl) {
+        ssoLogoutUrl = ssoOut.ssoLogoutUrl;
+      }
     } catch {
       // Ignore transient logout network errors
     }
     setSession(GUEST_SESSION);
+    setSsoSession((prev) => prev ? { ...prev, authenticated: false, name: null, email: null, roles: [] } : null);
     setDashData(null);
     setActiveTab('sourcing');
     setSubView('suppliers');
+    if (ssoLogoutUrl) {
+      window.location.href = ssoLogoutUrl;
+      return;
+    }
     notify('Đã đăng xuất tài khoản quản trị.', 'ok');
+  }
+
+  async function handleTriggerExport(kind) {
+    if (exportBusy) return;
+    const fn = kind === 'xlsx' ? exportConfig?.onExportExcel : exportConfig?.onExportPdf;
+    if (!fn) {
+      notify(`Màn hình "${activeSubLabel}" đang tải dữ liệu để xuất ${kind.toUpperCase()}.`, 'err');
+      return;
+    }
+    setExportBusy(kind);
+    try {
+      await fn();
+      notify(`Đã xuất ${kind === 'xlsx' ? 'Excel (.xlsx)' : 'PDF (.pdf)'}: ${exportConfig?.title || activeSubLabel}`, 'ok');
+    } catch (err) {
+      notify(err?.message || 'Xuất tệp thất bại.', 'err');
+    } finally {
+      setExportBusy('');
+    }
   }
 
   const commands = useMemo(() => {
@@ -331,16 +381,25 @@ export default function App() {
     }
   ]), [kpis, isAdmin]);
 
+  const ssoLoginUrl = `${ssoSession?.ssoLoginUrl || '/api/auth/sso/login'}?returnTo=${encodeURIComponent(window.location.pathname + window.location.search)}`;
+
   return (
     <div className="ops-shell">
       <Topbar
-        activeTab={activeTab}
+        activeTabLabel={activeTabLabel}
+        activeSubLabel={activeSubLabel}
         onSelectTab={(tab) => handleSelectTab(tab)}
         onOpenCmd={() => setCmdOpen(true)}
         dbProvider={health.provider}
         isAdmin={isAdmin}
         session={session}
+        ssoSession={ssoSession}
+        pageExport={exportConfig}
+        exportBusy={exportBusy}
+        onTriggerExport={handleTriggerExport}
+        onOpenTt78Modal={() => setGlobalTt78Open(true)}
         onOpenLogin={() => setLoginOpen(true)}
+        onStartSsoLogin={() => { window.location.href = ssoLoginUrl; }}
         onOpenPrivacy={() => setPrivacyOpen(true)}
         onLogout={handleLogout}
         onToggleMobileMenu={() => setMobileNavOpen((v) => !v)}
@@ -404,7 +463,11 @@ export default function App() {
                   Vui lòng đăng nhập bằng tài khoản Quản trị hoặc MiniSSO để mở khóa Tổng quan, Job tự động, Email Studio, Workflow TMĐT và Tiện ích cá nhân.
                 </p>
                 <div className="row" style={{ justifyContent: 'center' }}>
-                  <button type="button" className="btn sm" onClick={() => setLoginOpen(true)}>
+                  <button type="button" className="btn sm" onClick={() => { window.location.href = ssoLoginUrl; }}>
+                    <Icon name="shieldCheck" size={14} />
+                    <span>Đăng nhập MiniSSO</span>
+                  </button>
+                  <button type="button" className="btn ghost sm" onClick={() => setLoginOpen(true)}>
                     <Icon name="logIn" size={14} />
                     <span>Đăng nhập Quản trị</span>
                   </button>
@@ -485,9 +548,21 @@ export default function App() {
         open={loginOpen}
         onClose={() => setLoginOpen(false)}
         onSuccess={handleLoginSuccess}
+        ssoLoginUrl={ssoLoginUrl}
         onRegistered={(res) => {
           notify(`Đã đăng ký & lưu đồng thuận NĐ 13/2023 cho ${res?.consent?.email || 'tài khoản mới'}.`, 'ok');
         }}
+      />
+      <Tt78XmlPreviewModal
+        open={globalTt78Open}
+        onClose={() => setGlobalTt78Open(false)}
+        title="HĐĐT TT78 2.1.0 & Payload Hilo · Lô #1"
+        subtitle="Kiểm định 12 tiêu chí TT78/2021/TT-BTC, chữ ký XAdES-BES & JSON Cổng Hilo CQT"
+        previewKey="topbar-batch-1"
+        loadPreview={() => api.export.batchTt78Preview(1)}
+        downloadUrl={() => api.export.batchTt78XmlUrl(1)}
+        fallbackFilename="PersonalOps_TT78_Hilo_Batch1.xml"
+        notify={notify}
       />
       <PrivacyModal
         open={privacyOpen}
@@ -504,6 +579,7 @@ export default function App() {
         key={isAdmin ? `admin-${session?.email || 'owner'}` : 'guest'}
         botName="PersonalOpsCopilot"
         roleLabel={isAdmin ? 'Chủ sở hữu cá nhân · Admin' : 'Khách (Đăng nhập Quản trị để mở khóa)'}
+        ssoLoginUrl={ssoLoginUrl}
         suggestedPrompts={[
           'Tổng hợp dòng tiền đa nguồn, tiết kiệm ròng và số tháng Runway',
           'Kiểm tra tiến độ doanh thu và ngưỡng thuế HKD 1 tỷ NĐ 141/2026',
@@ -513,10 +589,18 @@ export default function App() {
         welcomeMessage={
           isAdmin
             ? 'Xin chào! Tôi là PersonalOpsCopilot — trợ lý AI Tài chính & Điều hành cá nhân. Tôi có thể tổng hợp dòng tiền & Runway, kiểm tra ngưỡng thuế HKD 1 tỷ NĐ 141/2026, xem Pipeline hợp đồng hoặc tạo hợp đồng nháp (qua Thẻ Xác Nhận).'
-            : 'Xin chào! Tôi là PersonalOpsCopilot. Vui lòng bấm Đăng nhập Quản trị ở góc trên để mở khóa tra cứu Dòng tiền, Runway, Ngưỡng thuế 1 tỷ NĐ 141/2026 và Pipeline hợp đồng Freelance.'
+            : 'Xin chào! Tôi là PersonalOpsCopilot. Vui lòng bấm Đăng nhập MiniSSO hoặc Quản trị ở góc trên để mở khóa tra cứu Dòng tiền, Runway, Ngưỡng thuế 1 tỷ NĐ 141/2026 và Pipeline hợp đồng Freelance.'
         }
         onActionConfirmed={() => refreshDashboard(isAdmin)}
       />
     </div>
+  );
+}
+
+export default function App() {
+  return (
+    <VinaPageExportProvider>
+      <AppContent />
+    </VinaPageExportProvider>
   );
 }

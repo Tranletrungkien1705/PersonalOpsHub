@@ -59,28 +59,6 @@ export default function Sidebar({
         </div>
       </div>
 
-      {topTabs.length > 0 && (
-        <div className="ops-mobile-modules">
-          <div className="ops-mobile-modules-label">Phân hệ chính</div>
-          <div className="ops-mobile-modules-grid">
-            {topTabs.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                className={`ops-mobile-mod-btn ${activeTab === t.id ? 'active' : ''}`}
-                onClick={() => {
-                  onSelectTab?.(t.id);
-                  onCloseMobile?.();
-                }}
-              >
-                <Icon name={t.iconName} size={13} />
-                <span>{t.label}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
       {!collapsed && (
         <div className="ops-sidebar-search">
           <div className="input-icon-wrap">

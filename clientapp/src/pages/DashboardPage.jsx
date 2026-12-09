@@ -3,13 +3,52 @@ import KpiCard from '../components/KpiCard';
 import Icon from '../components/Icons';
 import { ChannelRevenueChart, JobWorkflowSparkBars } from '../components/MiniCharts';
 import { api, fmtDate, fmtMoney } from '../api/client';
-import { VinaWorkflowMap } from '../vinacore-ui';
+import { VinaWorkflowMap, useVinaPageExport } from '../vinacore-ui';
 import { formatJsonPretty, normalizeStepResult, parseJsonArraySafe } from '../utils/safety';
 
 export default function DashboardPage({ subView, data, onRefresh, onNavigate, notify }) {
   const [busyKey, setBusyKey] = useState('');
   const [consoleOutput, setConsoleOutput] = useState(null);
   const [runHistory, setRunHistory] = useState([]);
+
+  useVinaPageExport(() => {
+    const today = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+    const kpiSnapshot = data?.kpis || {};
+    if (subView === 'launchpad') {
+      const launchRows = [
+        ...(data?.jobsQuickList || []).map((j) => ['Job Tự động', j.code || j.id, j.name, j.scheduleCron || '—', j.isEnabled ? 'Đang bật' : 'Tạm tắt']),
+        ...(data?.workflowsQuickList || []).map((w) => ['Workflow TMĐT', w.code || w.id, w.name, w.channel || 'Đa kênh', w.isEnabled ? 'Đang bật' : 'Tạm tắt'])
+      ];
+      const payload = {
+        title: 'Chạy nhanh 1 chạm (Operations Launchpad)',
+        subtitle: `Jobs: ${(data?.jobsQuickList || []).length} · Workflows: ${(data?.workflowsQuickList || []).length}`,
+        columns: ['Phân loại', 'Mã', 'Tên tác vụ / Pipeline', 'Lịch / Kênh', 'Trạng thái'],
+        rows: launchRows
+      };
+      return {
+        title: payload.title,
+        onExportExcel: data && !data.warmingUp ? () => api.export.tableXlsx({ ...payload, fileName: `PersonalOps_Launchpad_${today}.xlsx` }) : null,
+        onExportPdf: data && !data.warmingUp ? () => api.export.tablePdf({ ...payload, fileName: `PersonalOps_Launchpad_${today}.pdf` }) : null
+      };
+    }
+    const chRows = (data?.channelStats || []).map((c) => ['Kênh TMĐT', c.channel, c.ordersCount ?? 0, c.revenue ?? 0, c.netProfit ?? 0]);
+    const kpiRows = [
+      ['KPI', 'Tổng doanh thu TMĐT', kpiSnapshot.totalRevenue ?? 0, kpiSnapshot.totalNetProfit ?? 0, `Biên TB ${kpiSnapshot.avgMargin ?? 0}%`],
+      ['KPI', 'Job tự động bật', `${kpiSnapshot.activeJobs ?? 0}/${kpiSnapshot.totalJobs ?? 0}`, kpiSnapshot.totalJobRuns ?? 0, 'Scheduler Live'],
+      ['KPI', 'Cơ hội Part-time', kpiSnapshot.totalLeads ?? 0, kpiSnapshot.highMatchLeads ?? 0, 'Radar Remote']
+    ];
+    const payload = {
+      title: 'Bảng điều khiển Tổng quan PersonalOps Hub',
+      subtitle: `Doanh thu TMĐT: ${fmtMoney(kpiSnapshot.totalRevenue)} · Lãi ròng: ${fmtMoney(kpiSnapshot.totalNetProfit)} · Jobs: ${kpiSnapshot.activeJobs ?? 0}/${kpiSnapshot.totalJobs ?? 0}`,
+      columns: ['Nhóm chỉ số', 'Chỉ tiêu / Kênh', 'Giá trị / Đơn', 'Lãi ròng / Lượt', 'Ghi chú / Biên'],
+      rows: [...kpiRows, ...chRows]
+    };
+    return {
+      title: payload.title,
+      onExportExcel: data && !data.warmingUp ? () => api.export.tableXlsx({ ...payload, fileName: `PersonalOps_TongQuan_${today}.xlsx` }) : null,
+      onExportPdf: data && !data.warmingUp ? () => api.export.tablePdf({ ...payload, fileName: `PersonalOps_TongQuan_${today}.pdf` }) : null
+    };
+  }, [subView, data]);
 
   if (!data || data.warmingUp) {
     return (
@@ -455,22 +494,6 @@ export default function DashboardPage({ subView, data, onRefresh, onNavigate, no
           </p>
         </div>
         <div className="row">
-          <button
-            type="button"
-            className="btn ghost"
-            onClick={() => api.export.cashflowBiXlsx().catch((err) => notify(err.message, 'err'))}
-          >
-            <Icon name="download" size={14} />
-            <span>Xuất Excel (.xlsx)</span>
-          </button>
-          <button
-            type="button"
-            className="btn ghost"
-            onClick={() => api.export.cashflowBiPdf().catch((err) => notify(err.message, 'err'))}
-          >
-            <Icon name="stickyNote" size={14} />
-            <span>In / Tải PDF</span>
-          </button>
           <button type="button" className="btn ghost" onClick={() => onNavigate('finance', 'cashflow-bi')}>
             <Icon name="wallet" size={15} />
             <span>Cashflow &amp; Runway</span>

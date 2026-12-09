@@ -11,7 +11,7 @@ const ROLE_OPTIONS = [
   { value: 'Admin', label: 'Admin (Quản trị hệ thống)' }
 ];
 
-export default function LoginModal({ open, onClose, onSuccess, onRegistered }) {
+export default function LoginModal({ open, onClose, onSuccess, onRegistered, ssoLoginUrl = '/api/auth/sso/login' }) {
   const [mode, setMode] = useState('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -25,6 +25,7 @@ export default function LoginModal({ open, onClose, onSuccess, onRegistered }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const emailRef = useRef(null);
+  const backdropDown = useRef(false);
 
   useEffect(() => {
     if (open) {
@@ -44,9 +45,10 @@ export default function LoginModal({ open, onClose, onSuccess, onRegistered }) {
       setError('Vui lòng nhập đầy đủ email và mật khẩu.');
       return;
     }
-    if (!tier1) {
+
+    if (mode === 'register' && !tier1) {
       setConsentErr(true);
-      setError('Vui lòng tích đồng ý Mức 1 (NĐ 13/2023/NĐ-CP) trước khi tiếp tục.');
+      setError('Vui lòng tích đồng ý Mức 1 (NĐ 13/2023/NĐ-CP) trước khi đăng ký.');
       return;
     }
 
@@ -72,12 +74,7 @@ export default function LoginModal({ open, onClose, onSuccess, onRegistered }) {
         onRegistered?.(res);
         onClose();
       } else {
-        const session = await api.login(email.trim(), password, {
-          consentProfileAndLogin: true,
-          consentPreferencesAndAiHistory: tier2,
-          fullName: fullName.trim() || undefined,
-          phone: phone.trim() || undefined
-        });
+        const session = await api.login(email.trim(), password);
         onSuccess?.(session);
         onClose();
       }
@@ -89,7 +86,14 @@ export default function LoginModal({ open, onClose, onSuccess, onRegistered }) {
   }
 
   return (
-    <div className="modal-bg" onClick={onClose}>
+    <div
+      className="modal-bg"
+      onMouseDown={(e) => { backdropDown.current = e.target === e.currentTarget; }}
+      onClick={(e) => {
+        if (backdropDown.current && e.target === e.currentTarget) onClose?.();
+        backdropDown.current = false;
+      }}
+    >
       <div
         className="modal login-modal"
         onClick={(e) => e.stopPropagation()}
@@ -104,10 +108,10 @@ export default function LoginModal({ open, onClose, onSuccess, onRegistered }) {
             </div>
             <div>
               <h2 style={{ margin: 0, fontSize: 15.5, fontWeight: 800 }}>
-                {mode === 'login' ? 'Đăng nhập Quản trị (First-Login)' : 'Đăng ký & Đồng thuận NĐ 13/2023'}
+                {mode === 'login' ? 'Đăng nhập Quản trị & MiniSSO' : 'Đăng ký & Đồng thuận NĐ 13/2023'}
               </h2>
               <div className="muted" style={{ fontSize: 11.5 }}>
-                Mở khóa Tổng quan, Job, Email, Workflow TMĐT &amp; Lưu vết NĐ 13/2023/NĐ-CP
+                Mở khóa Tổng quan, Job, Email &amp; Workflow TMĐT
               </div>
             </div>
           </div>
@@ -135,10 +139,23 @@ export default function LoginModal({ open, onClose, onSuccess, onRegistered }) {
               </button>
             </div>
 
+            {mode === 'login' && (
+              <a
+                href={ssoLoginUrl}
+                className="btn"
+                style={{ textDecoration: 'none', justifyContent: 'center', width: '100%' }}
+              >
+                <Icon name="shieldCheck" size={15} />
+                <span>Đăng nhập 1 chạm qua MiniSSO (OAuth2 / OIDC)</span>
+              </a>
+            )}
+
             <div className="login-info-banner">
               <Icon name="shieldCheck" size={15} />
               <span>
-                Khu vực Nguồn hàng 1688–TikTok mở công khai. Đăng nhập Quản trị (LocalAdmin / MiniSSO) hoặc đăng ký xác nhận lưu trữ dữ liệu cá nhân NĐ 13/2023/NĐ-CP.
+                {mode === 'login'
+                  ? 'Khu vực Nguồn hàng 1688–TikTok mở công khai. Dùng MiniSSO hoặc tài khoản Quản trị nội bộ để mở khóa khu vực Điều hành.'
+                  : 'Đăng ký tài khoản mới và xác nhận đồng thuận lưu trữ dữ liệu cá nhân theo Nghị định 13/2023/NĐ-CP.'}
               </span>
             </div>
 
@@ -215,34 +232,36 @@ export default function LoginModal({ open, onClose, onSuccess, onRegistered }) {
             </div>
 
             {mode === 'register' && (
-              <div>
-                <label htmlFor="reg-role">Vai trò công việc</label>
-                <select id="reg-role" value={role} onChange={(e) => setRole(e.target.value)}>
-                  {ROLE_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>{opt.label}</option>
-                  ))}
-                </select>
-              </div>
-            )}
+              <>
+                <div>
+                  <label htmlFor="reg-role">Vai trò công việc</label>
+                  <select id="reg-role" value={role} onChange={(e) => setRole(e.target.value)}>
+                    {ROLE_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>{opt.label}</option>
+                    ))}
+                  </select>
+                </div>
 
-            <ConsentCheckbox
-              consentProfileAndLogin={tier1}
-              consentPreferencesAndAiHistory={tier2}
-              onChange={({ consentProfileAndLogin, consentPreferencesAndAiHistory }) => {
-                setTier1(consentProfileAndLogin);
-                setTier2(consentPreferencesAndAiHistory);
-                if (consentProfileAndLogin) setConsentErr(false);
-              }}
-              showError={consentErr}
-              disabled={loading}
-            />
+                <ConsentCheckbox
+                  consentProfileAndLogin={tier1}
+                  consentPreferencesAndAiHistory={tier2}
+                  onChange={({ consentProfileAndLogin, consentPreferencesAndAiHistory }) => {
+                    setTier1(consentProfileAndLogin);
+                    setTier2(consentPreferencesAndAiHistory);
+                    if (consentProfileAndLogin) setConsentErr(false);
+                  }}
+                  showError={consentErr}
+                  disabled={loading}
+                />
+              </>
+            )}
           </div>
 
           <div className="modal-foot">
             <button type="button" className="btn gray sm" onClick={onClose} disabled={loading}>
               Hủy
             </button>
-            <button type="submit" className="btn sm" disabled={loading || !tier1}>
+            <button type="submit" className="btn sm" disabled={loading || (mode === 'register' && !tier1)}>
               <Icon name={mode === 'login' ? 'logIn' : 'checkCircle'} size={14} />
               <span>
                 {loading

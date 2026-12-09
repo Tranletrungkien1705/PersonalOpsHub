@@ -12,18 +12,29 @@ export const TOP_TABS = [
 ];
 
 export default function Topbar({
-  activeTab,
+  activeTabLabel,
+  activeSubLabel,
   onSelectTab,
   onOpenCmd,
   dbProvider,
   isAdmin,
   session,
+  ssoSession,
+  pageExport,
+  exportBusy,
+  onTriggerExport,
+  onOpenTt78Modal,
   onOpenLogin,
+  onStartSsoLogin,
   onOpenPrivacy,
   onLogout,
   onToggleMobileMenu
 }) {
-  const visibleTabs = isAdmin ? TOP_TABS : TOP_TABS.filter((t) => !t.privateOnly);
+  const ssoAuthority = ssoSession?.ssoAuthority || 'https://minisso.onrender.com';
+  const ssoRegisterUrl = ssoSession?.ssoRegisterUrl || `${ssoAuthority}/register`;
+  const displayUser = session?.tenant || ssoSession?.tenant
+    ? `[${session?.tenant || ssoSession?.tenant}] ${session?.displayName || ssoSession?.name || session?.email || 'Admin'}`
+    : (session?.displayName || session?.email || 'Admin');
 
   return (
     <header className="ops-topbar">
@@ -54,22 +65,43 @@ export default function Topbar({
         </button>
       </div>
 
-      <nav className="ops-top-tabs" aria-label="Module chính">
-        {visibleTabs.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            data-toptab={t.id}
-            className={`ops-top-tab ${activeTab === t.id ? 'active' : ''}`}
-            onClick={() => onSelectTab(t.id)}
-          >
-            <Icon name={t.iconName} size={14} strokeWidth={1.9} />
-            <span>{t.label}</span>
-          </button>
-        ))}
-      </nav>
+      <div className="ops-top-context">
+        <span className="ops-top-crumb-group">{activeTabLabel}</span>
+        <span className="ops-top-crumb-sep">/</span>
+        <strong className="ops-top-crumb-title">{activeSubLabel}</strong>
+      </div>
 
       <div className="ops-top-right">
+        <button
+          type="button"
+          className="ops-top-btn ops-export-btn"
+          disabled={!!exportBusy || !pageExport?.onExportExcel}
+          onClick={() => onTriggerExport('xlsx')}
+          title={`Xuất Excel (.xlsx) · ${pageExport?.title || activeSubLabel}`}
+        >
+          <Icon name="download" size={14} />
+          <span>{exportBusy === 'xlsx' ? 'Đang xuất...' : 'Xuất Excel (.xlsx)'}</span>
+        </button>
+        <button
+          type="button"
+          className="ops-top-btn ops-export-pdf-btn"
+          disabled={!!exportBusy || !pageExport?.onExportPdf}
+          onClick={() => onTriggerExport('pdf')}
+          title={`In / Tải PDF · ${pageExport?.title || activeSubLabel}`}
+        >
+          <Icon name="stickyNote" size={14} />
+          <span>{exportBusy === 'pdf' ? 'Đang tạo...' : 'In / Tải PDF'}</span>
+        </button>
+        <button
+          type="button"
+          className="ops-top-btn"
+          onClick={onOpenTt78Modal}
+          title="Xem / Tải XML TT78 2.1.0 & Payload Hilo CQT"
+        >
+          <Icon name="shieldCheck" size={14} />
+          <span>XML TT78 / Hilo</span>
+        </button>
+
         <button
           type="button"
           className="ops-top-btn ops-cmd-btn"
@@ -97,7 +129,7 @@ export default function Topbar({
           <>
             <span className="ops-admin-pill" title={`Đang đăng nhập (${session?.authProvider || 'Admin'})`}>
               <Icon name="shieldCheck" size={13} />
-              <span>{session?.email || 'Admin'}</span>
+              <span>{displayUser}</span>
             </span>
             <button
               type="button"
@@ -111,15 +143,35 @@ export default function Topbar({
             </button>
           </>
         ) : (
-          <button
-            type="button"
-            className="ops-top-btn ops-login-cta"
-            onClick={onOpenLogin}
-            title="Đăng nhập quản trị để mở khóa các module điều hành"
-          >
-            <Icon name="lock" size={14} />
-            <span>Đăng nhập</span>
-          </button>
+          <>
+            <button
+              type="button"
+              className="ops-top-btn ops-login-cta"
+              onClick={onStartSsoLogin}
+              title="Đăng nhập tập trung qua MiniSSO (OAuth2/OIDC)"
+            >
+              <Icon name="shieldCheck" size={14} />
+              <span>Đăng nhập MiniSSO</span>
+            </button>
+            <button
+              type="button"
+              className="ops-top-btn"
+              onClick={onOpenLogin}
+              title="Đăng nhập cục bộ / Đăng ký NĐ 13"
+            >
+              <Icon name="lock" size={14} />
+              <span className="ops-top-btn-label">Quản trị</span>
+            </button>
+            <a
+              className="ops-top-btn"
+              href={ssoRegisterUrl}
+              target="_blank"
+              rel="noreferrer"
+              style={{ textDecoration: 'none' }}
+            >
+              <span>Đăng ký</span>
+            </a>
+          </>
         )}
       </div>
     </header>

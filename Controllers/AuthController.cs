@@ -44,10 +44,10 @@ public class AuthController : ControllerBase
         return Ok(new AuthSessionDto
         {
             Authenticated = true,
-            Email = User.FindFirstValue(ClaimTypes.Email),
-            DisplayName = User.FindFirstValue(ClaimTypes.Name),
-            Role = User.FindFirstValue(ClaimTypes.Role) ?? "Admin",
-            AuthProvider = User.FindFirstValue("auth_provider") ?? "Cookie"
+            Email = User.FindFirstValue(ClaimTypes.Email) ?? User.FindFirstValue("email"),
+            DisplayName = User.FindFirstValue(ClaimTypes.Name) ?? User.FindFirstValue("name") ?? User.Identity?.Name,
+            Role = User.FindFirstValue(ClaimTypes.Role) ?? User.FindFirstValue("role") ?? "Admin",
+            AuthProvider = User.FindFirstValue("auth_provider") ?? (User.FindFirst("sub") != null ? "MiniSSO" : "Cookie")
         });
     }
 

@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import Icon from './Icons';
 
 export default function DetailDrawer({
@@ -26,10 +26,19 @@ export default function DetailDrawer({
 
   if (!open) return null;
 
+  const backdropDown = useRef(false);
   const sizeClass = size === 'xl' ? 'size-xl' : size === 'lg' ? 'size-lg' : 'size-md';
 
   return (
-    <div className="drawer-backdrop" onClick={onClose} role="presentation">
+    <div
+      className="drawer-backdrop"
+      role="presentation"
+      onMouseDown={(e) => { backdropDown.current = e.target === e.currentTarget; }}
+      onClick={(e) => {
+        if (backdropDown.current && e.target === e.currentTarget) onClose?.();
+        backdropDown.current = false;
+      }}
+    >
       <aside
         className={`drawer-panel ${sizeClass}`}
         role="dialog"

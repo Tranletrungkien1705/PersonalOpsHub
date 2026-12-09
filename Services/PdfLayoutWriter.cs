@@ -137,8 +137,9 @@ public sealed class PdfLayoutWriter : IDisposable
             if (_fontResolverInitialized) return;
             try
             {
-                if (GlobalFontSettings.FontResolver is null)
-                    GlobalFontSettings.FontResolver = new PersonalOpsPdfFontResolver();
+                // In PdfSharpCore 1.3.65+, reading GlobalFontSettings.FontResolver lazy-inits a default resolver
+                // and throws InvalidOperationException on subsequent assignment. Assign directly inside try/catch.
+                GlobalFontSettings.FontResolver = new PersonalOpsPdfFontResolver();
             }
             catch (InvalidOperationException)
             {

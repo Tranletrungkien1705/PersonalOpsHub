@@ -4,6 +4,7 @@ import Icon from './Icons';
 export default function CommandPalette({ open, onClose, commands }) {
   const [query, setQuery] = useState('');
   const inputRef = useRef(null);
+  const backdropDown = useRef(false);
 
   useEffect(() => {
     if (open) {
@@ -21,7 +22,14 @@ export default function CommandPalette({ open, onClose, commands }) {
   );
 
   return (
-    <div className="modal-bg" onClick={onClose}>
+    <div
+      className="modal-bg"
+      onMouseDown={(e) => { backdropDown.current = e.target === e.currentTarget; }}
+      onClick={(e) => {
+        if (backdropDown.current && e.target === e.currentTarget) onClose?.();
+        backdropDown.current = false;
+      }}
+    >
       <div className="modal cmd-modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="Bảng lệnh nhanh">
         <div className="cmd-head">
           <Icon name="search" size={16} className="muted" />

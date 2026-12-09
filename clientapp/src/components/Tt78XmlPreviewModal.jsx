@@ -18,6 +18,7 @@ export default function Tt78XmlPreviewModal({
   const [data, setData] = useState(null);
   const [activeTab, setActiveTab] = useState('xml');
   const [downloading, setDownloading] = useState(false);
+  const backdropDown = useRef(false);
   const loadPreviewRef = useRef(loadPreview);
   loadPreviewRef.current = loadPreview;
 
@@ -95,8 +96,10 @@ export default function Tt78XmlPreviewModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="tt78-xml-modal-title"
+      onMouseDown={(e) => { backdropDown.current = e.target === e.currentTarget; }}
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose?.();
+        if (backdropDown.current && e.target === e.currentTarget) onClose?.();
+        backdropDown.current = false;
       }}
     >
       <div className="modal wide" style={{ width: 'min(1040px, 100%)', maxHeight: '92vh' }}>

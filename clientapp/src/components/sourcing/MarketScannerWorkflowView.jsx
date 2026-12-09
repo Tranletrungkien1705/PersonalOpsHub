@@ -3,6 +3,7 @@ import Icon from '../Icons';
 import KpiCard from '../KpiCard';
 import { api, fmtDate, fmtMoney } from '../../api/client';
 import { normalizeProbePayload, SOURCING_CATEGORIES } from '../../utils/sourcingProbe';
+import { useVinaPageExport } from '../../vinacore-ui';
 
 const ORDER_PRESETS = [50, 150, 300, 1000];
 const MAX_WARMUP_RETRIES = 24;
@@ -251,6 +252,54 @@ export default function MarketScannerWorkflowView({
   const selectedSkuDetail = useMemo(() => {
     return skuSourceList.find((item) => item.skuCode === selectedSkuCode) || null;
   }, [skuSourceList, selectedSkuCode]);
+
+  useVinaPageExport({
+    title: 'Quét Thị trường & Mô phỏng Workflow',
+    onExportExcel: () => {
+      const compRows = (probeResult?.competitors || []).map((c) => [
+        c.sourceName || c.platform || 'Thị trường VN',
+        c.title || c.productName || probeQuery,
+        fmtMoney(c.priceVnd || c.salePriceVnd || 0),
+        c.soldText || c.shopName || '—',
+        c.verdict || c.note || 'Đối thủ trực tiếp'
+      ]);
+      const moverRows = (scanner?.topMovers || []).map((m) => [
+        m.skuCode,
+        m.productName,
+        fmtMoney(m.netProfitVnd || 0),
+        `${Number(m.netMarginPct || 0).toFixed(1)}%`,
+        m.verdict || '—'
+      ]);
+      return api.export.tableXlsx({
+        title: 'Quét Thị trường Live, Đối thủ VN & Top Biến động SKU',
+        subtitle: `Từ khóa: "${probeQuery}" · Danh mục: ${probeCategory} · Workflow: ${selectedWorkflowCode}`,
+        fileName: 'quet-thi-truong-doi-thu-live.xlsx',
+        columns: ['Nguồn / SKU', 'Sản phẩm / Tên tin', 'Giá / Lãi ròng', 'Shop / Biên lãi', 'Ghi chú / Kết luận'],
+        rows: [...compRows, ...moverRows]
+      });
+    },
+    onExportPdf: () => {
+      const compRows = (probeResult?.competitors || []).slice(0, 30).map((c) => [
+        c.sourceName || c.platform || 'Sàn VN',
+        c.title || c.productName || probeQuery,
+        fmtMoney(c.priceVnd || c.salePriceVnd || 0),
+        c.soldText || c.shopName || '—'
+      ]);
+      const moverRows = (scanner?.topMovers || []).slice(0, 20).map((m) => [
+        m.skuCode,
+        m.productName,
+        fmtMoney(m.netProfitVnd || 0),
+        m.verdict || '—'
+      ]);
+      return api.export.tablePdf({
+        title: 'Quét Thị trường Live & Đối chiếu Giá Đối thủ VN',
+        subtitle: `Từ khóa "${probeQuery}" · ${compRows.length} đối thủ + ${moverRows.length} SKU biến động`,
+        fileName: 'quet-thi-truong-doi-thu-live.pdf',
+        columns: ['Nguồn / SKU', 'Sản phẩm', 'Giá / Lãi ròng', 'Thông tin / Kết luận'],
+        rows: [...compRows, ...moverRows]
+      });
+    }
+  }, [probeResult, scanner, probeQuery, probeCategory, selectedWorkflowCode, simResult]);
 
   // ── Run Simulation Helper ───────────────────────────────────────────────
   async function executeSimulation({

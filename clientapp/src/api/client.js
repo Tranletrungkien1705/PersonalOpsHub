@@ -105,15 +105,61 @@ export async function downloadBinaryFile(url, fallbackName = 'export.bin', optio
   return filename;
 }
 
+export async function downloadPostBinaryFile(url, body, fallbackName = 'export.bin') {
+  const res = await fetch(`${BASE}${url}`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  });
+
+  if (!res.ok) {
+    let errMsg = `HTTP ${res.status}`;
+    try {
+      const text = await res.text();
+      if (text) {
+        try {
+          const parsed = JSON.parse(text);
+          errMsg = parsed?.message || parsed?.title || errMsg;
+        } catch {
+          errMsg = text;
+        }
+      }
+    } catch { /* ignore */ }
+    if (res.status === 401 && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('ops:unauthorized', { detail: { path: url, message: errMsg } }));
+    }
+    throw new Error(errMsg);
+  }
+
+  const blob = await res.blob();
+  const filename = parseDownloadFilename(res.headers.get('content-disposition'), fallbackName);
+  const objectUrl = URL.createObjectURL(blob);
+  try {
+    const a = document.createElement('a');
+    a.href = objectUrl;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  } finally {
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+  }
+  return filename;
+}
+
 export const api = {
   health: () => request('/api/v1/health'),
   getSession: () => request('/api/v1/auth/session'),
+  getSsoSession: () => request('/api/auth/session'),
   login: (email, password, extra = {}) =>
     request('/api/v1/auth/login', { method: 'POST', body: JSON.stringify({ email, password, ...extra }) }),
   register: (body) =>
     request('/api/v1/auth/register', { method: 'POST', body: JSON.stringify(body) }),
   logout: () =>
     request('/api/v1/auth/logout', { method: 'POST' }),
+  ssoLogout: () =>
+    request('/api/auth/logout', { method: 'POST' }),
   consent: {
     policy: () => request('/api/v1/consent/policy'),
     me: ({ userId, email } = {}) => request(`/api/v1/consent/me${buildQueryString({ userId, email })}`),
@@ -339,7 +385,11 @@ export const api = {
     cashflowBiXlsx: () =>
       downloadBinaryFile('/api/v1/export/cashflow-bi.xlsx', 'PersonalOps_Cashflow_Runway_BI.xlsx'),
     cashflowBiPdf: () =>
-      downloadBinaryFile('/api/v1/export/cashflow-bi.pdf', 'PersonalOps_Cashflow_Runway_BI.pdf')
+      downloadBinaryFile('/api/v1/export/cashflow-bi.pdf', 'PersonalOps_Cashflow_Runway_BI.pdf'),
+    tableXlsx: (payload) =>
+      downloadPostBinaryFile('/api/v1/export/table.xlsx', payload, payload?.fileName || 'PersonalOps_DuLieu.xlsx'),
+    tablePdf: (payload) =>
+      downloadPostBinaryFile('/api/v1/export/table.pdf', payload, payload?.fileName || 'PersonalOps_BaoCao.pdf')
   }
 };
 

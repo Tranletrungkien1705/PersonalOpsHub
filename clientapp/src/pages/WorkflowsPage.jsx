@@ -4,6 +4,7 @@ import DetailDrawer from '../components/DetailDrawer';
 import PaginationBar from '../components/PaginationBar';
 import { api, fmtDate, fmtMoney } from '../api/client';
 import { normalizeStepResult, normalizeWorkflowStep, parseJsonArraySafe } from '../utils/safety';
+import { useVinaPageExport } from '../vinacore-ui';
 
 const CHANNELS = ['Tất cả', 'Shopee', 'TikTok Shop', 'Website', 'Zalo'];
 const ORDER_STATUSES = ['Mới', 'Đang đóng gói', 'Đang giao', 'Hoàn tất', 'CSKH', 'Hoàn/Hủy'];
@@ -74,6 +75,63 @@ export default function WorkflowsPage({ subView, notify, onAnyChange }) {
   const [orderPageSize, setOrderPageSize] = useState(15);
   const [wfLogPage, setWfLogPage] = useState(1);
   const [wfLogPageSize, setWfLogPageSize] = useState(15);
+  const wfBackdropDown = useRef(false);
+  const skuBackdropDown = useRef(false);
+  const orderBackdropDown = useRef(false);
+
+  useVinaPageExport(() => {
+    const today = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+    if (subView === 'sku-profit') {
+      const payload = {
+        title: 'Danh mục SKU & Tính Lãi ròng TMĐT',
+        subtitle: `Kênh: ${channelFilter} · Tổng ${products.length} SKU`,
+        columns: ['Mã SKU', 'Tên sản phẩm', 'Kênh', 'Giá vốn', 'Giá bán', 'Phí sàn %', 'Ads/đơn', 'Lãi ròng/đơn', 'Tồn kho'],
+        rows: products.map((p) => [p.sku, p.name, p.channel, p.costPrice || 0, p.salePrice || 0, `${p.platformFeePercent ?? 0}%`, p.adsCostPerUnit || 0, p.netProfitPerUnit ?? 0, p.stockQty ?? 0])
+      };
+      return {
+        title: payload.title,
+        onExportExcel: () => api.export.tableXlsx({ ...payload, fileName: `PersonalOps_DanhMucSkuTMDT_${today}.xlsx` }),
+        onExportPdf: () => api.export.tablePdf({ ...payload, fileName: `PersonalOps_DanhMucSkuTMDT_${today}.pdf` })
+      };
+    }
+    if (subView === 'orders') {
+      const payload = {
+        title: 'Đơn hàng Đa kênh & Đối soát Lãi ròng',
+        subtitle: `Kênh: ${channelFilter} · Trạng thái: ${orderStatusFilter} · Tổng ${orders.length} đơn`,
+        columns: ['Mã đơn', 'Kênh', 'Khách hàng', 'SKU', 'SL', 'Doanh thu (VND)', 'Lãi ròng (VND)', 'Trạng thái', 'Ngày tạo'],
+        rows: orders.map((o) => [o.orderCode, o.channel, o.customerName, o.productSku, o.quantity, o.totalRevenue || 0, o.netProfit || 0, o.status, fmtDate(o.orderedAt || o.createdAt)])
+      };
+      return {
+        title: payload.title,
+        onExportExcel: () => api.export.tableXlsx({ ...payload, fileName: `PersonalOps_DonHangDaKen_${today}.xlsx` }),
+        onExportPdf: () => api.export.tablePdf({ ...payload, fileName: `PersonalOps_DonHangDaKen_${today}.pdf` })
+      };
+    }
+    if (subView === 'wf-logs') {
+      const payload = {
+        title: 'Nhật ký Chạy Workflow TMĐT',
+        subtitle: `Tổng ${wfLogs.length} lần thực thi`,
+        columns: ['Mã Log', 'Tên Workflow', 'Trạng thái', 'Số bước OK', 'Thời lượng (ms)', 'Thời gian', 'Tóm tắt'],
+        rows: wfLogs.map((l) => [l.id, l.workflowName || l.workflowCode, l.status, l.stepsCompleted ?? '—', l.durationMs ?? 0, fmtDate(l.startedAt), l.summary || ''])
+      };
+      return {
+        title: payload.title,
+        onExportExcel: () => api.export.tableXlsx({ ...payload, fileName: `PersonalOps_NhatKyWorkflow_${today}.xlsx` }),
+        onExportPdf: () => api.export.tablePdf({ ...payload, fileName: `PersonalOps_NhatKyWorkflow_${today}.pdf` })
+      };
+    }
+    const payload = {
+      title: 'Studio Workflow Tự động hóa TMĐT',
+      subtitle: `Tổng ${workflows.length} Pipeline`,
+      columns: ['Mã Workflow', 'Tên Pipeline', 'Kênh áp dụng', 'Trigger', 'Trạng thái', 'Số lần chạy'],
+      rows: workflows.map((w) => [w.code, w.name, w.channel, w.triggerName, w.isEnabled ? 'Đang bật' : 'Tạm tắt', w.runCount ?? 0])
+    };
+    return {
+      title: payload.title,
+      onExportExcel: () => api.export.tableXlsx({ ...payload, fileName: `PersonalOps_WorkflowsTMDT_${today}.xlsx` }),
+      onExportPdf: () => api.export.tablePdf({ ...payload, fileName: `PersonalOps_WorkflowsTMDT_${today}.pdf` })
+    };
+  }, [subView, workflows, products, orders, wfLogs, channelFilter, orderStatusFilter]);
 
   async function loadAll() {
     try {
@@ -355,22 +413,6 @@ export default function WorkflowsPage({ subView, notify, onAnyChange }) {
               </p>
             </div>
             <div className="row">
-              <button
-                type="button"
-                className="btn ghost sm"
-                onClick={() => api.export.ledgerXlsx().catch((err) => notify(err.message, 'err'))}
-              >
-                <Icon name="download" size={14} />
-                <span>Xuất Excel (.xlsx)</span>
-              </button>
-              <button
-                type="button"
-                className="btn ghost sm"
-                onClick={() => api.export.batchPnlPdf(1).catch(() => api.export.playbooksLawPdf()).catch((err) => notify(err.message, 'err'))}
-              >
-                <Icon name="stickyNote" size={14} />
-                <span>In / Tải PDF</span>
-              </button>
               <button type="button" className="btn" onClick={() => setWfModal(true)}>
                 <Icon name="plus" size={15} />
                 <span>Tạo Workflow mới</span>
@@ -496,22 +538,6 @@ export default function WorkflowsPage({ subView, notify, onAnyChange }) {
               </p>
             </div>
             <div className="row">
-              <button
-                type="button"
-                className="btn ghost sm"
-                onClick={() => api.export.sourcingXlsx().catch((err) => notify(err.message, 'err'))}
-              >
-                <Icon name="download" size={14} />
-                <span>Xuất Excel (.xlsx)</span>
-              </button>
-              <button
-                type="button"
-                className="btn ghost sm"
-                onClick={() => api.export.batchPnlPdf(1).catch(() => api.export.playbooksLawPdf()).catch((err) => notify(err.message, 'err'))}
-              >
-                <Icon name="stickyNote" size={14} />
-                <span>In / Tải PDF</span>
-              </button>
               <select value={channelFilter} onChange={(e) => setChannelFilter(e.target.value)} style={{ width: 155 }} aria-label="Lọc kênh SKU">
                 {CHANNELS.map((c) => <option key={c} value={c}>{c}</option>)}
               </select>
@@ -719,22 +745,6 @@ export default function WorkflowsPage({ subView, notify, onAnyChange }) {
               </p>
             </div>
             <div className="row">
-              <button
-                type="button"
-                className="btn ghost sm"
-                onClick={() => api.export.ledgerXlsx().catch((err) => notify(err.message, 'err'))}
-              >
-                <Icon name="download" size={14} />
-                <span>Xuất Excel (.xlsx)</span>
-              </button>
-              <button
-                type="button"
-                className="btn ghost sm"
-                onClick={() => api.export.batchPnlPdf(1).catch(() => api.export.playbooksLawPdf()).catch((err) => notify(err.message, 'err'))}
-              >
-                <Icon name="stickyNote" size={14} />
-                <span>In / Tải PDF</span>
-              </button>
               <select value={channelFilter} onChange={(e) => setChannelFilter(e.target.value)} style={{ width: 150 }} aria-label="Lọc kênh đơn hàng">
                 {CHANNELS.map((c) => <option key={c} value={c}>{c}</option>)}
               </select>
@@ -847,22 +857,6 @@ export default function WorkflowsPage({ subView, notify, onAnyChange }) {
               </p>
             </div>
             <div className="row">
-              <button
-                type="button"
-                className="btn ghost sm"
-                onClick={() => api.export.ledgerXlsx().catch((err) => notify(err.message, 'err'))}
-              >
-                <Icon name="download" size={14} />
-                <span>Xuất Excel (.xlsx)</span>
-              </button>
-              <button
-                type="button"
-                className="btn ghost sm"
-                onClick={() => api.export.playbooksLawPdf().catch((err) => notify(err.message, 'err'))}
-              >
-                <Icon name="stickyNote" size={14} />
-                <span>In / Tải PDF</span>
-              </button>
               <button type="button" className="btn ghost" onClick={loadAll}>
                 <Icon name="refresh" size={15} />
                 <span>Làm mới</span>
@@ -1165,7 +1159,14 @@ export default function WorkflowsPage({ subView, notify, onAnyChange }) {
       </DetailDrawer>
 
       {wfModal && (
-        <div className="modal-bg" onClick={() => setWfModal(false)}>
+        <div
+          className="modal-bg"
+          onMouseDown={(e) => { wfBackdropDown.current = e.target === e.currentTarget; }}
+          onClick={(e) => {
+            if (wfBackdropDown.current && e.target === e.currentTarget) setWfModal(false);
+            wfBackdropDown.current = false;
+          }}
+        >
           <form className="modal" onClick={(e) => e.stopPropagation()} onSubmit={handleCreateWorkflow}>
             <div className="modal-head">
               <h2>Tạo Workflow TMĐT mới</h2>
@@ -1216,7 +1217,14 @@ export default function WorkflowsPage({ subView, notify, onAnyChange }) {
       )}
 
       {skuModal && (
-        <div className="modal-bg" onClick={() => setSkuModal(false)}>
+        <div
+          className="modal-bg"
+          onMouseDown={(e) => { skuBackdropDown.current = e.target === e.currentTarget; }}
+          onClick={(e) => {
+            if (skuBackdropDown.current && e.target === e.currentTarget) setSkuModal(false);
+            skuBackdropDown.current = false;
+          }}
+        >
           <form className="modal" onClick={(e) => e.stopPropagation()} onSubmit={handleCreateSku}>
             <div className="modal-head">
               <h2>Thêm SKU Sản phẩm TMĐT mới</h2>
@@ -1252,7 +1260,14 @@ export default function WorkflowsPage({ subView, notify, onAnyChange }) {
       )}
 
       {orderModal && (
-        <div className="modal-bg" onClick={() => setOrderModal(false)}>
+        <div
+          className="modal-bg"
+          onMouseDown={(e) => { orderBackdropDown.current = e.target === e.currentTarget; }}
+          onClick={(e) => {
+            if (orderBackdropDown.current && e.target === e.currentTarget) setOrderModal(false);
+            orderBackdropDown.current = false;
+          }}
+        >
           <form className="modal" onClick={(e) => e.stopPropagation()} onSubmit={handleCreateOrder}>
             <div className="modal-head">
               <h2>Tạo đơn hàng TMĐT mới</h2>

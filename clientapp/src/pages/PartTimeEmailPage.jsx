@@ -1,10 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../components/Icons';
 import DetailDrawer from '../components/DetailDrawer';
 import PaginationBar from '../components/PaginationBar';
 import EmailPreviewCard from '../components/EmailPreviewCard';
 import { api, fmtDate, fmtMoney } from '../api/client';
 import { safeHttpUrl } from '../utils/safety';
+import { useVinaPageExport } from '../vinacore-ui';
 
 const LEAD_STATUSES = ['Mới', 'Quan tâm', 'Đã ứng tuyển', 'Phỏng vấn', 'Bỏ qua'];
 const SEGMENTS = ['Tất cả', 'VIP', 'Khách quay lại', 'Giỏ hàng bỏ quên', 'Khách mới'];
@@ -74,6 +75,49 @@ export default function PartTimeEmailPage({ subView, notify, onAnyChange }) {
   const [newContact, setNewContact] = useState({
     fullName: '', email: '', segment: 'Khách mới', sourceChannel: 'Website', lastOrderCode: '', totalSpent: 0, tags: ''
   });
+  const previewBackdropDown = useRef(false);
+  const contactBackdropDown = useRef(false);
+
+  useVinaPageExport(() => {
+    const today = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+    if (subView === 'email-campaigns') {
+      const payload = {
+        title: 'Chiến dịch Email Khách hàng & Nhật ký Gửi',
+        subtitle: `Tổng ${emailLogs.length} email đã ghi nhận`,
+        columns: ['Chiến dịch', 'Người nhận', 'Email', 'Tiêu đề đã trộn', 'Nhà cung cấp', 'Trạng thái', 'Thời gian'],
+        rows: emailLogs.map((l) => [l.campaignName, l.recipientName, l.recipientEmail, l.renderedSubject, l.provider, l.status, fmtDate(l.sentAt)])
+      };
+      return {
+        title: payload.title,
+        onExportExcel: () => api.export.tableXlsx({ ...payload, fileName: `PersonalOps_ChienDichEmail_${today}.xlsx` }),
+        onExportPdf: () => api.export.tablePdf({ ...payload, fileName: `PersonalOps_ChienDichEmail_${today}.pdf` })
+      };
+    }
+    if (subView === 'contacts-templates') {
+      const payload = {
+        title: 'Danh bạ Khách hàng & Phân khúc TMĐT',
+        subtitle: `Tổng ${contacts.length} liên hệ (${segFilter})`,
+        columns: ['Họ tên', 'Email', 'Phân khúc', 'Kênh nguồn', 'Đơn gần nhất', 'Tổng chi tiêu (VND)', 'Tags'],
+        rows: contacts.map((c) => [c.fullName, c.email, c.segment, c.sourceChannel, c.lastOrderCode || '—', c.totalSpent || 0, c.tags || ''])
+      };
+      return {
+        title: payload.title,
+        onExportExcel: () => api.export.tableXlsx({ ...payload, fileName: `PersonalOps_DanhBaKhachHang_${today}.xlsx` }),
+        onExportPdf: () => api.export.tablePdf({ ...payload, fileName: `PersonalOps_DanhBaKhachHang_${today}.pdf` })
+      };
+    }
+    const payload = {
+      title: 'Radar Việc làm Part-time / Freelance / Remote',
+      subtitle: `Tổng ${leads.length} cơ hội việc làm`,
+      columns: ['Vị trí', 'Công ty / Nền tảng', 'Mức độ khớp %', 'Thù lao / Lương', 'Trạng thái', 'Ngày lưu'],
+      rows: leads.map((l) => [l.title, l.company || l.source, l.matchScore ?? 0, l.salaryRange || 'Thỏa thuận', l.status, fmtDate(l.discoveredAt || l.createdAt)])
+    };
+    return {
+      title: payload.title,
+      onExportExcel: () => api.export.tableXlsx({ ...payload, fileName: `PersonalOps_RadarViecLam_${today}.xlsx` }),
+      onExportPdf: () => api.export.tablePdf({ ...payload, fileName: `PersonalOps_RadarViecLam_${today}.pdf` })
+    };
+  }, [subView, leads, emailLogs, contacts, segFilter]);
 
   async function loadAll() {
     try {
@@ -254,22 +298,6 @@ export default function PartTimeEmailPage({ subView, notify, onAnyChange }) {
               </p>
             </div>
             <div className="row">
-              <button
-                type="button"
-                className="btn ghost sm"
-                onClick={() => api.export.cashflowBiXlsx().catch((err) => notify(err.message, 'err'))}
-              >
-                <Icon name="download" size={14} />
-                <span>Xuất Excel (.xlsx)</span>
-              </button>
-              <button
-                type="button"
-                className="btn ghost sm"
-                onClick={() => api.export.cashflowBiPdf().catch((err) => notify(err.message, 'err'))}
-              >
-                <Icon name="stickyNote" size={14} />
-                <span>In / Tải PDF</span>
-              </button>
               <input
                 style={{ width: 240 }}
                 value={keywords}
@@ -433,24 +461,6 @@ export default function PartTimeEmailPage({ subView, notify, onAnyChange }) {
               <p className="view-subtitle">
                 Chọn mẫu HTML, phân khúc khách hàng, xem trước nội dung đã trộn biến trong sandbox an toàn và thực thi gửi.
               </p>
-            </div>
-            <div className="row">
-              <button
-                type="button"
-                className="btn ghost sm"
-                onClick={() => api.export.cashflowBiXlsx().catch((err) => notify(err.message, 'err'))}
-              >
-                <Icon name="download" size={14} />
-                <span>Xuất Excel (.xlsx)</span>
-              </button>
-              <button
-                type="button"
-                className="btn ghost sm"
-                onClick={() => api.export.cashflowBiPdf().catch((err) => notify(err.message, 'err'))}
-              >
-                <Icon name="stickyNote" size={14} />
-                <span>In / Tải PDF</span>
-              </button>
             </div>
           </div>
 
@@ -643,22 +653,6 @@ export default function PartTimeEmailPage({ subView, notify, onAnyChange }) {
               </p>
             </div>
             <div className="row" style={{ gap: 8 }}>
-              <button
-                type="button"
-                className="btn ghost"
-                onClick={() => api.export.cashflowBiXlsx().catch((err) => notify(err.message, 'err'))}
-              >
-                <Icon name="download" size={14} />
-                <span>Xuất Excel (.xlsx)</span>
-              </button>
-              <button
-                type="button"
-                className="btn ghost"
-                onClick={() => api.export.cashflowBiPdf().catch((err) => notify(err.message, 'err'))}
-              >
-                <Icon name="stickyNote" size={14} />
-                <span>In / Tải PDF</span>
-              </button>
               <button type="button" className="btn" onClick={() => setContactModal(true)}>
                 <Icon name="plus" size={15} />
                 <span>Thêm khách hàng</span>
@@ -917,7 +911,14 @@ export default function PartTimeEmailPage({ subView, notify, onAnyChange }) {
       </DetailDrawer>
 
       {previewLog && (
-        <div className="modal-bg" onClick={() => setPreviewLog(null)}>
+        <div
+          className="modal-bg"
+          onMouseDown={(e) => { previewBackdropDown.current = e.target === e.currentTarget; }}
+          onClick={(e) => {
+            if (previewBackdropDown.current && e.target === e.currentTarget) setPreviewLog(null);
+            previewBackdropDown.current = false;
+          }}
+        >
           <div className="modal" onClick={(e) => e.stopPropagation()}>
             <div className="modal-head">
               <h2>Xem trước Email đã cá nhân hóa</h2>
@@ -941,7 +942,14 @@ export default function PartTimeEmailPage({ subView, notify, onAnyChange }) {
       )}
 
       {contactModal && (
-        <div className="modal-bg" onClick={() => setContactModal(false)}>
+        <div
+          className="modal-bg"
+          onMouseDown={(e) => { contactBackdropDown.current = e.target === e.currentTarget; }}
+          onClick={(e) => {
+            if (contactBackdropDown.current && e.target === e.currentTarget) setContactModal(false);
+            contactBackdropDown.current = false;
+          }}
+        >
           <form className="modal" onClick={(e) => e.stopPropagation()} onSubmit={handleCreateContact}>
             <div className="modal-head">
               <h2>Thêm khách hàng mới</h2>

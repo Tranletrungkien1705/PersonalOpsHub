@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import Icon from '../components/Icons';
 import { api, fmtDate } from '../api/client';
 import { safeHttpUrl } from '../utils/safety';
+import { useVinaPageExport } from '../vinacore-ui';
 
 const API_CATEGORIES = ['Tất cả', 'Bản đồ', 'Việc làm', 'Vĩ mô', 'Email', 'Hạ tầng & DB', 'Hàng đợi & Edge'];
 const NOTE_CATEGORIES = ['Tất cả', 'Công việc', 'TMĐT', 'Tài chính', 'Checklist'];
@@ -79,6 +80,34 @@ export default function UtilitiesPage({ subView, notify }) {
 
   const filteredNotes = notes.filter((n) => noteCategoryFilter === 'Tất cả' || n.category === noteCategoryFilter);
 
+  useVinaPageExport(() => {
+    const today = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+    if (subView === 'notes') {
+      const payload = {
+        title: 'Ghi chú & Checklist Cá nhân PersonalOps',
+        subtitle: `Nhóm: ${noteCategoryFilter} · Tổng ${filteredNotes.length} ghi chú`,
+        columns: ['Tiêu đề', 'Nhóm', 'Ghim Dashboard', 'Nội dung', 'Cập nhật'],
+        rows: filteredNotes.map((n) => [n.title, n.category, n.isPinned ? 'Có' : 'Không', n.content || '', fmtDate(n.updatedAt || n.createdAt)])
+      };
+      return {
+        title: payload.title,
+        onExportExcel: () => api.export.tableXlsx({ ...payload, fileName: `PersonalOps_GhiChu_${today}.xlsx` }),
+        onExportPdf: () => api.export.tablePdf({ ...payload, fileName: `PersonalOps_GhiChu_${today}.pdf` })
+      };
+    }
+    const payload = {
+      title: 'Kho API & Dịch vụ Miễn phí ($0/tháng)',
+      subtitle: `Nhóm: ${category} · Tổng ${apis.length} API`,
+      columns: ['Tên dịch vụ', 'Nhóm', 'Yêu cầu Key', 'Giới hạn Free Tier', 'Endpoint', 'Ghi chú'],
+      rows: apis.map((r) => [r.name, r.category, r.authRequired ? 'Cần Free Key' : 'Không cần Key', r.freeTierLimit, r.endpointUrl, r.notes || ''])
+    };
+    return {
+      title: payload.title,
+      onExportExcel: () => api.export.tableXlsx({ ...payload, fileName: `PersonalOps_KhoApiMienPhi_${today}.xlsx` }),
+      onExportPdf: () => api.export.tablePdf({ ...payload, fileName: `PersonalOps_KhoApiMienPhi_${today}.pdf` })
+    };
+  }, [subView, apis, filteredNotes, category, noteCategoryFilter]);
+
   return (
     <div data-view={subView}>
       {subView === 'free-apis' && (
@@ -94,22 +123,6 @@ export default function UtilitiesPage({ subView, notify }) {
               </p>
             </div>
             <div className="row">
-              <button
-                type="button"
-                className="btn ghost sm"
-                onClick={() => api.export.sourcingXlsx().catch((err) => notify(err.message, 'err'))}
-              >
-                <Icon name="download" size={14} />
-                <span>Xuất Excel (.xlsx)</span>
-              </button>
-              <button
-                type="button"
-                className="btn ghost sm"
-                onClick={() => api.export.playbooksLawPdf().catch((err) => notify(err.message, 'err'))}
-              >
-                <Icon name="stickyNote" size={14} />
-                <span>In / Tải PDF</span>
-              </button>
               <span className="badge success">Curated Free-Tier Stack</span>
             </div>
           </div>
@@ -212,24 +225,6 @@ export default function UtilitiesPage({ subView, notify }) {
               <p className="view-subtitle">
                 Lưu nhanh checklist vận hành sáng, công thức tính giá và mục tiêu thu nhập. Ghim ghi chú quan trọng lên Dashboard.
               </p>
-            </div>
-            <div className="row">
-              <button
-                type="button"
-                className="btn ghost sm"
-                onClick={() => api.export.cashflowBiXlsx().catch((err) => notify(err.message, 'err'))}
-              >
-                <Icon name="download" size={14} />
-                <span>Xuất Excel (.xlsx)</span>
-              </button>
-              <button
-                type="button"
-                className="btn ghost sm"
-                onClick={() => api.export.cashflowBiPdf().catch((err) => notify(err.message, 'err'))}
-              >
-                <Icon name="stickyNote" size={14} />
-                <span>In / Tải PDF</span>
-              </button>
             </div>
           </div>
 

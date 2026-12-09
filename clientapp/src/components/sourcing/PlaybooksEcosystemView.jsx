@@ -3,6 +3,7 @@ import Icon from '../Icons';
 import KpiCard from '../KpiCard';
 import { api } from '../../api/client';
 import { safeHttpUrl } from '../../utils/safety';
+import { useVinaPageExport } from '../../vinacore-ui';
 
 const STEP_STORAGE_KEY = 'personalopshub.playbooks.checkedSteps.v1';
 
@@ -520,6 +521,91 @@ export default function PlaybooksEcosystemView({ notify, onNavigateSubView }) {
     return { done, total };
   }, [playbooks, checkedSteps]);
 
+  useVinaPageExport({
+    title: activeView === 'cases' ? '14 Case Liên ứng dụng' : activeView === 'apps' ? 'Danh bạ 35 Ứng dụng' : '12 Playbook Nghiệp vụ & Luật 2026',
+    onExportExcel: () => {
+      if (activeView === 'cases') {
+        return api.export.tableXlsx({
+          title: '14 Case Nghiệp vụ Liên ứng dụng Đầu-Cuối',
+          subtitle: `Tổng ${filteredCases.length} case khớp bộ lọc (${casePillar})`,
+          fileName: '14-case-lien-ung-dung.xlsx',
+          columns: ['Mã Case', 'Nhóm', 'Tiêu đề', 'Kích hoạt', 'Chuỗi ứng dụng', 'Quy định Luật & Thuế'],
+          rows: filteredCases.map((c) => [
+            c.caseCode,
+            c.pillar,
+            c.title,
+            c.trigger,
+            (c.appChain || []).map((n) => n.appName).join(' -> '),
+            c.legalAndTaxRule
+          ])
+        });
+      }
+      if (activeView === 'apps') {
+        return api.export.tableXlsx({
+          title: 'Danh bạ 35 Ứng dụng Hệ sinh thái Vận hành',
+          subtitle: `Tổng ${filteredApps.length} ứng dụng (${appDomain})`,
+          fileName: 'danh-ba-35-ung-dung.xlsx',
+          columns: ['Key', 'Tên ứng dụng', 'Nhóm', 'Vai trò', 'Đồng bộ trực tiếp', 'URL'],
+          rows: filteredApps.map((a) => [
+            a.key,
+            a.name,
+            a.domainLabel || a.domain,
+            a.roleSummary,
+            a.supportsDirectSync ? 'Có' : 'Tham chiếu',
+            a.liveUrl || ''
+          ])
+        });
+      }
+      return api.export.tableXlsx({
+        title: '12 Playbook Nghiệp vụ & Pháp lý Thuế VN 2026',
+        subtitle: `Tổng ${filteredPlaybooks.length} playbook (${pbDomain})`,
+        fileName: '12-playbook-luat-2026.xlsx',
+        columns: ['Mã', 'Lĩnh vực', 'Tiêu đề', 'Quy tắc nhanh', 'Số bước', 'Ứng dụng liên kết'],
+        rows: filteredPlaybooks.map((p) => [
+          p.code,
+          p.domain,
+          p.title,
+          p.quickFormulaOrRule,
+          (p.steps || []).length,
+          p.ecosystemAppName
+        ])
+      });
+    },
+    onExportPdf: () => {
+      if (activeView === 'cases') {
+        return api.export.tablePdf({
+          title: '14 Case Nghiệp vụ Liên ứng dụng Đầu-Cuối',
+          subtitle: `Trụ cột: ${casePillar} · ${filteredCases.length} case`,
+          fileName: '14-case-lien-ung-dung.pdf',
+          columns: ['Mã Case', 'Trụ cột', 'Tiêu đề', 'Chuỗi ứng dụng', 'Luật & Thuế'],
+          rows: filteredCases.map((c) => [
+            c.caseCode,
+            c.pillar,
+            c.title,
+            (c.appChain || []).map((n) => n.appName).join(' -> '),
+            c.legalAndTaxRule
+          ])
+        });
+      }
+      if (activeView === 'apps') {
+        return api.export.tablePdf({
+          title: 'Danh bạ 35 Ứng dụng Hệ sinh thái Vận hành',
+          subtitle: `Nhóm: ${appDomain} · ${filteredApps.length} ứng dụng`,
+          fileName: 'danh-ba-35-ung-dung.pdf',
+          columns: ['Mã', 'Ứng dụng', 'Nhóm', 'Vai trò chính', 'Đồng bộ'],
+          rows: filteredApps.map((a) => [
+            a.key,
+            a.name,
+            a.domainLabel || a.domain,
+            a.roleSummary,
+            a.supportsDirectSync ? 'Đồng bộ' : 'Mở link'
+          ])
+        });
+      }
+      return api.export.playbooksLawPdf();
+    }
+  }, [activeView, filteredPlaybooks, filteredCases, filteredApps, pbDomain, casePillar, appDomain]);
+
   return (
     <div className="pe-root">
       <style>{SCOPED_STYLES}</style>
@@ -546,26 +632,6 @@ export default function PlaybooksEcosystemView({ notify, onNavigateSubView }) {
                 Đã nắm {totalCheckedOverall.done}/{totalCheckedOverall.total} bước
               </span>
             )}
-            <button
-              type="button"
-              className="btn sm"
-              disabled={exportingLawPdf}
-              onClick={async () => {
-                if (exportingLawPdf) return;
-                setExportingLawPdf(true);
-                try {
-                  await api.export.playbooksLawPdf();
-                  notify?.('Đã tải Sổ tay 12 Playbook & Luật 2026 (.pdf).', 'ok');
-                } catch (err) {
-                  notify?.(err?.message || 'Không thể tải Sổ tay Luật PDF.', 'err');
-                } finally {
-                  setExportingLawPdf(false);
-                }
-              }}
-            >
-              <Icon name="download" size={14} />
-              <span>{exportingLawPdf ? 'Đang tạo PDF...' : 'Tải Sổ tay Luật 2026 (.pdf)'}</span>
-            </button>
             <button
               type="button"
               className="btn ghost sm"

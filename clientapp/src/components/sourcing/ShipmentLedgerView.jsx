@@ -4,6 +4,7 @@ import KpiCard from '../KpiCard';
 import Tt78XmlPreviewModal from '../Tt78XmlPreviewModal';
 import { api, fmtDate, fmtMoney } from '../../api/client';
 import { safeHttpUrl } from '../../utils/safety';
+import { useVinaPageExport } from '../../vinacore-ui';
 
 const MAX_WARMUP_RETRIES = 24;
 const MAX_TRANSIENT_RETRIES = 6;
@@ -309,6 +310,7 @@ export default function ShipmentLedgerView({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const overviewRef = useRef(null);
+  const createBackdropRef = useRef(false);
   const [q, setQ] = useState('');
   const [stageFilter, setStageFilter] = useState('');
   const [taxEntityFilter, setTaxEntityFilter] = useState('ALL');
@@ -920,6 +922,32 @@ export default function ShipmentLedgerView({
 
   const b = activeBatch?.breakdown || {};
 
+  useVinaPageExport({
+    title: activeBatch ? `Sổ cái Lô ${activeBatch.batchCode}` : 'Sổ cái Lô hàng & Thuế 2026',
+    onExportExcel: handleExportLedgerXlsx,
+    onExportPdf: async () => {
+      if (activeBatch?.id) {
+        await api.export.batchPnlPdf(activeBatch.id);
+        return;
+      }
+      await api.export.tablePdf({
+        title: 'Sổ cái Lô hàng Nhập khẩu & Thuế 2026',
+        subtitle: `Tổng ${(overview?.batches || []).length} lô hàng đang theo dõi`,
+        fileName: 'so-cai-lo-hang-2026.pdf',
+        columns: ['Mã lô', 'SKU', 'Sản phẩm', 'Chế độ thuế', 'Bước', 'SLA', 'Lãi ròng'],
+        rows: (overview?.batches || []).map((item) => [
+          item.batchCode,
+          item.skuCode,
+          item.productName,
+          shortRegimeLabel(item.taxEntityType),
+          `${item.currentStage}/7`,
+          item.slaStatus,
+          fmtMoney(item.breakdown?.netProfitAfterTaxVnd)
+        ])
+      });
+    }
+  }, [activeBatch, overview, stageFilter, taxEntityFilter, q]);
+
   return (
     <div className="slv-root">
       <style>{`
@@ -1097,16 +1125,6 @@ export default function ShipmentLedgerView({
             <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
               <button
                 type="button"
-                className="btn ghost xs"
-                disabled={exportingLedgerXlsx}
-                onClick={handleExportLedgerXlsx}
-                title="Xuất toàn bộ Sổ cái Lô hàng (4 sheet Excel)"
-              >
-                <Icon name="download" size={13} />
-                <span>{exportingLedgerXlsx ? 'Đang xuất...' : 'Xuất Excel Sổ Lô (.xlsx)'}</span>
-              </button>
-              <button
-                type="button"
                 className="btn xs"
                 onClick={() => requireAdminAction(() => setCreateOpen(true))}
                 title={isAdmin ? 'Tạo lô hàng nhập khẩu mới' : 'Đăng nhập Admin để tạo lô mới'}
@@ -1263,24 +1281,6 @@ export default function ShipmentLedgerView({
                   </div>
                   <div className="row" style={{ gap: 10, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                     <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-                      <button
-                        type="button"
-                        className="btn ghost xs"
-                        disabled={exportingLedgerXlsx}
-                        onClick={handleExportLedgerXlsx}
-                      >
-                        <Icon name="download" size={13} />
-                        <span>{exportingLedgerXlsx ? 'Đang xuất...' : 'Xuất Excel Sổ Lô (.xlsx)'}</span>
-                      </button>
-                      <button
-                        type="button"
-                        className="btn ghost xs"
-                        disabled={exportingBatchPdf}
-                        onClick={handleExportBatchPdf}
-                      >
-                        <Icon name="download" size={13} />
-                        <span>{exportingBatchPdf ? 'Đang tạo PDF...' : 'Tải Phiếu P&L & Thuế (.pdf)'}</span>
-                      </button>
                       <button
                         type="button"
                         className="btn xs"
@@ -2868,8 +2868,18 @@ export default function ShipmentLedgerView({
 
       {/* ── Create Batch Modal (Admin) ───────────────────────────────────────── */}
       {createOpen && (
-        <div className="modal-bg" role="dialog" aria-modal="true" aria-labelledby="create-batch-title">
-          <div className="modal wide">
+        <div
+          className="modal-bg"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="create-batch-title"
+          onMouseDown={(e) => { createBackdropRef.current = e.target === e.currentTarget; }}
+          onClick={(e) => {
+            if (createBackdropRef.current && e.target === e.currentTarget) setCreateOpen(false);
+            createBackdropRef.current = false;
+          }}
+        >
+          <div className="modal wide" onClick={(e) => e.stopPropagation()}>
             <div className="modal-head">
               <h2 id="create-batch-title">Tạo Lô hàng Nhập khẩu Mới</h2>
               <button type="button" className="btn xs ghost" onClick={() => setCreateOpen(false)}>

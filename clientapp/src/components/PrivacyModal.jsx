@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Icon from './Icons';
 import ConsentCheckbox from './ConsentCheckbox';
 import { api } from '../api/client';
 
 export default function PrivacyModal({ open, onClose, session, notify }) {
+  const backdropDown = useRef(false);
   const [email, setEmail] = useState(session?.email || '');
   const [fullName, setFullName] = useState(session?.displayName || '');
   const [consentStatus, setConsentStatus] = useState(null);
@@ -86,7 +87,14 @@ export default function PrivacyModal({ open, onClose, session, notify }) {
   }
 
   return (
-    <div className="modal-bg" onClick={onClose}>
+    <div
+      className="modal-bg"
+      onMouseDown={(e) => { backdropDown.current = e.target === e.currentTarget; }}
+      onClick={(e) => {
+        if (backdropDown.current && e.target === e.currentTarget) onClose?.();
+        backdropDown.current = false;
+      }}
+    >
       <div
         className="modal"
         onClick={(e) => e.stopPropagation()}

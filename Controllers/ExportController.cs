@@ -223,4 +223,33 @@ public class ExportController : ControllerBase
         var fileName = $"PersonalOps_Cashflow_Runway_BI_{DateTime.UtcNow.AddHours(7):yyyyMMdd}.pdf";
         return File(bytes, PdfMimeType, fileName);
     }
+
+    [HttpPost("table.xlsx")]
+    [AllowAnonymous]
+    public IActionResult ExportTableExcel([FromBody] OpsExportTableRequest req)
+    {
+        if (req.Columns is null || req.Columns.Count == 0)
+            return BadRequest(new { message = "Cần danh sách Columns." });
+        var bytes = _export.BuildTableWorkbook(req);
+        var fileName = SanitizeDownloadName(req.FileName, $"PersonalOps_DuLieu_{DateTime.UtcNow.AddHours(7):yyyyMMdd}.xlsx");
+        return File(bytes, XlsxMimeType, fileName);
+    }
+
+    [HttpPost("table.pdf")]
+    [AllowAnonymous]
+    public IActionResult ExportTablePdf([FromBody] OpsExportTableRequest req)
+    {
+        if (req.Columns is null || req.Columns.Count == 0)
+            return BadRequest(new { message = "Cần danh sách Columns." });
+        var bytes = _export.BuildTablePdf(req);
+        var fileName = SanitizeDownloadName(req.FileName, $"PersonalOps_BaoCao_{DateTime.UtcNow.AddHours(7):yyyyMMdd}.pdf");
+        return File(bytes, PdfMimeType, fileName);
+    }
+
+    private static string SanitizeDownloadName(string? raw, string fallback)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return fallback;
+        var clean = new string(raw.Trim().Select(ch => char.IsLetterOrDigit(ch) || ch is '-' or '_' or '.' ? ch : '-').ToArray());
+        return string.IsNullOrWhiteSpace(clean) ? fallback : clean;
+    }
 }

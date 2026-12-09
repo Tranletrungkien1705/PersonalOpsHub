@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 
 export const CONSENT_POLICY_VERSION = '2026.1';
 
@@ -13,6 +13,7 @@ export default function ConsentCheckbox({
   disabled = false
 }) {
   const [policyModalOpen, setPolicyModalOpen] = useState(false);
+  const backdropRef = useRef(false);
 
   const handleTier1 = (checked) => {
     onChangeTier1?.(checked);
@@ -80,7 +81,11 @@ export default function ConsentCheckbox({
           role="dialog"
           aria-modal="true"
           aria-label="Chính sách Bảo vệ Dữ liệu Cá nhân NĐ 13/2023"
-          onClick={() => setPolicyModalOpen(false)}
+          onMouseDown={(e) => { backdropRef.current = e.target === e.currentTarget; }}
+          onClick={(e) => {
+            if (backdropRef.current && e.target === e.currentTarget) setPolicyModalOpen(false);
+            backdropRef.current = false;
+          }}
         >
           <div className="vc-modal" onClick={(e) => e.stopPropagation()}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, gap: 8 }}>

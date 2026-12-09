@@ -1,22 +1,28 @@
+using System.IdentityModel.Tokens.Jwt;
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Claims;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using Microsoft.AspNetCore.DataProtection.Repositories;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.IdentityModel.Tokens;
 using PersonalOpsHub.Data;
 using PersonalOpsHub.Interfaces;
 using PersonalOpsHub.Services;
 using VinaCore.Core;
+using VinaCore.Core.Auth;
 using VinaCore.Core.Copilot;
 
 PdfLayoutWriter.EnsureFontResolver();
+JwtSecurityTokenHandler.DefaultMapInboundClaims = false;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -114,6 +120,8 @@ static SocketsHttpHandler CreateSsrfSafeHttpHandler() => new()
     }
 };
 
+builder.Services.AddHttpClient();
+
 builder.Services.AddHttpClient("ExternalOps", client =>
 {
     client.Timeout = TimeSpan.FromSeconds(12);
@@ -132,7 +140,28 @@ builder.Services.AddHttpClient("EcosystemBridge", client =>
     client.DefaultRequestHeaders.Add("User-Agent", "PersonalOpsHub/2.4 (+https://personalopshub.onrender.com)");
 }).ConfigurePrimaryHttpMessageHandler(CreateSsrfSafeHttpHandler);
 
-builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
+const string OpsPolicyScheme = "OpsAuth";
+var ssoAuthority = Environment.GetEnvironmentVariable("SSO_AUTHORITY") ?? "https://minisso.onrender.com";
+var ssoClientSecret = Environment.GetEnvironmentVariable("SSO_CLIENT_SECRET") ?? "service-secret-demo";
+
+builder.Services.AddAuthentication(options =>
+    {
+        options.DefaultScheme = OpsPolicyScheme;
+        options.DefaultAuthenticateScheme = OpsPolicyScheme;
+        options.DefaultChallengeScheme = OpsPolicyScheme;
+    })
+    .AddPolicyScheme(OpsPolicyScheme, "Cookie or MiniSSO Bearer", options =>
+    {
+        options.ForwardDefaultSelector = ctx =>
+        {
+            var authHeader = ctx.Request.Headers.Authorization.FirstOrDefault();
+            if (!string.IsNullOrEmpty(authHeader) && authHeader.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+                return JwtBearerDefaults.AuthenticationScheme;
+            if (ctx.Request.Cookies.ContainsKey("vc_access_token") && !ctx.Request.Cookies.ContainsKey("ops_admin_session"))
+                return JwtBearerDefaults.AuthenticationScheme;
+            return CookieAuthenticationDefaults.AuthenticationScheme;
+        };
+    })
     .AddCookie(options =>
     {
         options.Cookie.Name = "ops_admin_session";
@@ -152,6 +181,44 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
             ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
             ctx.Response.ContentType = "application/json; charset=utf-8";
             return ctx.Response.WriteAsync("{\"message\":\"Tài khoản không có quyền quản trị để thực hiện thao tác này.\"}");
+        };
+    })
+    .AddJwtBearer(o =>
+    {
+        o.Authority = ssoAuthority;
+        o.RequireHttpsMetadata = ssoAuthority.StartsWith("https");
+        o.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidIssuer = ssoAuthority,
+            ValidateAudience = false,
+            ValidateLifetime = true,
+            NameClaimType = "name",
+            RoleClaimType = "role"
+        };
+        o.Events = new JwtBearerEvents
+        {
+            OnMessageReceived = ctx =>
+            {
+                if (string.IsNullOrEmpty(ctx.Token) && ctx.Request.Cookies.TryGetValue("vc_access_token", out var cookieToken))
+                    ctx.Token = cookieToken;
+                return Task.CompletedTask;
+            },
+            OnTokenValidated = ctx =>
+            {
+                if (ctx.Principal?.Identity is ClaimsIdentity id)
+                {
+                    var extraRoles = id.FindAll("roles")
+                        .Concat(id.FindAll(ClaimTypes.Role))
+                        .SelectMany(c => c.Value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                        .ToList();
+                    foreach (var r in extraRoles)
+                    {
+                        if (!id.HasClaim("role", r)) id.AddClaim(new Claim("role", r));
+                    }
+                }
+                return Task.CompletedTask;
+            }
         };
     });
 builder.Services.AddAuthorization();
@@ -305,6 +372,22 @@ app.UseStaticFiles();
 
 app.UseAuthentication();
 app.UseAuthorization();
+
+app.MapGet("/api/whoami", (ClaimsPrincipal u) => Results.Ok(new
+{
+    app = "personalopshub",
+    sub = u.FindFirst("sub")?.Value,
+    name = u.Identity?.Name ?? u.FindFirst("name")?.Value,
+    email = u.FindFirst("email")?.Value ?? u.FindFirst(ClaimTypes.Email)?.Value,
+    tenant = u.FindFirst("tenant")?.Value,
+    roles = u.FindAll("role").Concat(u.FindAll(ClaimTypes.Role)).Select(c => c.Value).Distinct()
+})).RequireAuthorization();
+
+app.MapVinaSsoAuthEndpoints(o =>
+{
+    o.Authority = ssoAuthority;
+    o.LegacyPasswordClientSecret = ssoClientSecret;
+});
 
 app.MapControllers();
 app.MapVinaCopilotEndpoints("/api/v1/copilot", PersonalOpsCopilotHelper.ResolveActor);

@@ -1,9 +1,10 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../components/Icons';
 import DetailDrawer from '../components/DetailDrawer';
 import PaginationBar from '../components/PaginationBar';
 import { api, fmtDate } from '../api/client';
 import { formatJsonPretty } from '../utils/safety';
+import { useVinaPageExport } from '../vinacore-ui';
 
 const JOB_TYPES = [
   { value: 'PartTimeJobHunter', label: 'Quét việc Part-time / Remote' },
@@ -48,7 +49,47 @@ export default function JobsPage({ subView, notify, onAnyChange }) {
   const [logsPageSize, setLogsPageSize] = useState(15);
   const [macroPage, setMacroPage] = useState(1);
   const [macroPageSize, setMacroPageSize] = useState(15);
-  const [exportingJobs, setExportingJobs] = useState(false);
+  const modalBackdropDown = useRef(false);
+
+  const filteredLogsPreview = useMemo(() =>
+    logs.filter((l) => logStatusFilter === 'Tất cả' || l.status === logStatusFilter),
+    [logs, logStatusFilter]
+  );
+
+  useVinaPageExport(() => {
+    const today = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+    if (subView === 'logs') {
+      const payload = {
+        title: 'Lịch sử Thực thi Job Tự động',
+        subtitle: `Tổng ${filteredLogsPreview.length} lượt thực thi (${logStatusFilter})`,
+        columns: ['Mã Log', 'Tên Job', 'Trạng thái', 'Thời lượng (ms)', 'Bắt đầu', 'Tóm tắt kết quả'],
+        rows: filteredLogsPreview.map((l) => [l.id, l.jobName || l.jobCode, l.status, l.durationMs ?? 0, fmtDate(l.startedAt), l.summary || ''])
+      };
+      return {
+        title: payload.title,
+        onExportExcel: () => api.export.tableXlsx({ ...payload, fileName: `PersonalOps_NhatKyJob_${today}.xlsx` }),
+        onExportPdf: () => api.export.tablePdf({ ...payload, fileName: `PersonalOps_NhatKyJob_${today}.pdf` })
+      };
+    }
+    if (subView === 'macro') {
+      const payload = {
+        title: 'Chỉ số Kinh tế Vĩ mô (World Bank & MacroFlowAtlas)',
+        subtitle: `Tổng ${macros.length} bản ghi chỉ số`,
+        columns: ['Quốc gia', 'Năm', 'Chỉ báo', 'Giá trị', 'Nguồn', 'Tóm tắt'],
+        rows: macros.map((m) => [m.countryCode, m.year, m.indicatorName || m.indicatorCode, m.value ?? '', m.source || 'World Bank', m.summary || ''])
+      };
+      return {
+        title: payload.title,
+        onExportExcel: () => api.export.tableXlsx({ ...payload, fileName: `PersonalOps_KinhTeViMo_${today}.xlsx` }),
+        onExportPdf: () => api.export.tablePdf({ ...payload, fileName: `PersonalOps_KinhTeViMo_${today}.pdf` })
+      };
+    }
+    return {
+      title: 'Lập lịch & Danh sách Job Cá nhân Tự động',
+      onExportExcel: () => api.export.jobsXlsx(),
+      onExportPdf: () => api.export.jobsPdf()
+    };
+  }, [subView, filteredLogsPreview, logStatusFilter, macros]);
 
   async function loadAll() {
     try {
@@ -192,34 +233,6 @@ export default function JobsPage({ subView, notify, onAnyChange }) {
               </p>
             </div>
             <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                className="btn ghost"
-                disabled={exportingJobs}
-                onClick={async () => {
-                  if (exportingJobs) return;
-                  setExportingJobs(true);
-                  try {
-                    await api.export.jobsXlsx();
-                    notify('Đã tải file Excel Jobs & Nhật ký thực thi (.xlsx).', 'ok');
-                  } catch (err) {
-                    notify(err?.message || 'Không thể xuất Excel Jobs.', 'err');
-                  } finally {
-                    setExportingJobs(false);
-                  }
-                }}
-              >
-                <Icon name="download" size={15} />
-                <span>{exportingJobs ? 'Đang xuất...' : 'Xuất Excel Jobs (.xlsx)'}</span>
-              </button>
-              <button
-                type="button"
-                className="btn ghost"
-                onClick={() => api.export.jobsPdf().catch((err) => notify(err?.message || 'Không thể xuất PDF Jobs.', 'err'))}
-              >
-                <Icon name="stickyNote" size={15} />
-                <span>In / Tải PDF Jobs</span>
-              </button>
               <button type="button" className="btn" onClick={openCreate}>
                 <Icon name="plus" size={15} />
                 <span>Tạo Job mới</span>
@@ -357,22 +370,6 @@ export default function JobsPage({ subView, notify, onAnyChange }) {
               </p>
             </div>
             <div className="row">
-              <button
-                type="button"
-                className="btn ghost"
-                onClick={() => api.export.jobsXlsx().catch((err) => notify(err?.message || 'Lỗi xuất Excel.', 'err'))}
-              >
-                <Icon name="download" size={14} />
-                <span>Xuất Excel (.xlsx)</span>
-              </button>
-              <button
-                type="button"
-                className="btn ghost"
-                onClick={() => api.export.jobsPdf().catch((err) => notify(err?.message || 'Lỗi xuất PDF.', 'err'))}
-              >
-                <Icon name="stickyNote" size={14} />
-                <span>In / Tải PDF</span>
-              </button>
               <button type="button" className="btn ghost" onClick={loadAll}>
                 <Icon name="refresh" size={15} />
                 <span>Làm mới nhật ký</span>
@@ -754,7 +751,14 @@ export default function JobsPage({ subView, notify, onAnyChange }) {
       </DetailDrawer>
 
       {modalOpen && (
-        <div className="modal-bg" onClick={() => setModalOpen(false)}>
+        <div
+          className="modal-bg"
+          onMouseDown={(e) => { modalBackdropDown.current = e.target === e.currentTarget; }}
+          onClick={(e) => {
+            if (modalBackdropDown.current && e.target === e.currentTarget) setModalOpen(false);
+            modalBackdropDown.current = false;
+          }}
+        >
           <form className="modal" onClick={(e) => e.stopPropagation()} onSubmit={saveJob}>
             <div className="modal-head">
               <h2>{editingId ? 'Chỉnh sửa Job tự động' : 'Tạo Job tự động hóa mới'}</h2>

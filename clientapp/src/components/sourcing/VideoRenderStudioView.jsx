@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../Icons';
 import { api, fmtMoney } from '../../api/client';
+import { useVinaPageExport } from '../../vinacore-ui';
 
 const FORMAT_OPTIONS = [
   { id: 'tiktok_review_30s', label: 'TikTok Review 30s' },
@@ -690,6 +691,37 @@ export default function VideoRenderStudioView({
     () => offers.find((o) => o.skuCode === selectedSkuCode) || offers[0] || null,
     [offers, selectedSkuCode]
   );
+
+  useVinaPageExport({
+    title: `Studio Video 9:16${selectedOffer ? ` · ${selectedOffer.skuCode}` : ''}`,
+    onExportExcel: () => api.export.tableXlsx({
+      title: `Kịch bản Video Dọc 9:16 — ${selectedOffer?.productName || selectedSkuCode}`,
+      subtitle: `SKU: ${selectedOffer?.skuCode || '—'} · Định dạng: ${format} · Tone: ${tone}`,
+      fileName: `kich-ban-video-${selectedOffer?.skuCode || 'tiktok'}.xlsx`,
+      columns: ['Cảnh #', 'Pha', 'Tiêu đề Hook / Banner', 'Phụ đề màn hình', 'Lời thoại Voiceover', 'Badge CTA'],
+      rows: editableScenes.map((s, idx) => [
+        `Cảnh ${idx + 1}`,
+        s.phase || '—',
+        s.headline || '—',
+        s.caption || '—',
+        s.voiceoverVi || '—',
+        s.badgeText || '—'
+      ])
+    }),
+    onExportPdf: () => api.export.tablePdf({
+      title: `Kịch bản Video Dọc 9:16 — ${selectedOffer?.skuCode || ''}`,
+      subtitle: `${selectedOffer?.productName || ''} · Định dạng: ${format}`,
+      fileName: `kich-ban-video-${selectedOffer?.skuCode || 'tiktok'}.pdf`,
+      columns: ['Cảnh', 'Pha', 'Tiêu đề', 'Phụ đề', 'Lời thoại Voiceover'],
+      rows: editableScenes.map((s, idx) => [
+        `#${idx + 1}`,
+        s.phase || '—',
+        s.headline || '—',
+        s.caption || '—',
+        s.voiceoverVi || '—'
+      ])
+    })
+  }, [editableScenes, selectedOffer, selectedSkuCode, format, tone]);
 
   async function handleGenerateScript(overrideSku) {
     const targetSku = overrideSku || selectedSkuCode || offers[0]?.skuCode;
