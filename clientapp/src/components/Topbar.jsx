@@ -20,15 +20,12 @@ export default function Topbar({
   isAdmin,
   session,
   ssoSession,
-  pageExport,
-  exportBusy,
-  onTriggerExport,
-  onOpenTt78Modal,
-  onOpenLogin,
   onStartSsoLogin,
   onOpenPrivacy,
   onLogout,
-  onToggleMobileMenu
+  onToggleMobileMenu,
+  sidebarCollapsed = false,
+  onToggleSidebar
 }) {
   const ssoAuthority = ssoSession?.ssoAuthority || 'https://minisso.onrender.com';
   const ssoRegisterUrl = ssoSession?.ssoRegisterUrl || `${ssoAuthority}/register`;
@@ -47,6 +44,16 @@ export default function Topbar({
           title="Mở menu điều hướng"
         >
           <Icon name="menu" size={20} />
+        </button>
+
+        <button
+          type="button"
+          className="ops-top-btn ops-desktop-only ops-sidebar-toggle"
+          onClick={onToggleSidebar}
+          aria-label={sidebarCollapsed ? 'Mở rộng thanh điều hướng' : 'Thu gọn thanh điều hướng'}
+          title={sidebarCollapsed ? 'Mở rộng menu' : 'Thu gọn menu'}
+        >
+          {sidebarCollapsed ? '☰' : '⇄'}
         </button>
 
         <button
@@ -72,36 +79,6 @@ export default function Topbar({
       </div>
 
       <div className="ops-top-right">
-        <button
-          type="button"
-          className="ops-top-btn ops-export-btn"
-          disabled={!!exportBusy || !pageExport?.onExportExcel}
-          onClick={() => onTriggerExport('xlsx')}
-          title={`Xuất Excel (.xlsx) · ${pageExport?.title || activeSubLabel}`}
-        >
-          <Icon name="download" size={14} />
-          <span>{exportBusy === 'xlsx' ? 'Đang xuất...' : 'Xuất Excel (.xlsx)'}</span>
-        </button>
-        <button
-          type="button"
-          className="ops-top-btn ops-export-pdf-btn"
-          disabled={!!exportBusy || !pageExport?.onExportPdf}
-          onClick={() => onTriggerExport('pdf')}
-          title={`In / Tải PDF · ${pageExport?.title || activeSubLabel}`}
-        >
-          <Icon name="stickyNote" size={14} />
-          <span>{exportBusy === 'pdf' ? 'Đang tạo...' : 'In / Tải PDF'}</span>
-        </button>
-        <button
-          type="button"
-          className="ops-top-btn"
-          onClick={onOpenTt78Modal}
-          title="Xem / Tải XML TT78 2.1.0 & Payload Hilo CQT"
-        >
-          <Icon name="shieldCheck" size={14} />
-          <span>XML TT78 / Hilo</span>
-        </button>
-
         <button
           type="button"
           className="ops-top-btn ops-cmd-btn"
@@ -152,15 +129,6 @@ export default function Topbar({
             >
               <Icon name="shieldCheck" size={14} />
               <span>Đăng nhập MiniSSO</span>
-            </button>
-            <button
-              type="button"
-              className="ops-top-btn"
-              onClick={onOpenLogin}
-              title="Đăng nhập cục bộ / Đăng ký NĐ 13"
-            >
-              <Icon name="lock" size={14} />
-              <span className="ops-top-btn-label">Quản trị</span>
             </button>
             <a
               className="ops-top-btn"

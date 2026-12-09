@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Topbar, { TOP_TABS } from './components/Topbar';
 import Sidebar from './components/Sidebar';
 import CommandPalette from './components/CommandPalette';
-import LoginModal from './components/LoginModal';
 import PrivacyModal from './components/PrivacyModal';
 import Tt78XmlPreviewModal from './components/Tt78XmlPreviewModal';
 import Toast from './components/Toast';
@@ -20,6 +19,17 @@ import { VinaCopilotDrawer, VinaPageExportProvider, useVinaPageExportContext } f
 
 const GUEST_SESSION = { authenticated: false, email: null, displayName: null, role: null, authProvider: null };
 
+// Only tabular / report / voucher screens may show page-level export buttons.
+const EXPORT_SUBVIEWS = new Set([
+  'suppliers', 'arbitrage', 'pnl-ledger',
+  'cashflow-bi', 'contract-pipeline', 'alert-rules',
+  'scheduler', 'logs',
+  'job-radar', 'email-campaigns', 'contacts-templates',
+  'orders', 'wf-logs', 'sku-profit'
+]);
+const TT78_SUBVIEWS = new Set(['pnl-ledger', 'orders']);
+const SSO_REGISTER_URL = 'https://minisso.onrender.com/register';
+
 function AppContent() {
   const { exportConfig } = useVinaPageExportContext();
   const [exportBusy, setExportBusy] = useState('');
@@ -27,7 +37,13 @@ function AppContent() {
   const [subView, setSubView] = useState('suppliers');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
-  const [loginOpen, setLoginOpen] = useState(false);
+  const [ssoError, setSsoError] = useState(() => {
+    try {
+      return new URLSearchParams(window.location.search).get('sso_error') || '';
+    } catch {
+      return '';
+    }
+  });
   const [privacyOpen, setPrivacyOpen] = useState(false);
   const [globalTt78Open, setGlobalTt78Open] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -94,7 +110,7 @@ function AppContent() {
       const sp = new URLSearchParams(window.location.search);
       const ssoErr = sp.get('sso_error');
       if (ssoErr) {
-        notify(`Đăng nhập MiniSSO chưa hoàn tất (${ssoErr}).`, 'err');
+        setSsoError(ssoErr);
         sp.delete('sso_error');
         const qs = sp.toString();
         window.history.replaceState({}, '', `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`);
@@ -159,7 +175,7 @@ function AppContent() {
       });
       setDashData(null);
       setActiveTab((prevTab) => (prevTab === 'sourcing' ? prevTab : 'sourcing'));
-      setLoginOpen(true);
+      setAuthChecked(true);
     }
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('ops:unauthorized', onUnauthorized);
@@ -235,19 +251,10 @@ function AppContent() {
 
   function handleSelectTab(tabId, targetSub) {
     setMobileNavOpen(false);
-    if (tabId !== 'sourcing' && !isAdmin) {
-      setLoginOpen(true);
-      return;
-    }
+    if (!isAdmin) return;
     setActiveTab(tabId);
     const defaultSub = subMenus[tabId]?.items[0]?.id || 'suppliers';
     setSubView(targetSub || defaultSub);
-  }
-
-  async function handleLoginSuccess(newSession) {
-    setSession(newSession);
-    notify(`Đăng nhập thành công (${newSession?.email || 'Admin'}).`, 'ok');
-    await refreshDashboard(true);
   }
 
   async function handleLogout() {
@@ -267,7 +274,7 @@ function AppContent() {
     setActiveTab('sourcing');
     setSubView('suppliers');
     if (ssoLogoutUrl) {
-      window.location.href = ssoLogoutUrl;
+      window.location.assign(ssoLogoutUrl);
       return;
     }
     notify('Đã đăng xuất tài khoản quản trị.', 'ok');
@@ -302,12 +309,7 @@ function AppContent() {
       { id: 'cmd-src-14d', label: 'Kế hoạch Test 14 Ngày', hint: 'Nguồn hàng & Vận hành', iconName: 'listChecks', action: () => handleSelectTab('sourcing', 'validation-14d') }
     ];
 
-    if (!isAdmin) {
-      return [
-        ...publicCommands,
-        { id: 'cmd-login', label: 'Đăng nhập Quản trị', hint: 'Xác thực', iconName: 'lock', action: () => setLoginOpen(true) }
-      ];
-    }
+    if (!isAdmin) return publicCommands;
 
     return [
       { id: 'cmd-dash', label: 'Bảng điều khiển Tổng quan', hint: 'Tổng quan', iconName: 'dashboard', action: () => handleSelectTab('dashboard', 'overview') },
@@ -338,7 +340,6 @@ function AppContent() {
   const activeMenu = subMenus[activeTab] || subMenus.sourcing;
   const activeTabLabel = TOP_TABS.find((t) => t.id === activeTab)?.label || 'Nguồn hàng 1688';
   const activeSubLabel = activeMenu.items.find((i) => i.id === subView)?.label || activeMenu.items[0]?.label;
-  const showLockedGate = authChecked && activeTab !== 'sourcing' && !isAdmin;
 
   const tierGroups = useMemo(() => ([
     {
@@ -381,7 +382,43 @@ function AppContent() {
     }
   ]), [kpis, isAdmin]);
 
-  const ssoLoginUrl = `${ssoSession?.ssoLoginUrl || '/api/auth/sso/login'}?returnTo=${encodeURIComponent(window.location.pathname + window.location.search)}`;
+  const ssoLoginUrl = `${session?.ssoLoginUrl || ssoSession?.ssoLoginUrl || '/api/auth/sso/login'}?returnTo=${encodeURIComponent(window.location.pathname + window.location.search)}`;
+  const startSsoLogin = () => { window.location.assign(ssoLoginUrl); };
+
+  const showExport = EXPORT_SUBVIEWS.has(subView)
+    && Boolean(exportConfig?.onExportExcel || exportConfig?.onExportPdf);
+  const showTt78 = TT78_SUBVIEWS.has(subView);
+
+  useEffect(() => {
+    if (authChecked && !session?.authenticated && !ssoError) {
+      window.location.assign(ssoLoginUrl);
+    }
+  }, [authChecked, session?.authenticated, ssoError]);
+
+  if (!authChecked || (!session?.authenticated && !ssoError)) {
+    return (
+      <div style={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', background: '#0f172a', color: '#e2e8f0', padding: 20, textAlign: 'center' }}>
+        <div>Đang đồng bộ phiên đăng nhập tập trung MiniSSO...</div>
+      </div>
+    );
+  }
+
+  if (!session?.authenticated) {
+    return (
+      <div style={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', background: '#0f172a', padding: 20 }}>
+        <div className="card" style={{ maxWidth: 420, width: '100%', textAlign: 'center', margin: 0 }}>
+          <h2 style={{ margin: '0 0 6px', fontSize: 18, fontWeight: 800 }}>PersonalOps Hub</h2>
+          <p className="muted" style={{ margin: '0 0 16px' }}>
+            Đăng nhập MiniSSO chưa hoàn tất ({ssoError}). Vui lòng thử lại.
+          </p>
+          <div className="row" style={{ justifyContent: 'center' }}>
+            <button type="button" className="btn" onClick={startSsoLogin}>Đăng nhập tập trung qua MiniSSO</button>
+            <a className="btn ghost" href={SSO_REGISTER_URL} target="_blank" rel="noreferrer">Đăng ký tài khoản mới</a>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="ops-shell">
@@ -394,15 +431,12 @@ function AppContent() {
         isAdmin={isAdmin}
         session={session}
         ssoSession={ssoSession}
-        pageExport={exportConfig}
-        exportBusy={exportBusy}
-        onTriggerExport={handleTriggerExport}
-        onOpenTt78Modal={() => setGlobalTt78Open(true)}
-        onOpenLogin={() => setLoginOpen(true)}
-        onStartSsoLogin={() => { window.location.href = ssoLoginUrl; }}
+        onStartSsoLogin={startSsoLogin}
         onOpenPrivacy={() => setPrivacyOpen(true)}
         onLogout={handleLogout}
         onToggleMobileMenu={() => setMobileNavOpen((v) => !v)}
+        sidebarCollapsed={sidebarCollapsed}
+        onToggleSidebar={() => setSidebarCollapsed((c) => !c)}
       />
 
       {mobileNavOpen && (
@@ -443,6 +477,36 @@ function AppContent() {
                 <span className="dot-live" />
                 <span>{health.dbConnected && health.dbReady !== false ? 'DB Connected' : 'DB Warmup'} ({health.provider})</span>
               </span>
+              {showExport && (
+                <>
+                  <button
+                    type="button"
+                    className="btn ghost xs"
+                    disabled={!!exportBusy || !exportConfig?.onExportExcel}
+                    onClick={() => handleTriggerExport('xlsx')}
+                    title={`Xuất Excel (.xlsx) · ${exportConfig?.title || activeSubLabel}`}
+                  >
+                    <Icon name="download" size={13} />
+                    <span>{exportBusy === 'xlsx' ? 'Đang xuất...' : 'Xuất Excel (.xlsx)'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn ghost xs"
+                    disabled={!!exportBusy || !exportConfig?.onExportPdf}
+                    onClick={() => handleTriggerExport('pdf')}
+                    title={`In / Tải PDF · ${exportConfig?.title || activeSubLabel}`}
+                  >
+                    <Icon name="stickyNote" size={13} />
+                    <span>{exportBusy === 'pdf' ? 'Đang tạo...' : 'In / Tải PDF'}</span>
+                  </button>
+                </>
+              )}
+              {showTt78 && (
+                <button type="button" className="btn ghost xs" onClick={() => setGlobalTt78Open(true)} title="Xem / Tải XML TT78 2.1.0 & Payload Hilo CQT">
+                  <Icon name="shieldCheck" size={13} />
+                  <span>XML TT78 / Hilo</span>
+                </button>
+              )}
               {isAdmin && (
                 <button type="button" className="btn ghost xs" onClick={() => refreshDashboard(true)}>
                   <Icon name="refresh" size={13} />
@@ -453,31 +517,7 @@ function AppContent() {
           </div>
 
           <div className="content-body">
-            {showLockedGate ? (
-              <div className="card locked-gate-card">
-                <div className="locked-gate-icon">
-                  <Icon name="lock" size={26} />
-                </div>
-                <h2 style={{ margin: '0 0 6px', fontSize: 18, fontWeight: 800 }}>Khu vực Điều hành Quản trị</h2>
-                <p className="muted" style={{ maxWidth: 460, margin: '0 auto 16px' }}>
-                  Vui lòng đăng nhập bằng tài khoản Quản trị hoặc MiniSSO để mở khóa Tổng quan, Job tự động, Email Studio, Workflow TMĐT và Tiện ích cá nhân.
-                </p>
-                <div className="row" style={{ justifyContent: 'center' }}>
-                  <button type="button" className="btn sm" onClick={() => { window.location.href = ssoLoginUrl; }}>
-                    <Icon name="shieldCheck" size={14} />
-                    <span>Đăng nhập MiniSSO</span>
-                  </button>
-                  <button type="button" className="btn ghost sm" onClick={() => setLoginOpen(true)}>
-                    <Icon name="logIn" size={14} />
-                    <span>Đăng nhập Quản trị</span>
-                  </button>
-                  <button type="button" className="btn ghost sm" onClick={() => handleSelectTab('sourcing', 'suppliers')}>
-                    <Icon name="store" size={14} />
-                    <span>Quay lại Nguồn hàng 1688</span>
-                  </button>
-                </div>
-              </div>
-            ) : (
+            {(
               <>
                 {isAdmin && activeTab === 'dashboard' && (
                   <DashboardPage
@@ -524,7 +564,7 @@ function AppContent() {
                     notify={notify}
                     onAnyChange={() => (isAdmin ? refreshDashboard(true) : Promise.resolve())}
                     isAdmin={isAdmin}
-                    onRequireLogin={() => setLoginOpen(true)}
+                    onRequireLogin={startSsoLogin}
                   />
                 )}
                 {isAdmin && activeTab === 'utilities' && (
@@ -543,15 +583,6 @@ function AppContent() {
         open={cmdOpen}
         onClose={() => setCmdOpen(false)}
         commands={commands}
-      />
-      <LoginModal
-        open={loginOpen}
-        onClose={() => setLoginOpen(false)}
-        onSuccess={handleLoginSuccess}
-        ssoLoginUrl={ssoLoginUrl}
-        onRegistered={(res) => {
-          notify(`Đã đăng ký & lưu đồng thuận NĐ 13/2023 cho ${res?.consent?.email || 'tài khoản mới'}.`, 'ok');
-        }}
       />
       <Tt78XmlPreviewModal
         open={globalTt78Open}

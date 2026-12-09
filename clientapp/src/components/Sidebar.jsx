@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Icon from './Icons';
 
 export default function Sidebar({
@@ -19,6 +19,20 @@ export default function Sidebar({
 }) {
   const [filter, setFilter] = useState('');
   const q = filter.trim().toLowerCase();
+
+  const activeGroupLabel = (
+    tierGroups.find((g) => g.items.some((it) => it.tab === activeTab && it.sub === activeSub))
+    || tierGroups[0]
+  )?.label;
+  const [openGroups, setOpenGroups] = useState(() => (activeGroupLabel ? [activeGroupLabel] : []));
+  useEffect(() => {
+    if (activeGroupLabel) {
+      setOpenGroups((prev) => (prev.includes(activeGroupLabel) ? prev : [...prev, activeGroupLabel]));
+    }
+  }, [activeGroupLabel]);
+  const toggleGroup = (label) => setOpenGroups((prev) => (
+    prev.includes(label) ? prev.filter((l) => l !== label) : [...prev, label]
+  ));
 
   const filtered = items.filter((item) =>
     !q || item.label.toLowerCase().includes(q)
@@ -59,26 +73,34 @@ export default function Sidebar({
         </div>
       </div>
 
-      {!collapsed && (
-        <div className="ops-sidebar-search">
-          <div className="input-icon-wrap">
-            <Icon name="search" size={14} className="input-icon-left" />
-            <input
-              type="text"
-              placeholder="Lọc nhanh mục..."
-              value={filter}
-              onChange={(e) => setFilter(e.target.value)}
-            />
-          </div>
+      <div className="ops-sidebar-search">
+        <div className="input-icon-wrap">
+          <Icon name="search" size={14} className="input-icon-left" />
+          <input
+            type="text"
+            placeholder="Lọc nhanh mục..."
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+          />
         </div>
-      )}
+      </div>
 
       <nav className="ops-subnav" aria-label={title}>
         {filteredTiers.length > 0 ? (
-          filteredTiers.map((grp) => (
+          filteredTiers.map((grp) => {
+            const isOpen = Boolean(q) || openGroups.includes(grp.label);
+            return (
             <div key={grp.label} className="ops-tier-group">
-              <div className="ops-tier-label">{grp.label}</div>
-              {grp.items.map((item) => {
+              <button
+                type="button"
+                className="ops-tier-label ops-tier-toggle"
+                aria-expanded={isOpen}
+                onClick={() => toggleGroup(grp.label)}
+              >
+                <span>{grp.label}</span>
+                <span aria-hidden="true">{isOpen ? '▾' : '▸'}</span>
+              </button>
+              {isOpen && grp.items.map((item) => {
                 const isActive = item.tab === activeTab && item.sub === activeSub;
                 return (
                   <button
@@ -108,7 +130,8 @@ export default function Sidebar({
                 );
               })}
             </div>
-          ))
+            );
+          })
         ) : (
           filtered.map((item) => (
             <button
@@ -136,15 +159,13 @@ export default function Sidebar({
         )}
       </nav>
 
-      {!collapsed && (
-        <div className="ops-sidebar-foot">
-          <span className="row" style={{ gap: 6 }}>
-            <span className="dot-live" />
-            <span>{footerText || 'Sẵn sàng'}</span>
-          </span>
-          <span className="mono">v2.3</span>
-        </div>
-      )}
+      <div className="ops-sidebar-foot">
+        <span className="row" style={{ gap: 6 }}>
+          <span className="dot-live" />
+          <span>{footerText || 'Sẵn sàng'}</span>
+        </span>
+        <span className="mono">v2.3</span>
+      </div>
     </aside>
   );
 }
