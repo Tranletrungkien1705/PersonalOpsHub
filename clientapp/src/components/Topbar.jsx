@@ -1,5 +1,6 @@
 import React from 'react';
 import Icon from './Icons';
+import { VinaLanguageSwitcher } from '../vinacore-ui';
 
 export const TOP_TABS = [
   { id: 'dashboard', label: 'Tổng quan', iconName: 'dashboard', privateOnly: true },
@@ -79,6 +80,7 @@ export default function Topbar({
       </div>
 
       <div className="ops-top-right">
+        <VinaLanguageSwitcher />
         <button
           type="button"
           className="ops-top-btn ops-cmd-btn"
