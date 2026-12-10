@@ -53,12 +53,12 @@ body {
 
 .ops-topbar {
   height: 56px;
-  background: linear-gradient(90deg, #0f766e 0%, #0d6962 100%);
-  color: #fff;
+  background: #ffffff;
+  color: #0e223d;
+  border-bottom: 1px solid #e2e8f0;
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
   padding: 0 12px;
   position: sticky; top: 0; z-index: 40;
-  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.14);
 }
 .ops-brand {
   display: flex; align-items: center; gap: 10px;
@@ -960,3 +960,18 @@ svg { max-width: 100%; }
   .ops-top-btn-label { display: none; }
   .ops-admin-pill { display: none; }
 }
+
+/* ── Topbar trắng (chữ #0e223d, nhấn #00703c) ─────────────────────────────── */
+.ops-brand, .ops-top-crumb-title, .ops-mobile-menu-btn { color: #0e223d; }
+.ops-brand:hover { background: #f1f5f9; }
+.ops-brand-mark { background: #00703c; border-color: #00703c; color: #fff; }
+.ops-brand-sub, .ops-top-crumb-group { color: #475569; }
+.ops-top-crumb-sep { color: #94a3b8; }
+.ops-top-btn, .ops-mobile-menu-btn { background: #fff; border-color: #e2e8f0; color: #0e223d; }
+.ops-top-btn:hover, .ops-mobile-menu-btn:hover { background: #f1f5f9; color: #00703c; }
+.ops-kbd { background: #f1f5f9; color: #0e223d; }
+.ops-admin-pill { background: #f0fdf4; color: #00703c; border: 1px solid #bbf7d0; }
+.ops-login-cta { background: #00703c !important; color: #fff !important; border-color: #00703c !important; }
+.ops-login-cta:hover { background: #005a30 !important; color: #fff !important; }
+.ops-shell-row { display: flex; flex-direction: row; min-height: 100vh; width: 100%; }
+.ops-shell-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }

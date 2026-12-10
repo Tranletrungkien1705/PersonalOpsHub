@@ -15,7 +15,7 @@ import UtilitiesPage from './pages/UtilitiesPage';
 import FinancePipelinePage from './pages/FinancePipelinePage';
 import { api } from './api/client';
 import './vinacore-ui/styles/vinacore-responsive.css';
-import { VinaCopilotDrawer, VinaPageExportProvider, useVinaPageExportContext } from './vinacore-ui';
+import { VinaAppRail, VinaCopilotDrawer, VinaPageExportProvider, useVinaPageExportContext } from './vinacore-ui';
 
 const GUEST_SESSION = { authenticated: false, email: null, displayName: null, role: null, authProvider: null };
 
@@ -421,7 +421,9 @@ function AppContent() {
   }
 
   return (
-    <div className="ops-shell">
+    <div className="ops-shell-row">
+    <VinaAppRail activeKey="SSO" userInitial={(session?.displayName || session?.email || 'U').charAt(0).toUpperCase()} />
+    <div className="ops-shell ops-shell-main">
       <Topbar
         activeTabLabel={activeTabLabel}
         activeSubLabel={activeSubLabel}
@@ -624,6 +626,7 @@ function AppContent() {
         }
         onActionConfirmed={() => refreshDashboard(isAdmin)}
       />
+    </div>
     </div>
   );
 }
