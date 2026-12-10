@@ -1415,7 +1415,7 @@ export default function ShipmentLedgerView({
                         </select>
                       </div>
                       <div className="f-item" style={{ minWidth: 140 }}>
-                        <label htmlFor="adv-tk">Tờ khai HQ (B3)</label>
+                        <label htmlFor="adv-tk">Tờ khai HQ</label>
                         <input
                           id="adv-tk"
                           placeholder="VD: TK-20261207"
@@ -1425,7 +1425,7 @@ export default function ShipmentLedgerView({
                         />
                       </div>
                       <div className="f-item" style={{ minWidth: 130 }}>
-                        <label htmlFor="adv-ms">Mã tem MiniStamp (B5)</label>
+                        <label htmlFor="adv-ms">Mã tem MiniStamp</label>
                         <input
                           id="adv-ms"
                           placeholder="VD: MS-2026-001"
@@ -1435,7 +1435,7 @@ export default function ShipmentLedgerView({
                         />
                       </div>
                       <div className="f-item" style={{ minWidth: 130 }}>
-                        <label htmlFor="adv-inv">Số HĐ QinvoiceLite (B6)</label>
+                        <label htmlFor="adv-inv">Số HĐ QinvoiceLite</label>
                         <input
                           id="adv-inv"
                           placeholder="VD: 1C26TVC-0001"

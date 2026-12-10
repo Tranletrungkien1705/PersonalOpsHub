@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import Icon from './Icons';
 
 export default function Sidebar({
@@ -20,16 +20,7 @@ export default function Sidebar({
   const [filter, setFilter] = useState('');
   const q = filter.trim().toLowerCase();
 
-  const activeGroupLabel = (
-    tierGroups.find((g) => g.items.some((it) => it.tab === activeTab && it.sub === activeSub))
-    || tierGroups[0]
-  )?.label;
-  const [openGroups, setOpenGroups] = useState(() => (activeGroupLabel ? [activeGroupLabel] : []));
-  useEffect(() => {
-    if (activeGroupLabel) {
-      setOpenGroups((prev) => (prev.includes(activeGroupLabel) ? prev : [...prev, activeGroupLabel]));
-    }
-  }, [activeGroupLabel]);
+  const [openGroups, setOpenGroups] = useState([]);
   const toggleGroup = (label) => setOpenGroups((prev) => (
     prev.includes(label) ? prev.filter((l) => l !== label) : [...prev, label]
   ));

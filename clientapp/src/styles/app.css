@@ -132,6 +132,7 @@ body {
 .ops-tier-toggle {
   width: 100%; display: flex; justify-content: space-between; align-items: center;
   background: transparent; border: 0; cursor: pointer; font-family: inherit; text-align: left;
+  min-height: 38px; padding: 8px 10px;
 }
 .ops-tier-toggle:hover { color: var(--brand); }
 .ops-sidebar-head {

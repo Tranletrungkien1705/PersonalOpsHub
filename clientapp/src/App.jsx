@@ -220,12 +220,12 @@ function AppContent() {
       ]
     },
     workflows: {
-      title: 'Workflow TMĐT',
+      title: 'Bán hàng TMĐT',
       items: [
-        { id: 'studio', label: 'Studio Workflow TMĐT', iconName: 'gitBranch', count: kpis.activeWorkflows },
+        { id: 'studio', label: 'Studio Bán hàng TMĐT', iconName: 'gitBranch', count: kpis.activeWorkflows },
         { id: 'sku-profit', label: 'Danh mục SKU & Lãi ròng', iconName: 'package' },
         { id: 'orders', label: 'Đơn hàng Đa kênh', iconName: 'shoppingBag', count: kpis.pendingOrders },
-        { id: 'wf-logs', label: 'Nhật ký Workflow', iconName: 'listChecks', count: kpis.totalWorkflowRuns }
+        { id: 'wf-logs', label: 'Nhật ký chạy tự động', iconName: 'listChecks', count: kpis.totalWorkflowRuns }
       ]
     },
     sourcing: {
@@ -235,7 +235,7 @@ function AppContent() {
         { id: 'arbitrage', label: 'Phá vỡ Giá vốn & 15 Ngành', iconName: 'trendingUp' },
         { id: 'pnl-ledger', label: 'P&L Thuế, Kho & Bản đồ', iconName: 'calculator' },
         { id: 'playbooks', label: 'Nghiệp vụ, Luật & 35 App', iconName: 'shieldCheck', count: 12 },
-        { id: 'market-ops', label: 'Job Quét & Workflow SKU', iconName: 'zap' },
+        { id: 'market-ops', label: 'Quét thị trường & Quy trình SKU', iconName: 'zap' },
         { id: 'video-studio', label: 'Kịch bản & Render Video', iconName: 'play' },
         { id: 'validation-14d', label: 'Kế hoạch Test 14 Ngày', iconName: 'listChecks' }
       ]
@@ -304,7 +304,7 @@ function AppContent() {
       { id: 'cmd-src-arbitrage', label: 'Phá vỡ Giá vốn & 15 Ngành hàng', hint: 'Nguồn hàng & Vận hành', iconName: 'trendingUp', action: () => handleSelectTab('sourcing', 'arbitrage') },
       { id: 'cmd-src-pnl', label: 'P&L Lô hàng, 7 Chế độ Thuế 2026 & Bản đồ GPS', hint: 'Nguồn hàng & Vận hành', iconName: 'calculator', action: () => handleSelectTab('sourcing', 'pnl-ledger') },
       { id: 'cmd-src-playbooks', label: '12 Playbook Nghiệp vụ, Luật & 35 App (MiniHTC/MiniService)', hint: 'Nguồn hàng & Vận hành', iconName: 'shieldCheck', action: () => handleSelectTab('sourcing', 'playbooks') },
-      { id: 'cmd-src-scanner', label: 'Job Quét thị trường & 4 Workflow SKU', hint: 'Nguồn hàng & Vận hành', iconName: 'zap', action: () => handleSelectTab('sourcing', 'market-ops') },
+      { id: 'cmd-src-scanner', label: 'Quét thị trường & 4 quy trình SKU', hint: 'Nguồn hàng & Vận hành', iconName: 'zap', action: () => handleSelectTab('sourcing', 'market-ops') },
       { id: 'cmd-src-video', label: 'Studio Kịch bản & Render Video 9:16 (.webm)', hint: 'Nguồn hàng & Vận hành', iconName: 'play', action: () => handleSelectTab('sourcing', 'video-studio') },
       { id: 'cmd-src-14d', label: 'Kế hoạch Test 14 Ngày', hint: 'Nguồn hàng & Vận hành', iconName: 'listChecks', action: () => handleSelectTab('sourcing', 'validation-14d') }
     ];
@@ -323,10 +323,10 @@ function AppContent() {
       { id: 'cmd-radar', label: 'Radar Việc Part-time / Remote', hint: 'Việc làm & Email', iconName: 'briefcase', action: () => handleSelectTab('parttime-email', 'job-radar') },
       { id: 'cmd-email', label: 'Chiến dịch Email & Sandboxed Preview', hint: 'Việc làm & Email', iconName: 'mail', action: () => handleSelectTab('parttime-email', 'email-campaigns') },
       { id: 'cmd-contacts', label: 'Danh bạ Khách hàng & Mẫu Email', hint: 'Việc làm & Email', iconName: 'users', action: () => handleSelectTab('parttime-email', 'contacts-templates') },
-      { id: 'cmd-wf', label: 'Studio Workflow TMĐT', hint: 'Workflow TMĐT', iconName: 'gitBranch', action: () => handleSelectTab('workflows', 'studio') },
-      { id: 'cmd-sku', label: 'Danh mục SKU & Mô phỏng Lãi ròng', hint: 'Workflow TMĐT', iconName: 'package', action: () => handleSelectTab('workflows', 'sku-profit') },
-      { id: 'cmd-orders', label: 'Đơn hàng Đa kênh', hint: 'Workflow TMĐT', iconName: 'shoppingBag', action: () => handleSelectTab('workflows', 'orders') },
-      { id: 'cmd-wf-logs', label: 'Nhật ký Workflow TMĐT', hint: 'Workflow TMĐT', iconName: 'listChecks', action: () => handleSelectTab('workflows', 'wf-logs') },
+      { id: 'cmd-wf', label: 'Studio Bán hàng TMĐT', hint: 'Bán hàng TMĐT', iconName: 'gitBranch', action: () => handleSelectTab('workflows', 'studio') },
+      { id: 'cmd-sku', label: 'Danh mục SKU & Mô phỏng Lãi ròng', hint: 'Bán hàng TMĐT', iconName: 'package', action: () => handleSelectTab('workflows', 'sku-profit') },
+      { id: 'cmd-orders', label: 'Đơn hàng Đa kênh', hint: 'Bán hàng TMĐT', iconName: 'shoppingBag', action: () => handleSelectTab('workflows', 'orders') },
+      { id: 'cmd-wf-logs', label: 'Nhật ký Bán hàng TMĐT', hint: 'Bán hàng TMĐT', iconName: 'listChecks', action: () => handleSelectTab('workflows', 'wf-logs') },
       ...publicCommands,
       { id: 'cmd-api', label: 'Kho API Miễn phí ($0)', hint: 'Tiện ích & API Free', iconName: 'key', action: () => handleSelectTab('utilities', 'free-apis') },
       { id: 'cmd-notes', label: 'Ghi chú & Checklist cá nhân', hint: 'Tiện ích & API Free', iconName: 'stickyNote', action: () => handleSelectTab('utilities', 'notes') }
@@ -343,26 +343,26 @@ function AppContent() {
 
   const tierGroups = useMemo(() => ([
     {
-      label: 'Tầng 1 · Đầu vào & Giá vốn (Input)',
+      label: 'Đầu vào & Giá vốn',
       items: [
         { tab: 'sourcing', sub: 'suppliers', label: 'So sánh Giá vốn 1688 / VN', iconName: 'store', count: kpis.suppliersCount || 117 },
-        { tab: 'sourcing', sub: 'market-ops', label: 'Quét Thị trường & Workflow', iconName: 'zap' },
+        { tab: 'sourcing', sub: 'market-ops', label: 'Quét Thị trường & Quy trình mẫu', iconName: 'zap' },
         { tab: 'jobs', sub: 'macro', label: 'Quét Kinh tế Vĩ mô', iconName: 'globe', locked: !isAdmin },
         { tab: 'utilities', sub: 'free-apis', label: 'Kho API Miễn phí ($0)', iconName: 'key', count: 12, locked: !isAdmin }
       ]
     },
     {
-      label: 'Tầng 2 · Xử lý NCC, Kho & Đơn COD',
+      label: 'Xử lý NCC, Kho & Đơn COD',
       items: [
         { tab: 'sourcing', sub: 'arbitrage', label: 'Lọc Bẫy Đỏ & Chọn NCC', iconName: 'trendingUp' },
         { tab: 'sourcing', sub: 'pnl-ledger', label: 'Đặt hàng, TQ–VN & Nhập kho', iconName: 'calculator' },
         { tab: 'sourcing', sub: 'video-studio', label: 'Kịch bản & Video 9:16', iconName: 'play' },
-        { tab: 'workflows', sub: 'studio', label: 'Studio Workflow TMĐT', iconName: 'gitBranch', count: kpis.activeWorkflows, locked: !isAdmin },
+        { tab: 'workflows', sub: 'studio', label: 'Studio Bán hàng TMĐT', iconName: 'gitBranch', count: kpis.activeWorkflows, locked: !isAdmin },
         { tab: 'workflows', sub: 'orders', label: 'Bán hàng & Đơn COD', iconName: 'shoppingBag', count: kpis.pendingOrders, locked: !isAdmin }
       ]
     },
     {
-      label: 'Tầng 3 · TT78, Thuế 2026 & Cảnh báo',
+      label: 'TT78, Thuế 2026 & Cảnh báo',
       items: [
         { tab: 'sourcing', sub: 'playbooks', label: 'TT78, Thuế 2026 & 35 App', iconName: 'shieldCheck', count: 12 },
         { tab: 'finance', sub: 'alert-rules', label: 'Quy tắc Cảnh báo & SLA', iconName: 'alertTriangle', count: kpis.alertRulesCount, locked: !isAdmin },
@@ -371,7 +371,7 @@ function AppContent() {
       ]
     },
     {
-      label: 'Tầng 4 · 6 Hũ Dòng tiền, P&L & BI',
+      label: 'Dòng tiền, Lãi lỗ & Báo cáo',
       items: [
         { tab: 'finance', sub: 'cashflow-bi', label: 'Đối soát 6 Hũ & P&L', iconName: 'wallet', count: kpis.cashflowCount, locked: !isAdmin },
         { tab: 'finance', sub: 'contract-pipeline', label: 'Pipeline Hợp đồng 6 Chặng', iconName: 'briefcase', count: kpis.pipelineDealsCount, locked: !isAdmin },
@@ -451,7 +451,7 @@ function AppContent() {
 
       <div className="ops-body">
         <Sidebar
-          title="Quy trình 4 Tầng"
+          title="Các bước vận hành"
           items={activeMenu.items}
           tierGroups={tierGroups}
           activeSub={subView}
