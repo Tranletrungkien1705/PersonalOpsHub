@@ -1,6 +1,6 @@
 import React from 'react';
 import Icon from './Icons';
-import { VinaLanguageSwitcher } from '../vinacore-ui';
+import { VinaAppSwitcherButton, VinaLanguageSwitcher, VinaNotifBell } from '../vinacore-ui';
 
 export const TOP_TABS = [
   { id: 'dashboard', label: 'Tổng quan', iconName: 'dashboard', privateOnly: true },
@@ -49,13 +49,15 @@ export default function Topbar({
 
         <button
           type="button"
-          className="ops-top-btn ops-desktop-only ops-sidebar-toggle"
+          className="vc-tb-btn vc-tb-icon ops-desktop-only ops-sidebar-toggle"
           onClick={onToggleSidebar}
           aria-label={sidebarCollapsed ? 'Mở rộng thanh điều hướng' : 'Thu gọn thanh điều hướng'}
           title={sidebarCollapsed ? 'Mở rộng menu' : 'Thu gọn menu'}
         >
-          {sidebarCollapsed ? '☰' : '⇄'}
+          <Icon name={sidebarCollapsed ? 'panelLeftOpen' : 'panelLeftClose'} size={17} />
         </button>
+
+        <VinaAppSwitcherButton />
 
         <button
           type="button"
@@ -80,6 +82,7 @@ export default function Topbar({
       </div>
 
       <div className="ops-top-right">
+        <VinaNotifBell />
         <VinaLanguageSwitcher />
         <button
           type="button"

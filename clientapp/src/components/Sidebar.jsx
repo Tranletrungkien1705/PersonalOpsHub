@@ -20,10 +20,11 @@ export default function Sidebar({
   const [filter, setFilter] = useState('');
   const q = filter.trim().toLowerCase();
 
-  const [openGroups, setOpenGroups] = useState([]);
-  const toggleGroup = (label) => setOpenGroups((prev) => (
-    prev.includes(label) ? prev.filter((l) => l !== label) : [...prev, label]
-  ));
+  const [openGroups, setOpenGroups] = useState({});
+  const toggleGroup = (label) => setOpenGroups((prev) => ({
+    ...prev,
+    [label]: !prev[label]
+  }));
 
   const filtered = items.filter((item) =>
     !q || item.label.toLowerCase().includes(q)
@@ -79,17 +80,19 @@ export default function Sidebar({
       <nav className="ops-subnav" aria-label={title}>
         {filteredTiers.length > 0 ? (
           filteredTiers.map((grp) => {
-            const isOpen = Boolean(q) || openGroups.includes(grp.label);
+            const isOpen = Boolean(q) || Boolean(openGroups[grp.label]);
             return (
             <div key={grp.label} className="ops-tier-group">
               <button
                 type="button"
-                className="ops-tier-label ops-tier-toggle"
+                className={`ops-tier-label ops-tier-toggle${isOpen ? ' is-open' : ''}`}
                 aria-expanded={isOpen}
                 onClick={() => toggleGroup(grp.label)}
               >
-                <span>{grp.label}</span>
-                <span aria-hidden="true">{isOpen ? '▾' : '▸'}</span>
+                <span className="ops-tier-title-text">{grp.label}</span>
+                <span className="ops-tier-chev" aria-hidden="true">
+                  <Icon name={isOpen ? 'chevronDown' : 'chevronRight'} size={15} />
+                </span>
               </button>
               {isOpen && grp.items.map((item) => {
                 const isActive = item.tab === activeTab && item.sub === activeSub;
@@ -113,7 +116,9 @@ export default function Sidebar({
                       <span className="ops-sublink-label">{item.label}</span>
                     </div>
                     {item.locked ? (
-                      <span className="ops-sublink-count" title="Đăng nhập Quản trị để mở">🔒</span>
+                      <span className="ops-sublink-count" title="Đăng nhập Quản trị để mở">
+                        <Icon name="lock" size={12} />
+                      </span>
                     ) : item.count !== undefined ? (
                       <span className="ops-sublink-count">{item.count}</span>
                     ) : null}

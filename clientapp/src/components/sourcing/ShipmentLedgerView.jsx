@@ -367,7 +367,7 @@ export default function ShipmentLedgerView({
   const [ecoBearerToken, setEcoBearerToken] = useState('');
   const [ecoNote, setEcoNote] = useState('');
   const [ecoDispatchingKey, setEcoDispatchingKey] = useState('');
-  const [ecoResult, setEcoResult] = useState(null);
+  const [bridgeResult, setBridgeResult] = useState(null);
 
   // Create Batch modal
   const [createOpen, setCreateOpen] = useState(false);
@@ -878,7 +878,7 @@ export default function ShipmentLedgerView({
         bearerToken: ecoBearerToken.trim() || undefined,
         note: ecoNote.trim() || undefined
       });
-      setEcoResult(res);
+      setBridgeResult(res);
       notify?.(
         res?.message || res?.summary || (dryRun ? 'Đã dựng xong Payload Dry-Run.' : 'Đã hoàn tất đồng bộ.'),
         res?.dryRun || res?.success ? 'ok' : 'err'
@@ -2811,14 +2811,14 @@ export default function ShipmentLedgerView({
                             <span className="dot-live" />
                             <span style={{ fontWeight: 700, fontSize: 12.5 }}>Ecosystem Sync Console</span>
                           </div>
-                          {ecoResult && (
-                            <span className={`badge ${ecoResult.dryRun ? 'info' : ecoResult.success ? 'success' : 'danger'}`}>
-                              {ecoResult.dryRun ? 'DRY-RUN' : `HTTP ${ecoResult.statusCode || 0}`} · {ecoResult.latencyMs || 0}ms
+                          {bridgeResult && (
+                            <span className={`badge ${bridgeResult.dryRun ? 'info' : bridgeResult.success ? 'success' : 'danger'}`}>
+                              {bridgeResult.dryRun ? 'DRY-RUN' : `HTTP ${bridgeResult.statusCode || 0}`} · {bridgeResult.latencyMs || 0}ms
                             </span>
                           )}
                         </div>
                         <div className="console-body">
-                          {!ecoResult ? (
+                          {!bridgeResult ? (
                             <div style={{ color: '#94a3b8', lineHeight: 1.55 }}>
                               Chọn <strong>Dry-Run</strong> hoặc <strong>Đẩy Live</strong> trên một trong 8 ứng dụng bên trái để kiểm tra Payload JSON và phản hồi HTTP thực tế.
                             </div>
@@ -2826,30 +2826,30 @@ export default function ShipmentLedgerView({
                             <>
                               <div>
                                 <div style={{ fontWeight: 700, color: '#fff', marginBottom: 2 }}>
-                                  {ecoResult.targetName} ({ecoResult.targetKey})
+                                  {bridgeResult.targetName} ({bridgeResult.targetKey})
                                 </div>
                                 <div className="mono" style={{ fontSize: 11, color: '#94a3b8', wordBreak: 'break-all' }}>
-                                  {ecoResult.endpointUrl}
+                                  {bridgeResult.endpointUrl}
                                 </div>
-                                <div style={{ marginTop: 4, color: ecoResult.dryRun || ecoResult.success ? '#6ee7b7' : '#fca5a5' }}>
-                                  {ecoResult.message}
+                                <div style={{ marginTop: 4, color: bridgeResult.dryRun || bridgeResult.success ? '#6ee7b7' : '#fca5a5' }}>
+                                  {bridgeResult.message}
                                 </div>
                               </div>
 
                               <div>
                                 <div style={{ fontSize: 11, color: '#94a3b8', marginBottom: 4 }}>PAYLOAD PREVIEW</div>
                                 <pre className="console-pre">
-                                  {typeof ecoResult.payloadPreview === 'string'
-                                    ? ecoResult.payloadPreview
-                                    : JSON.stringify(ecoResult.payloadPreview, null, 2)}
+                                  {typeof bridgeResult.payloadPreview === 'string'
+                                    ? bridgeResult.payloadPreview
+                                    : JSON.stringify(bridgeResult.payloadPreview, null, 2)}
                                 </pre>
                               </div>
 
-                              {ecoResult.upstreamSnippet && (
+                              {bridgeResult.upstreamSnippet && (
                                 <div>
                                   <div style={{ fontSize: 11, color: '#94a3b8', marginBottom: 4 }}>UPSTREAM HTTP RESPONSE</div>
                                   <pre className="console-pre" style={{ color: '#bae6fd' }}>
-                                    {ecoResult.upstreamSnippet}
+                                    {bridgeResult.upstreamSnippet}
                                   </pre>
                                 </div>
                               )}
