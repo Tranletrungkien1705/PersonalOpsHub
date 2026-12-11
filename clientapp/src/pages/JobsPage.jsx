@@ -23,7 +23,7 @@ const EMPTY_JOB = {
   scheduleCron: 'Mỗi 30 phút',
   intervalMinutes: 30,
   isEnabled: true,
-  configJson: '{"url":"https://minisso.onrender.com/portal","method":"GET"}'
+  configJson: '{"url":"https://minisso-pw2f.onrender.com/portal","method":"GET"}'
 };
 
 export default function JobsPage({ subView, notify, onAnyChange }) {

@@ -394,7 +394,7 @@ public class JobRunnerService : IJobRunnerService
 
     private async Task<(int HttpStatus, int LatencyMs, string Summary, string Status, string TargetUrl)> RunWebhookAsync(string configJson, CancellationToken ct)
     {
-        var url = ExtractConfigString(configJson, "url", "https://minisso.onrender.com/portal");
+        var url = ExtractConfigString(configJson, "url", "https://minisso-pw2f.onrender.com/portal");
         var safeUrl = HttpReadHelper.StripQueryString(url);
         var method = ExtractConfigString(configJson, "method", "GET").ToUpperInvariant();
 

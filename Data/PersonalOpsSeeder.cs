@@ -99,10 +99,10 @@ public static class PersonalOpsSeeder
                     ScheduleCron = "Mỗi 15 phút",
                     IntervalMinutes = 15,
                     IsEnabled = true,
-                    ConfigJson = JsonSerializer.Serialize(new { url = "https://minisso.onrender.com/portal", method = "GET" }),
+                    ConfigJson = JsonSerializer.Serialize(new { url = "https://minisso-pw2f.onrender.com/portal", method = "GET" }),
                     LastRunAt = now.AddMinutes(-12),
                     LastStatus = "Success",
-                    LastSummary = "HTTP GET https://minisso.onrender.com/portal -> 200 (412 ms).",
+                    LastSummary = "HTTP GET https://minisso-pw2f.onrender.com/portal -> 200 (412 ms).",
                     TotalRuns = 88,
                     CreatedAt = now.AddDays(-10)
                 },
@@ -130,7 +130,7 @@ public static class PersonalOpsSeeder
             db.JobExecutionLogs.AddRange(
                 new JobExecutionLog { JobId = jobs[0].Id, JobName = jobs[0].Name, Trigger = "Tự động", StartedAt = now.AddHours(-2), DurationMs = 1240, Status = "Success", ItemsProcessed = 6, Summary = "Quét 30 tin từ Remotive + Arbeitnow; lưu mới 6 cơ hội." },
                 new JobExecutionLog { JobId = jobs[3].Id, JobName = jobs[3].Name, Trigger = "Tự động", StartedAt = now.AddHours(-5), DurationMs = 980, Status = "Success", ItemsProcessed = 4, Summary = "Cập nhật 3 chỉ số GDP VNM/USA/CHN + trạng thái MacroFlowAtlas." },
-                new JobExecutionLog { JobId = jobs[4].Id, JobName = jobs[4].Name, Trigger = "Tự động", StartedAt = now.AddMinutes(-12), DurationMs = 412, Status = "Success", ItemsProcessed = 1, Summary = "HTTP GET https://minisso.onrender.com/portal -> 200 (412 ms)." },
+                new JobExecutionLog { JobId = jobs[4].Id, JobName = jobs[4].Name, Trigger = "Tự động", StartedAt = now.AddMinutes(-12), DurationMs = 412, Status = "Success", ItemsProcessed = 1, Summary = "HTTP GET https://minisso-pw2f.onrender.com/portal -> 200 (412 ms)." },
                 new JobExecutionLog { JobId = jobs[2].Id, JobName = jobs[2].Name, Trigger = "Thủ công", StartedAt = now.AddHours(-18), DurationMs = 195, Status = "Success", ItemsProcessed = 4, Summary = "Dry-Run Preview gửi 4 email mã OPSBACK5." },
                 new JobExecutionLog { JobId = jobs[1].Id, JobName = jobs[1].Name, Trigger = "Thủ công", StartedAt = now.AddDays(-1), DurationMs = 1480, Status = "Success", ItemsProcessed = 4, Summary = "Tìm thấy 4 dự án freelance backend/automation cuối tuần." },
                 new JobExecutionLog { JobId = jobs[5].Id, JobName = jobs[5].Name, Trigger = "Thủ công", StartedAt = now.AddDays(-2), DurationMs = 620, Status = "Success", ItemsProcessed = 1, Summary = "Ping đối tác MacroFlowAtlas HTTP 200 OK." }

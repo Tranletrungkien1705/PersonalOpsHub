@@ -105,7 +105,7 @@ public sealed class OpsAuthService
     {
         var authority = (Environment.GetEnvironmentVariable("SSO_AUTHORITY")
                          ?? _config["Auth:SsoAuthority"]
-                         ?? "https://minisso.onrender.com").Trim().TrimEnd('/');
+                         ?? "https://minisso-pw2f.onrender.com").Trim().TrimEnd('/');
 
         if (!Uri.TryCreate($"{authority}/oauth/token", UriKind.Absolute, out var tokenUri) ||
             !string.Equals(tokenUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))

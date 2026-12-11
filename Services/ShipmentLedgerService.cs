@@ -875,7 +875,7 @@ public class ShipmentLedgerService : IShipmentLedgerService
                 Summary = "Hoàn thiện nền tảng quản trị & hạ tầng cho toàn bộ 35 ứng dụng: đăng nhập 1 cửa OIDC/RS256 (MiniSSO), phân quyền công khai vs quản trị (MiniRBAC), tính lương & hoa hồng Sales/KTV theo Luật BHXH 2024 (MiniHR), địa giới hành chính VN 2025 (MiniGeo), phê duyệt biểu mẫu (MiniForm), API Gateway (MiniGate) và dữ liệu vĩ mô 10 năm (MacroFlowAtlas).",
                 QuickFormulaOrRule = "MiniSSO (RS256) + MiniRBAC (Role Guard) -> MiniHR (Lương + Hoa hồng + BHXH 2024) + MiniForm -> MiniGeo 2025 + MiniGate + MacroFlowAtlas",
                 EcosystemAppName = "MiniSSO & MiniHR",
-                EcosystemAppUrl = "https://minisso.onrender.com/",
+                EcosystemAppUrl = "https://minisso-pw2f.onrender.com/",
                 Steps = new()
                 {
                     new()

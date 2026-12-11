@@ -28,7 +28,7 @@ export default function Topbar({
   sidebarCollapsed = false,
   onToggleSidebar
 }) {
-  const ssoAuthority = ssoSession?.ssoAuthority || 'https://minisso.onrender.com';
+  const ssoAuthority = ssoSession?.ssoAuthority || 'https://minisso-pw2f.onrender.com';
   const ssoRegisterUrl = ssoSession?.ssoRegisterUrl || `${ssoAuthority}/register`;
   const displayUser = session?.tenant || ssoSession?.tenant
     ? `[${session?.tenant || ssoSession?.tenant}] ${session?.displayName || ssoSession?.name || session?.email || 'Admin'}`

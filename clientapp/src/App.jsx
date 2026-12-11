@@ -28,7 +28,7 @@ const EXPORT_SUBVIEWS = new Set([
   'orders', 'wf-logs', 'sku-profit'
 ]);
 const TT78_SUBVIEWS = new Set(['pnl-ledger', 'orders']);
-const SSO_REGISTER_URL = 'https://minisso.onrender.com/register';
+const SSO_REGISTER_URL = 'https://minisso-pw2f.onrender.com/register';
 
 function AppContent() {
   const { exportConfig } = useVinaPageExportContext();
