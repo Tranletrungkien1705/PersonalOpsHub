@@ -64,7 +64,10 @@ public class EmailCampaignService : IEmailCampaignService
 
         var provider = string.IsNullOrWhiteSpace(request.Provider) ? "DryRun" : request.Provider.Trim();
         var (resolvedBrevoKey, envBrevoFrom, envBrevoSenderName) = ResolveBrevoEnvConfig(request.ApiKey, request.FromEmail);
+        var edgeRelayUrl = Environment.GetEnvironmentVariable("EDGE_EMAIL_RELAY_URL")?.Trim();
         var hasBrevoKey = provider.Equals("Brevo", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(resolvedBrevoKey);
+        var hasEdgeRelay = (provider.Equals("Brevo", StringComparison.OrdinalIgnoreCase) || provider.Equals("CloudflareEdge", StringComparison.OrdinalIgnoreCase))
+            && !hasBrevoKey && !string.IsNullOrWhiteSpace(edgeRelayUrl);
         var hasResendKey = provider.Equals("Resend", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(request.ApiKey);
         var hasSmtp = provider.Equals("SMTP", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(request.SmtpHost);
 
@@ -87,7 +90,7 @@ public class EmailCampaignService : IEmailCampaignService
                 TemplateCode = template.Code,
                 RecipientEmail = contact.Email,
                 RecipientName = contact.FullName,
-                Provider = (hasBrevoKey || hasResendKey || hasSmtp) ? provider : "DryRun",
+                Provider = hasEdgeRelay ? "CloudflareEdge-Brevo" : ((hasBrevoKey || hasResendKey || hasSmtp) ? provider : "DryRun"),
                 RenderedSubject = renderedSubject,
                 RenderedPreviewHtml = renderedHtml,
                 SentAt = DateTime.UtcNow
@@ -96,6 +99,13 @@ public class EmailCampaignService : IEmailCampaignService
             if (hasBrevoKey)
             {
                 var (ok, err) = await SendViaBrevoAsync(resolvedBrevoKey!, brevoFrom, envBrevoSenderName, contact, renderedSubject, renderedHtml, ct);
+                log.Status = ok ? "Sent" : "Failed";
+                log.ErrorMessage = err ?? string.Empty;
+                if (ok) sentCount++; else failedCount++;
+            }
+            else if (hasEdgeRelay)
+            {
+                var (ok, err) = await SendViaCloudflareEdgeAsync(edgeRelayUrl!, brevoFrom, envBrevoSenderName, contact, renderedSubject, renderedHtml, ct);
                 log.Status = ok ? "Sent" : "Failed";
                 log.ErrorMessage = err ?? string.Empty;
                 if (ok) sentCount++; else failedCount++;
@@ -204,6 +214,39 @@ public class EmailCampaignService : IEmailCampaignService
             .Replace("{{CustomerName}}", safeName, StringComparison.OrdinalIgnoreCase)
             .Replace("{{OfferCode}}", safeOffer, StringComparison.OrdinalIgnoreCase)
             .Replace("{{ProductName}}", safeProduct, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private async Task<(bool Ok, string? Error)> SendViaCloudflareEdgeAsync(string relayUrl, string fromEmail, string senderName, CustomerContact to, string subject, string html, CancellationToken ct)
+    {
+        try
+        {
+            var client = _httpClientFactory.CreateClient("ExternalOps");
+            using var msg = new HttpRequestMessage(HttpMethod.Post, relayUrl);
+            msg.Headers.Add("X-VinaCore-App", "PersonalOpsHub");
+            var relayToken = Environment.GetEnvironmentVariable("EDGE_EMAIL_RELAY_TOKEN")?.Trim();
+            if (!string.IsNullOrWhiteSpace(relayToken))
+            {
+                msg.Headers.Add("X-VinaCore-Email-Token", relayToken);
+            }
+            var payload = new
+            {
+                fromEmail,
+                fromName = senderName,
+                to = new[] { new { email = to.Email, name = to.FullName } },
+                subject,
+                htmlContent = html
+            };
+            msg.Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+            using var resp = await client.SendAsync(msg, HttpCompletionOption.ResponseHeadersRead, ct);
+            if (resp.IsSuccessStatusCode) return (true, null);
+            var body = await HttpReadHelper.ReadBoundedStringAsync(resp, HttpReadHelper.DefaultMaxBodyBytes, ct);
+            return (false, $"Cloudflare Edge Email HTTP {(int)resp.StatusCode}: {body[..Math.Min(body.Length, 200)]}");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Lỗi gửi Cloudflare Edge Email tới {Email}", to.Email);
+            return (false, ex.Message);
+        }
     }
 
     private async Task<(bool Ok, string? Error)> SendViaBrevoAsync(string apiKey, string fromEmail, string senderName, CustomerContact to, string subject, string html, CancellationToken ct)
