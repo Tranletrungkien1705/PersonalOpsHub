@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../Icons';
 import KpiCard from '../KpiCard';
 import Tt78XmlPreviewModal from '../Tt78XmlPreviewModal';
+import CrossBorderLogisticsMap from './CrossBorderLogisticsMap';
 import { api, fmtDate, fmtMoney } from '../../api/client';
 import { safeHttpUrl } from '../../utils/safety';
 import { useVinaPageExport } from '../../vinacore-ui';
@@ -1486,166 +1487,14 @@ export default function ShipmentLedgerView({
                     </div>
 
                     <div className="slv-map-grid">
-                      {/* SVG Map Viewport */}
-                      <div className="slv-svg-wrap">
-                        <svg
-                          viewBox={`0 0 ${MAP_W} ${MAP_H}`}
-                          style={{ width: '100%', height: 'auto', display: 'block' }}
-                          role="img"
-                          aria-label="Bản đồ hành trình vận chuyển Trung Quốc - Việt Nam"
-                        >
-                          <defs>
-                            <linearGradient id="slvSeaGrad" x1="0" y1="0" x2="0" y2="1">
-                              <stop offset="0%" stopColor="#dbeafe" />
-                              <stop offset="100%" stopColor="#ecfeff" />
-                            </linearGradient>
-                          </defs>
-                          <rect x="0" y="0" width={MAP_W} height={MAP_H} fill="url(#slvSeaGrad)" />
-
-                          {/* Lat/Lng Gridlines */}
-                          {[10, 14, 18, 22].map((lat) => {
-                            const pt = projectLatLng(lat, LNG_MIN);
-                            return (
-                              <g key={`lat-${lat}`}>
-                                <line
-                                  x1={MAP_PAD_X}
-                                  y1={pt.y}
-                                  x2={MAP_W - MAP_PAD_X}
-                                  y2={pt.y}
-                                  stroke="#94a3b8"
-                                  strokeOpacity="0.25"
-                                  strokeDasharray="3 3"
-                                />
-                                <text x={8} y={pt.y + 4} fontSize="9.5" fill="#64748b" fontFamily="JetBrains Mono, monospace">
-                                  {lat}°N
-                                </text>
-                              </g>
-                            );
-                          })}
-                          {[104, 108, 112, 115].map((lng) => {
-                            const pt = projectLatLng(LAT_MAX, lng);
-                            return (
-                              <g key={`lng-${lng}`}>
-                                <line
-                                  x1={pt.x}
-                                  y1={MAP_PAD_Y}
-                                  x2={pt.x}
-                                  y2={MAP_H - MAP_PAD_Y}
-                                  stroke="#94a3b8"
-                                  strokeOpacity="0.25"
-                                  strokeDasharray="3 3"
-                                />
-                                <text x={pt.x - 14} y={MAP_H - 7} fontSize="9.5" fill="#64748b" fontFamily="JetBrains Mono, monospace">
-                                  {lng}°E
-                                </text>
-                              </g>
-                            );
-                          })}
-
-                          {/* Stylized Landmasses */}
-                          <path d={GEO_SOUTH_CHINA_PATH} fill="#f1f5f9" stroke="#cbd5e1" strokeWidth="1.2" />
-                          <path d={GEO_VIETNAM_PATH} fill="#f8fafc" stroke="#94a3b8" strokeWidth="1.4" />
-                          <path d={GEO_HAINAN_PATH} fill="#f1f5f9" stroke="#cbd5e1" strokeWidth="1" />
-
-                          {/* Region Labels */}
-                          <text x={projectLatLng(23.5, 111.5).x} y={projectLatLng(23.5, 111.5).y} fontSize="11" fontWeight="700" fill="#64748b">
-                            NAM TRUNG QUỐC
-                          </text>
-                          <text x={projectLatLng(15.2, 111.8).x} y={projectLatLng(15.2, 111.8).y} fontSize="10.5" fontWeight="600" fill="#0284c7" opacity="0.65">
-                            BIỂN ĐÔNG
-                          </text>
-                          <text x={projectLatLng(16.3, 106.3).x} y={projectLatLng(16.3, 106.3).y} fontSize="11" fontWeight="700" fill="#0f766e">
-                            VIỆT NAM
-                          </text>
-
-                          {/* Route Curve */}
-                          {mapProjection.dPath && (
-                            <>
-                              <path
-                                d={mapProjection.dPath}
-                                fill="none"
-                                stroke="#0f766e"
-                                strokeOpacity="0.2"
-                                strokeWidth="6"
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                              />
-                              <path
-                                d={mapProjection.dPath}
-                                fill="none"
-                                stroke="#0f766e"
-                                strokeWidth="2.5"
-                                strokeDasharray="7 5"
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                              />
-                            </>
-                          )}
-
-                          {/* Waypoint Pins */}
-                          {mapProjection.points.map((pt) => {
-                            const isActive = pt.order === selectedWaypointOrder;
-                            return (
-                              <g
-                                key={pt.order}
-                                style={{ cursor: 'pointer' }}
-                                onClick={() => setSelectedWaypointOrder(pt.order)}
-                                onMouseEnter={() => setSelectedWaypointOrder(pt.order)}
-                              >
-                                {pt.style.pulse && (
-                                  <circle
-                                    cx={pt.x}
-                                    cy={pt.y}
-                                    r="11"
-                                    fill="none"
-                                    stroke="#14b8a6"
-                                    strokeWidth="2.5"
-                                    className="slv-gps-pulse"
-                                  />
-                                )}
-                                <circle
-                                  cx={pt.x}
-                                  cy={pt.y}
-                                  r={isActive ? 10 : 7.5}
-                                  fill={pt.style.color}
-                                  stroke="#ffffff"
-                                  strokeWidth="2.5"
-                                />
-                                <text
-                                  x={pt.x}
-                                  y={pt.y + 3.5}
-                                  textAnchor="middle"
-                                  fontSize="9"
-                                  fontWeight="800"
-                                  fill="#ffffff"
-                                >
-                                  {pt.order}
-                                </text>
-                                <rect
-                                  x={Math.min(MAP_W - 142, Math.max(8, pt.x + 12))}
-                                  y={Math.max(8, pt.y - 11)}
-                                  width="128"
-                                  height="20"
-                                  rx="5"
-                                  fill="#ffffff"
-                                  fillOpacity="0.92"
-                                  stroke={isActive ? pt.style.color : '#cbd5e1'}
-                                  strokeWidth={isActive ? '1.4' : '1'}
-                                />
-                                <text
-                                  x={Math.min(MAP_W - 136, Math.max(14, pt.x + 18))}
-                                  y={Math.max(21, pt.y + 2)}
-                                  fontSize="10"
-                                  fontWeight="700"
-                                  fill="#0f172a"
-                                >
-                                  {pt.style.label}: {(pt.name || '').slice(0, 14)}
-                                </text>
-                              </g>
-                            );
-                          })}
-                        </svg>
-                      </div>
+                      {/* Real Interactive Leaflet Geographic Map (CartoDB Voyager / OSM / Satellite) */}
+                      <CrossBorderLogisticsMap
+                        waypoints={activeBatch.routeWaypoints || []}
+                        selectedOrder={selectedWaypointOrder}
+                        onSelectOrder={setSelectedWaypointOrder}
+                        carrierName={activeBatch.carrierName || 'ĐVVC Chính ngạch'}
+                        trackingCode={activeBatch.trackingCode || ''}
+                      />
 
                       {/* Waypoint Inspector + 3 SLA Deadline Cards */}
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 10, justifyContent: 'space-between' }}>
