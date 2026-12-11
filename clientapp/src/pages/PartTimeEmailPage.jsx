@@ -36,6 +36,7 @@ export default function PartTimeEmailPage({ subView, notify, onAnyChange }) {
   const [contacts, setContacts] = useState([]);
   const [templates, setTemplates] = useState([]);
   const [emailLogs, setEmailLogs] = useState([]);
+  const [providerStatus, setProviderStatus] = useState(null);
   const [segFilter, setSegFilter] = useState('Tất cả');
   const [previewLog, setPreviewLog] = useState(null);
   const [selectedContact, setSelectedContact] = useState(null);
@@ -121,16 +122,18 @@ export default function PartTimeEmailPage({ subView, notify, onAnyChange }) {
 
   async function loadAll() {
     try {
-      const [l, c, t, logs] = await Promise.all([
+      const [l, c, t, logs, pStatus] = await Promise.all([
         api.getLeads(leadQuery, leadStatus),
         api.getContacts('', segFilter),
         api.getTemplates(),
-        api.getEmailLogs(30)
+        api.getEmailLogs(30),
+        api.getEmailProviderStatus().catch(() => null)
       ]);
       setLeads(l || []);
       setContacts(c || []);
       setTemplates(t || []);
       setEmailLogs(logs || []);
+      if (pStatus) setProviderStatus(pStatus);
     } catch (err) {
       notify(err.message, 'err');
     }
@@ -519,12 +522,32 @@ export default function PartTimeEmailPage({ subView, notify, onAnyChange }) {
                 <div className="form-grid" style={{ marginTop: 10 }}>
                   <div>
                     <label>API Key ({campaignForm.provider})</label>
-                    <input type="password" value={campaignForm.apiKey} onChange={(e) => setCampaignForm({ ...campaignForm, apiKey: e.target.value })} placeholder="Nhập API Key nếu gửi thật" />
+                    <input
+                      type="password"
+                      value={campaignForm.apiKey}
+                      onChange={(e) => setCampaignForm({ ...campaignForm, apiKey: e.target.value })}
+                      placeholder={campaignForm.provider === 'Brevo' && providerStatus?.brevoConfigured
+                        ? 'Để trống để dùng BREVO_API_KEY từ máy chủ'
+                        : 'Nhập API Key nếu gửi thật'}
+                    />
                   </div>
                   <div>
                     <label>Email gửi đi (From)</label>
-                    <input value={campaignForm.fromEmail} onChange={(e) => setCampaignForm({ ...campaignForm, fromEmail: e.target.value })} placeholder="ops@yourdomain.com" />
+                    <input
+                      value={campaignForm.fromEmail}
+                      onChange={(e) => setCampaignForm({ ...campaignForm, fromEmail: e.target.value })}
+                      placeholder={campaignForm.provider === 'Brevo' && providerStatus?.senderEmail
+                        ? providerStatus.senderEmail
+                        : 'ops@yourdomain.com'}
+                    />
                   </div>
+                  {campaignForm.provider === 'Brevo' && providerStatus && (
+                    <div style={{ gridColumn: '1 / -1', fontSize: 12, color: providerStatus.brevoConfigured ? '#047857' : '#64748b' }}>
+                      {providerStatus.brevoConfigured
+                        ? `✓ Máy chủ đã cấu hình ${providerStatus.transport} (Người gửi mặc định: ${providerStatus.senderName} <${providerStatus.senderEmail}>).`
+                        : `Máy chủ chưa đặt biến môi trường BREVO_API_KEY (${providerStatus.transport}) — bạn có thể nhập API Key trực tiếp ở trên.`}
+                    </div>
+                  )}
                 </div>
               )}
 

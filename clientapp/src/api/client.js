@@ -92,6 +92,11 @@ export async function downloadBinaryFile(url, fallbackName = 'export.bin', optio
   const blob = await res.blob();
   const filename = parseDownloadFilename(res.headers.get('content-disposition'), fallbackName);
   const objectUrl = URL.createObjectURL(blob);
+  const isPdf = /\.pdf(\?|$)/i.test(filename || '') || /\.pdf(\?|$)/i.test(url || '') || blob.type === 'application/pdf';
+  if (isPdf && typeof window !== 'undefined' && typeof window.__VINACORE_OPEN_PDF_PREVIEW__ === 'function') {
+    window.__VINACORE_OPEN_PDF_PREVIEW__({ url: objectUrl, title: options?.title || filename, fileName: filename, revokeOnClose: true });
+    return filename;
+  }
   try {
     const a = document.createElement('a');
     a.href = objectUrl;
@@ -135,6 +140,11 @@ export async function downloadPostBinaryFile(url, body, fallbackName = 'export.b
   const blob = await res.blob();
   const filename = parseDownloadFilename(res.headers.get('content-disposition'), fallbackName);
   const objectUrl = URL.createObjectURL(blob);
+  const isPdf = /\.pdf(\?|$)/i.test(filename || '') || /\.pdf(\?|$)/i.test(url || '') || blob.type === 'application/pdf';
+  if (isPdf && typeof window !== 'undefined' && typeof window.__VINACORE_OPEN_PDF_PREVIEW__ === 'function') {
+    window.__VINACORE_OPEN_PDF_PREVIEW__({ url: objectUrl, title: body?.title || filename, fileName: filename, revokeOnClose: true });
+    return filename;
+  }
   try {
     const a = document.createElement('a');
     a.href = objectUrl;
@@ -231,6 +241,7 @@ export const api = {
   deleteTemplate: (id) =>
     request(`/api/v1/email-studio/templates/${id}`, { method: 'DELETE' }),
   getEmailLogs: (limit = 30) => request(`/api/v1/email-studio/logs?limit=${limit}`),
+  getEmailProviderStatus: () => request('/api/v1/email-studio/provider-status'),
   runEmailCampaign: (body) =>
     request('/api/v1/email-studio/run-campaign', { method: 'POST', body: JSON.stringify(body) }),
 

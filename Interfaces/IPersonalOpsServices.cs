@@ -25,11 +25,21 @@ public interface IProfitCalculatorService
     void ApplyOrderFinancials(EcommerceOrder order, EcommerceProduct product);
 }
 
+/// <summary>Trạng thái nhà cung cấp Email (không bao giờ lộ API key).</summary>
+public sealed record EmailProviderStatusDto(
+    bool BrevoConfigured,
+    string SenderEmail,
+    string SenderName,
+    string Transport);
+
 /// <summary>Dịch vụ chạy chiến dịch Email (Dry-Run hoặc Brevo/Resend/SMTP thực tế).</summary>
 public interface IEmailCampaignService
 {
     /// <summary>Thực thi chiến dịch Email và ghi nhật ký EmailDeliveryLog.</summary>
     Task<(int Processed, string Summary, string Status)> ExecuteCampaignAsync(RunEmailCampaignRequest request, CancellationToken ct = default);
+
+    /// <summary>Trả về trạng thái cấu hình Brevo HTTPS API từ biến môi trường (ẩn hoàn toàn khóa bí mật).</summary>
+    EmailProviderStatusDto GetProviderStatus();
 }
 
 /// <summary>Dịch vụ thực thi các ScheduledJob theo loại JobType.</summary>

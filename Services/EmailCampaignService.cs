@@ -63,11 +63,12 @@ public class EmailCampaignService : IEmailCampaignService
         }
 
         var provider = string.IsNullOrWhiteSpace(request.Provider) ? "DryRun" : request.Provider.Trim();
-        var hasBrevoKey = provider.Equals("Brevo", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(request.ApiKey);
+        var (resolvedBrevoKey, envBrevoFrom, envBrevoSenderName) = ResolveBrevoEnvConfig(request.ApiKey, request.FromEmail);
+        var hasBrevoKey = provider.Equals("Brevo", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(resolvedBrevoKey);
         var hasResendKey = provider.Equals("Resend", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(request.ApiKey);
         var hasSmtp = provider.Equals("SMTP", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(request.SmtpHost);
 
-        var brevoFrom = NormalizeFromEmail(request.FromEmail, "ops@personalopshub.local");
+        var brevoFrom = envBrevoFrom;
         var resendFrom = NormalizeFromEmail(request.FromEmail, "PersonalOps <onboarding@resend.dev>");
 
         var logs = new List<EmailDeliveryLog>();
@@ -94,7 +95,7 @@ public class EmailCampaignService : IEmailCampaignService
 
             if (hasBrevoKey)
             {
-                var (ok, err) = await SendViaBrevoAsync(request.ApiKey!, brevoFrom, contact, renderedSubject, renderedHtml, ct);
+                var (ok, err) = await SendViaBrevoAsync(resolvedBrevoKey!, brevoFrom, envBrevoSenderName, contact, renderedSubject, renderedHtml, ct);
                 log.Status = ok ? "Sent" : "Failed";
                 log.ErrorMessage = err ?? string.Empty;
                 if (ok) sentCount++; else failedCount++;
@@ -139,6 +140,51 @@ public class EmailCampaignService : IEmailCampaignService
         return (recipients.Count, summary, status);
     }
 
+    public EmailProviderStatusDto GetProviderStatus()
+    {
+        var (apiKey, senderEmail, senderName) = ResolveBrevoEnvConfig(null, null);
+        return new EmailProviderStatusDto(
+            BrevoConfigured: !string.IsNullOrWhiteSpace(apiKey),
+            SenderEmail: senderEmail,
+            SenderName: senderName,
+            Transport: "Brevo HTTPS API v3 (port 443)");
+    }
+
+    public static (string? ApiKey, string SenderEmail, string SenderName) ResolveBrevoEnvConfig(string? requestApiKey, string? requestFromEmail)
+    {
+        string? apiKey = !string.IsNullOrWhiteSpace(requestApiKey) ? requestApiKey.Trim() : null;
+        if (string.IsNullOrWhiteSpace(apiKey))
+        {
+            var envKey = Environment.GetEnvironmentVariable("BREVO_API_KEY")?.Trim();
+            if (!string.IsNullOrWhiteSpace(envKey))
+            {
+                apiKey = envKey;
+            }
+            else
+            {
+                var smtpPass = Environment.GetEnvironmentVariable("SMTP_PASS")?.Trim();
+                if (!string.IsNullOrWhiteSpace(smtpPass) && smtpPass.StartsWith("xkeysib-", StringComparison.OrdinalIgnoreCase))
+                {
+                    apiKey = smtpPass;
+                }
+            }
+        }
+
+        var envSenderEmail = Environment.GetEnvironmentVariable("BREVO_SENDER_EMAIL")?.Trim();
+        if (string.IsNullOrWhiteSpace(envSenderEmail))
+        {
+            envSenderEmail = Environment.GetEnvironmentVariable("SMTP_FROM")?.Trim();
+        }
+        var senderEmail = NormalizeFromEmail(
+            !string.IsNullOrWhiteSpace(requestFromEmail) ? requestFromEmail : envSenderEmail,
+            "ops@personalopshub.local");
+
+        var envSenderName = Environment.GetEnvironmentVariable("BREVO_SENDER_NAME")?.Trim();
+        var senderName = StripHeaderControlChars(string.IsNullOrWhiteSpace(envSenderName) ? "PersonalOps Hub" : envSenderName).Trim();
+
+        return (apiKey, senderEmail, senderName);
+    }
+
     public static string NormalizeFromEmail(string? rawFromEmail, string fallback)
     {
         var chosen = string.IsNullOrWhiteSpace(rawFromEmail) ? fallback : rawFromEmail;
@@ -160,7 +206,7 @@ public class EmailCampaignService : IEmailCampaignService
             .Replace("{{ProductName}}", safeProduct, StringComparison.OrdinalIgnoreCase);
     }
 
-    private async Task<(bool Ok, string? Error)> SendViaBrevoAsync(string apiKey, string fromEmail, CustomerContact to, string subject, string html, CancellationToken ct)
+    private async Task<(bool Ok, string? Error)> SendViaBrevoAsync(string apiKey, string fromEmail, string senderName, CustomerContact to, string subject, string html, CancellationToken ct)
     {
         try
         {
@@ -169,7 +215,7 @@ public class EmailCampaignService : IEmailCampaignService
             msg.Headers.Add("api-key", apiKey);
             var payload = new
             {
-                sender = new { name = "PersonalOps Hub", email = fromEmail },
+                sender = new { name = senderName, email = fromEmail },
                 to = new[] { new { email = to.Email, name = to.FullName } },
                 subject,
                 htmlContent = html

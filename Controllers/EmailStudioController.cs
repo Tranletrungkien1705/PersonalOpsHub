@@ -165,6 +165,19 @@ public class EmailStudioController : ControllerBase
         return Ok(items);
     }
 
+    [HttpGet("provider-status")]
+    public IActionResult GetProviderStatus()
+    {
+        var status = _campaignService.GetProviderStatus();
+        return Ok(new
+        {
+            brevoConfigured = status.BrevoConfigured,
+            senderEmail = status.SenderEmail,
+            senderName = status.SenderName,
+            transport = status.Transport
+        });
+    }
+
     [HttpPost("run-campaign")]
     public async Task<IActionResult> RunCampaign([FromBody] RunEmailCampaignRequest req, CancellationToken ct)
     {
