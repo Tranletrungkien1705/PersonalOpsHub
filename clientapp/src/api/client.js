@@ -340,6 +340,8 @@ export const api = {
     request('/api/v1/sourcing/workflows/simulate', { method: 'POST', body: JSON.stringify(body) }),
   generateVideoScript: (body) =>
     request('/api/v1/sourcing/video/script', { method: 'POST', body: JSON.stringify(body) }),
+  generateAiVideoStudio: (body) =>
+    request('/api/v1/sourcing/video/ai-studio', { method: 'POST', body: JSON.stringify(body) }),
 
   // Shipment P&L Ledger, 2026 Vietnam Tax Simulator, 12 Playbooks & 35-App Blueprint
   getLedgerBatches: (params = {}, options = {}) => {

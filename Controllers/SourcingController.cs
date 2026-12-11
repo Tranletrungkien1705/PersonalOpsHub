@@ -297,6 +297,22 @@ public class SourcingController : ControllerBase
         return Ok(script);
     }
 
+    [HttpPost("video/ai-studio")]
+    [AllowAnonymous]
+    public async Task<IActionResult> GenerateAiVideoStudio(
+        [FromBody] AiVideoStudioRequest req,
+        CancellationToken ct = default)
+    {
+        if (!ModelState.IsValid) return ValidationProblem(ModelState);
+        if (string.IsNullOrWhiteSpace(req.ProductRequest) && string.IsNullOrWhiteSpace(req.ProductName))
+        {
+            return BadRequest(new { message = "Vui lòng nhập yêu cầu sản phẩm hoặc tên sản phẩm để AI tạo video." });
+        }
+
+        var result = await _videoScript.GenerateAiStudioAsync(req, ct);
+        return Ok(result);
+    }
+
     private async Task<SupplierOffer?> FindSupplierOfferBySkuAsync(string rawSkuCode, CancellationToken ct)
     {
         var trimmed = rawSkuCode.Trim();

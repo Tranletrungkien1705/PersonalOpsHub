@@ -206,3 +206,56 @@ public class VideoScriptResponse
     public string SrtContent { get; set; } = string.Empty;
     public string DockerPipelineScript { get; set; } = string.Empty;
 }
+
+/// <summary>Yêu cầu tạo Video AI theo yêu cầu (Người dẫn Live AI + Ảnh sản phẩm AI + Kịch bản 5 cảnh).</summary>
+public class AiVideoStudioRequest
+{
+    [MaxLength(800)]
+    public string ProductRequest { get; set; } = string.Empty;
+
+    [MaxLength(180)]
+    public string? ProductName { get; set; }
+
+    [MaxLength(80)]
+    public string? ProductPrice { get; set; }
+
+    [MaxLength(80)]
+    public string? PresenterStyle { get; set; }
+
+    [MaxLength(160)]
+    public string? TargetAudience { get; set; }
+
+    [MaxLength(40)]
+    public string? Format { get; set; }
+
+    [MaxLength(40)]
+    public string? Tone { get; set; }
+}
+
+/// <summary>Thông tin model AI đã thực thi tạo hình ảnh và kịch bản.</summary>
+public class AiVideoStudioModelsDto
+{
+    public string ImageModel { get; set; } = string.Empty;
+    public string ScriptModel { get; set; } = string.Empty;
+}
+
+/// <summary>Kết quả AI Video Studio gồm ảnh Người dẫn Live, 2 ảnh sản phẩm AI và kịch bản 5 phân cảnh.</summary>
+public class AiVideoStudioResponse
+{
+    public bool Ok { get; set; } = true;
+    public string PresenterImageDataUrl { get; set; } = string.Empty;
+    public string ProductHeroDataUrl { get; set; } = string.Empty;
+    public string ProductDetailDataUrl { get; set; } = string.Empty;
+    public List<VideoSceneDto> Scenes { get; set; } = new();
+    public List<string> Hashtags { get; set; } = new();
+    public AiVideoStudioModelsDto AiModels { get; set; } = new();
+    public string CustomProductName { get; set; } = string.Empty;
+    public string CustomPrice { get; set; } = string.Empty;
+    public string Title { get; set; } = string.Empty;
+    public int TotalDurationSec { get; set; }
+    public string MusicStyle { get; set; } = string.Empty;
+    public string SrtContent { get; set; } = string.Empty;
+    public string PresenterStyleLabel { get; set; } = string.Empty;
+    public bool ScriptFromAi { get; set; }
+    public int GeneratedImageCount { get; set; }
+}

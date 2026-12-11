@@ -32,6 +32,34 @@ const RENDER_SPEED_OPTIONS = [
   { id: 'full', label: 'Đủ thời lượng kịch bản (30s–45s)' }
 ];
 
+const PRESENTER_STYLE_OPTIONS = [
+  { id: 'mc_youthful', label: 'MC Nữ Việt Nam trẻ trung (Studio sáng)' },
+  { id: 'koc_elegant', label: 'KOC Nữ thanh lịch cao cấp' },
+  { id: 'tech_expert', label: 'Nữ Chuyên gia Tech năng động' }
+];
+
+const DEFAULT_AI_PRODUCT_REQUEST =
+  'Đèn LED màn hình chống chói bảo vệ mắt thế hệ mới, giá 389.000đ, tặng kẹp hợp kim nhôm, chốt đơn nhanh trên TikTok Live';
+
+function loadImageFromDataUrl(dataUrl) {
+  return new Promise((resolve) => {
+    if (!dataUrl || typeof dataUrl !== 'string') {
+      resolve(null);
+      return;
+    }
+    const img = new Image();
+    img.onload = () => {
+      if (typeof img.decode === 'function') {
+        img.decode().then(() => resolve(img)).catch(() => resolve(img));
+      } else {
+        resolve(img);
+      }
+    };
+    img.onerror = () => resolve(null);
+    img.src = dataUrl;
+  });
+}
+
 const PHASE_BADGE_MAP = {
   hook: { label: 'Hook', cls: 'danger' },
   pain: { label: 'Nỗi đau', cls: 'warning' },
@@ -135,7 +163,7 @@ function wrapTextLines(ctx, text, maxWidth, maxLines = 4) {
   return lines.slice(0, maxLines);
 }
 
-function drawCoverImage(ctx, img, x, y, w, h, zoom = 1) {
+function drawCoverImage(ctx, img, x, y, w, h, zoom = 1, focusY = 0.5, panX = 0) {
   const iw = img.naturalWidth || img.width || w;
   const ih = img.naturalHeight || img.height || h;
   if (!iw || !ih) return;
@@ -143,9 +171,21 @@ function drawCoverImage(ctx, img, x, y, w, h, zoom = 1) {
   const baseScale = Math.max(w / iw, h / ih) * zoom;
   const dw = iw * baseScale;
   const dh = ih * baseScale;
-  const dx = x + (w - dw) / 2;
-  const dy = y + (h - dh) / 2;
+  const dx = x + (w - dw) / 2 + panX;
+  const dy = y + (h - dh) * focusY;
   ctx.drawImage(img, dx, dy, dw, dh);
+}
+
+function drawWaveformBars(ctx, startX, baseY, barCount, accent, globalProgress, maxH = 30) {
+  const barW = 6;
+  const barGap = 5;
+  for (let b = 0; b < barCount; b += 1) {
+    const wave = Math.abs(Math.sin(globalProgress * Math.PI * 8 + b * 0.85));
+    const bh = 7 + wave * maxH;
+    ctx.fillStyle = b % 2 === 0 ? accent : '#34d399';
+    drawRoundedRect(ctx, startX + b * (barW + barGap), baseY - bh, barW, bh, 3);
+    ctx.fill();
+  }
 }
 
 function formatSrtTime(totalSeconds) {
@@ -285,17 +325,37 @@ function renderVideoFrame(ctx, payload) {
     offer,
     scriptData,
     imageEntry,
+    aiAssets,
     hashtags = []
   } = payload;
 
   const accent = scene?.accentHex || '#14b8a6';
   const phaseInfo = getPhaseBadge(scene?.phase);
-  const skuLabel = offer?.skuCode || scriptData?.skuCode || 'SKU-HOT';
-  const categoryLabel = offer?.category || scriptData?.category || 'TikTok Shop';
-  const productName = offer?.productName || scriptData?.productName || 'Sản phẩm xu hướng';
+  const hasAiStudio = Boolean(
+    aiAssets?.presenter?.imgElement ||
+    aiAssets?.productHero?.imgElement ||
+    aiAssets?.productDetail?.imgElement
+  );
+  const skuLabel = hasAiStudio
+    ? 'AI LIVE'
+    : (offer?.skuCode || scriptData?.skuCode || 'SKU-HOT');
+  const categoryLabel = hasAiStudio
+    ? (aiAssets?.presenterStyleLabel || 'AI Studio 9:16')
+    : (offer?.category || scriptData?.category || 'TikTok Shop');
+  const productName =
+    (hasAiStudio && aiAssets?.customProductName) ||
+    offer?.productName ||
+    scriptData?.productName ||
+    'Sản phẩm xu hướng';
   const salePrice = offer?.targetSalePriceVnd || offer?.marketPriceTikTokVn || 0;
-  const landedCost = offer?.activeLandedCostVnd || offer?.landedCostRetailVnd || 0;
-  const priceMultiple = offer?.priceMultiple ? `${Number(offer.priceMultiple).toFixed(1)}x` : '';
+  const customPriceText = hasAiStudio ? (aiAssets?.customPrice || '') : '';
+  const landedCost = hasAiStudio ? 0 : (offer?.activeLandedCostVnd || offer?.landedCostRetailVnd || 0);
+  const priceMultiple = !hasAiStudio && offer?.priceMultiple ? `${Number(offer.priceMultiple).toFixed(1)}x` : '';
+
+  const presenterImg = aiAssets?.presenter?.imgElement || null;
+  const productHeroImg = aiAssets?.productHero?.imgElement || null;
+  const productDetailImg = aiAssets?.productDetail?.imgElement || productHeroImg || null;
+  const isPresenterHeroScene = sceneIndex === 0 || sceneIndex === totalScenes - 1;
 
   ctx.clearRect(0, 0, W, H);
 
@@ -382,13 +442,13 @@ function renderVideoFrame(ctx, payload) {
   const skuMaxTextW = Math.min(116, Math.floor(leftBudget * 0.42));
   const skuText = truncateToWidth(ctx, skuLabel, skuMaxTextW);
   const skuW = Math.min(140, ctx.measureText(skuText).width + 24);
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+  ctx.fillStyle = hasAiStudio ? 'rgba(16, 185, 129, 0.22)' : 'rgba(15, 23, 42, 0.85)';
   drawRoundedRect(ctx, 24, 44, skuW, 30, 15);
   ctx.fill();
-  ctx.strokeStyle = rgba(accent, 0.7);
+  ctx.strokeStyle = hasAiStudio ? '#34d399' : rgba(accent, 0.7);
   ctx.lineWidth = 1.2;
   ctx.stroke();
-  ctx.fillStyle = '#e2e8f0';
+  ctx.fillStyle = hasAiStudio ? '#a7f3d0' : '#e2e8f0';
   ctx.fillText(skuText, 36, 64);
 
   // Category tag
@@ -408,7 +468,7 @@ function renderVideoFrame(ctx, payload) {
   ctx.fillText(phaseTxt, W - 24 - phaseW + 12, 64);
   ctx.restore();
 
-  // 4. Center Visual Stage (540x960 -> card 492x410)
+  // 4. Center Visual Stage (540x960 -> card 492x415)
   const stageX = 24;
   const stageY = 96;
   const stageW = W - 48;
@@ -427,7 +487,156 @@ function renderVideoFrame(ctx, payload) {
   drawRoundedRect(ctx, stageX, stageY, stageW, stageH, 24);
   ctx.clip();
 
-  if (imageEntry?.imgElement) {
+  if (hasAiStudio && (presenterImg || productHeroImg || productDetailImg)) {
+    const activeProductImg =
+      sceneIndex === 2
+        ? (productDetailImg || productHeroImg)
+        : (productHeroImg || productDetailImg);
+    const mainImg = isPresenterHeroScene
+      ? (presenterImg || activeProductImg)
+      : (activeProductImg || presenterImg);
+
+    if (mainImg) {
+      const zoom = isPresenterHeroScene
+        ? 1.02 + 0.06 * sceneProgress
+        : 1.04 + 0.08 * sceneProgress;
+      const focusY = isPresenterHeroScene && mainImg === presenterImg ? 0.22 : 0.5;
+      const panX = isPresenterHeroScene
+        ? 0
+        : (sceneIndex % 2 === 0 ? 1 : -1) * (sceneProgress - 0.5) * 16;
+      drawCoverImage(ctx, mainImg, stageX, stageY, stageW, stageH, zoom, focusY, panX);
+    }
+
+    // Subtle dark gradient scrim at top & bottom of studio photo for crisp overlays
+    const scrim = ctx.createLinearGradient(0, stageY, 0, stageY + stageH);
+    scrim.addColorStop(0, 'rgba(6, 10, 20, 0.48)');
+    scrim.addColorStop(0.45, 'rgba(6, 10, 20, 0.04)');
+    scrim.addColorStop(0.75, 'rgba(6, 10, 20, 0.25)');
+    scrim.addColorStop(1, 'rgba(6, 10, 20, 0.88)');
+    ctx.fillStyle = scrim;
+    ctx.fillRect(stageX, stageY, stageW, stageH);
+
+    // Top-right Live Broadcast Badge: "● LIVE · AI HOST"
+    const livePulse = 0.55 + 0.45 * Math.sin(globalProgress * Math.PI * 10);
+    const liveLabel = 'LIVE · AI HOST';
+    ctx.font = '800 12.5px "Be Vietnam Pro", system-ui, sans-serif';
+    const liveW = ctx.measureText(liveLabel).width + 34;
+    const liveX = stageX + stageW - liveW - 16;
+    const liveY = stageY + 18;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+    drawRoundedRect(ctx, liveX, liveY, liveW, 30, 15);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(239, 68, 68, 0.85)';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+
+    ctx.fillStyle = `rgba(239, 68, 68, ${livePulse.toFixed(2)})`;
+    ctx.beginPath();
+    ctx.arc(liveX + 14, liveY + 15, 5, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(liveLabel, liveX + 25, liveY + 19);
+
+    if (isPresenterHeroScene) {
+      // Scene 1 (Hook) & Scene 5 (CTA): Full-stage AI Presenter + Floating Product Card Preview in bottom-right + glowing waveform
+      if (activeProductImg) {
+        const cardW = 122;
+        const cardH = 122;
+        const cardX = stageX + stageW - cardW - 16;
+        const cardY = stageY + stageH - cardH - 16;
+
+        ctx.save();
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+        ctx.shadowBlur = 16;
+        drawRoundedRect(ctx, cardX, cardY, cardW, cardH, 16);
+        ctx.fillStyle = '#0f172a';
+        ctx.fill();
+        ctx.restore();
+
+        ctx.save();
+        drawRoundedRect(ctx, cardX, cardY, cardW, cardH, 16);
+        ctx.clip();
+        drawCoverImage(ctx, activeProductImg, cardX, cardY, cardW, cardH, 1.05, 0.5, 0);
+        const cardScrim = ctx.createLinearGradient(0, cardY + cardH - 34, 0, cardY + cardH);
+        cardScrim.addColorStop(0, 'rgba(6, 10, 20, 0)');
+        cardScrim.addColorStop(1, 'rgba(6, 10, 20, 0.85)');
+        ctx.fillStyle = cardScrim;
+        ctx.fillRect(cardX, cardY + cardH - 34, cardW, 34);
+        ctx.font = '800 11px "JetBrains Mono", monospace';
+        ctx.fillStyle = '#a7f3d0';
+        const miniTag = truncateToWidth(ctx, customPriceText || 'SẢN PHẨM LIVE', cardW - 14);
+        ctx.fillText(miniTag, cardX + 8, cardY + cardH - 9);
+        ctx.restore();
+
+        ctx.save();
+        drawRoundedRect(ctx, cardX, cardY, cardW, cardH, 16);
+        ctx.strokeStyle = '#34d399';
+        ctx.lineWidth = 2.4;
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Glowing audio waveform bottom-left above price
+      drawWaveformBars(ctx, stageX + 24, stageY + stageH - 72, 10, accent, globalProgress, 24);
+    } else if (presenterImg) {
+      // Scenes 2, 3, 4: Full-stage AI Product + Circular PiP of Beautiful AI Female Presenter with emerald pulsing live ring
+      const pipR = 56;
+      const pipCx = stageX + stageW - pipR - 20;
+      const pipCy = stageY + 120;
+
+      // Outer pulsing emerald live ring
+      const ringPulse = (globalProgress * 3) % 1;
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(pipCx, pipCy, pipR + 4 + ringPulse * 11, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(16, 185, 129, ${(0.75 * (1 - ringPulse)).toFixed(2)})`;
+      ctx.lineWidth = 2.6;
+      ctx.stroke();
+      ctx.restore();
+
+      // Circular clipped AI Presenter portrait
+      ctx.save();
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+      ctx.shadowBlur = 14;
+      ctx.beginPath();
+      ctx.arc(pipCx, pipCy, pipR, 0, Math.PI * 2);
+      ctx.fillStyle = '#0f172a';
+      ctx.fill();
+      ctx.restore();
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(pipCx, pipCy, pipR, 0, Math.PI * 2);
+      ctx.clip();
+      drawCoverImage(ctx, presenterImg, pipCx - pipR, pipCy - pipR, pipR * 2, pipR * 2, 1.08, 0.18, 0);
+      ctx.restore();
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(pipCx, pipCy, pipR, 0, Math.PI * 2);
+      ctx.strokeStyle = '#10b981';
+      ctx.lineWidth = 3.2;
+      ctx.stroke();
+
+      // Micro LIVE pill under PiP circle
+      const pipBadgeW = 74;
+      const pipBadgeX = pipCx - pipBadgeW / 2;
+      const pipBadgeY = pipCy + pipR - 11;
+      ctx.fillStyle = '#10b981';
+      drawRoundedRect(ctx, pipBadgeX, pipBadgeY, pipBadgeW, 20, 10);
+      ctx.fill();
+      ctx.font = '800 10px "Be Vietnam Pro", system-ui, sans-serif';
+      ctx.fillStyle = '#022c22';
+      ctx.textAlign = 'center';
+      ctx.fillText('● MC LIVE', pipCx, pipBadgeY + 13.5);
+      ctx.textAlign = 'left';
+      ctx.restore();
+
+      // Glowing waveform bottom-right
+      drawWaveformBars(ctx, stageX + stageW - 134, stageY + stageH - 22, 10, accent, globalProgress, 24);
+    }
+  } else if (imageEntry?.imgElement) {
     const zoom = 1 + 0.08 * sceneProgress;
     drawCoverImage(ctx, imageEntry.imgElement, stageX, stageY, stageW, stageH, zoom);
 
@@ -502,9 +711,10 @@ function renderVideoFrame(ctx, payload) {
   // BadgeText floating ribbon inside stage top-left
   if (scene?.badgeText) {
     ctx.font = '800 14px "Be Vietnam Pro", system-ui, sans-serif';
-    const badgeStr = truncateToWidth(ctx, scene.badgeText, stageW - 66);
+    const maxBadgeW = hasAiStudio ? stageW - 190 : stageW - 66;
+    const badgeStr = truncateToWidth(ctx, scene.badgeText, maxBadgeW);
     if (badgeStr) {
-      const bw = Math.min(stageW - 40, ctx.measureText(badgeStr).width + 26);
+      const bw = Math.min(maxBadgeW + 24, ctx.measureText(badgeStr).width + 26);
       ctx.fillStyle = accent;
       drawRoundedRect(ctx, stageX + 18, stageY + 18, bw, 32, 10);
       ctx.fill();
@@ -514,17 +724,23 @@ function renderVideoFrame(ctx, payload) {
   }
 
   // Price & Advantage strip at bottom of visual stage
-  if (salePrice > 0 || landedCost > 0) {
-    const priceLabel = salePrice > 0 ? `Giá TikTok: ${fmtMoney(salePrice)}` : 'Kịch bản Demo';
-    const costHint =
-      landedCost > 0 && priceMultiple
+  if (customPriceText || salePrice > 0 || landedCost > 0) {
+    const priceLabel = customPriceText
+      ? `Giá Live: ${customPriceText}`
+      : salePrice > 0
+        ? `Giá TikTok: ${fmtMoney(salePrice)}`
+        : 'Kịch bản Demo';
+    const maxPriceW = hasAiStudio && isPresenterHeroScene ? stageW - 170 : stageW - 160;
+    const costHint = hasAiStudio
+      ? truncateToWidth(ctx, productName, maxPriceW)
+      : landedCost > 0 && priceMultiple
         ? `Vốn ${fmtMoney(landedCost)} · ${priceMultiple}`
         : landedCost > 0
           ? `Giá vốn ${fmtMoney(landedCost)}`
           : '';
     ctx.font = '800 18px "JetBrains Mono", monospace';
     ctx.fillStyle = '#ffffff';
-    ctx.fillText(priceLabel, stageX + 24, stageY + stageH - 42);
+    ctx.fillText(truncateToWidth(ctx, priceLabel, maxPriceW), stageX + 24, stageY + stageH - 40);
     if (costHint) {
       ctx.font = '600 13px "Be Vietnam Pro", system-ui, sans-serif';
       ctx.fillStyle = '#a7f3d0';
@@ -658,6 +874,19 @@ export default function VideoRenderStudioView({
   const [scriptError, setScriptError] = useState('');
   const [scriptData, setScriptData] = useState(null);
   const [editableScenes, setEditableScenes] = useState([]);
+
+  // AI Video Generator (Flux-1-Schnell Presenter + Product Photos + LLM Script)
+  const [aiProductRequest, setAiProductRequest] = useState(DEFAULT_AI_PRODUCT_REQUEST);
+  const [presenterStyle, setPresenterStyle] = useState('mc_youthful');
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiLoadingStatus, setAiLoadingStatus] = useState('');
+  const [aiError, setAiError] = useState('');
+  const [aiAssets, setAiAssets] = useState(null);
+  const aiAssetsRef = useRef(null);
+
+  useEffect(() => {
+    aiAssetsRef.current = aiAssets;
+  }, [aiAssets]);
 
   // Uploaded product images tracked for clean objectURL revocation
   const [uploadedImages, setUploadedImages] = useState([]);
@@ -862,6 +1091,98 @@ export default function VideoRenderStudioView({
     }
   }
 
+  async function handleGenerateAiStudio() {
+    const promptText = aiProductRequest.trim();
+    if (!promptText) {
+      setAiError('Vui lòng nhập yêu cầu sản phẩm & nội dung video trước khi tạo bằng AI.');
+      return;
+    }
+
+    setAiLoading(true);
+    setAiError('');
+    setPreviewPlaying(false);
+    setAiLoadingStatus('Đang gọi AI Edge (LLM + Flux-1-Schnell) tạo kịch bản 5 cảnh, Người dẫn Live AI và 2 ảnh sản phẩm...');
+
+    try {
+      const res = await api.generateAiVideoStudio({
+        productRequest: promptText,
+        presenterStyle,
+        format,
+        tone
+      });
+
+      if (!mountedRef.current) return;
+
+      setAiLoadingStatus('Đã nhận ảnh từ AI Flux-1-Schnell — đang nạp khung hình vào Studio 9:16...');
+      const [presenterEl, heroEl, detailEl] = await Promise.all([
+        loadImageFromDataUrl(res?.presenterImageDataUrl),
+        loadImageFromDataUrl(res?.productHeroDataUrl),
+        loadImageFromDataUrl(res?.productDetailDataUrl)
+      ]);
+
+      if (!mountedRef.current) return;
+
+      const nextAssets = {
+        presenter: res?.presenterImageDataUrl
+          ? { dataUrl: res.presenterImageDataUrl, imgElement: presenterEl }
+          : null,
+        productHero: res?.productHeroDataUrl
+          ? { dataUrl: res.productHeroDataUrl, imgElement: heroEl }
+          : null,
+        productDetail: res?.productDetailDataUrl
+          ? { dataUrl: res.productDetailDataUrl, imgElement: detailEl }
+          : null,
+        customProductName: res?.customProductName || '',
+        customPrice: res?.customPrice || '',
+        presenterStyleLabel: res?.presenterStyleLabel || '',
+        aiModels: res?.aiModels || null,
+        scriptFromAi: Boolean(res?.scriptFromAi),
+        generatedImageCount: Number(res?.generatedImageCount || 0)
+      };
+
+      aiAssetsRef.current = nextAssets;
+      setAiAssets(nextAssets);
+
+      const scenes = Array.isArray(res?.scenes) && res.scenes.length > 0
+        ? res.scenes.map((sc, idx) => ({
+            ...sc,
+            index: sc.index ?? idx + 1,
+            accentHex: sc.accentHex || ACCENT_SWATCHES[idx % ACCENT_SWATCHES.length]
+          }))
+        : buildLocalFallbackScenes(selectedOffer);
+
+      setScriptData((prev) => ({
+        ...(prev || {}),
+        skuCode: 'AI-LIVE',
+        productName: res?.customProductName || prev?.productName || 'Sản phẩm AI Studio',
+        category: res?.presenterStyleLabel || 'AI Live Studio',
+        title: res?.title || `[AI Live] ${res?.customProductName || 'Video theo yêu cầu'}`,
+        totalDurationSec: res?.totalDurationSec || 30,
+        musicStyle: res?.musicStyle || 'TikTok Live Pop Upbeat (112 BPM)',
+        hashtags: Array.isArray(res?.hashtags) && res.hashtags.length > 0 ? res.hashtags : ['#TikTokLiveVN', '#AIVideoStudio'],
+        srtContent: res?.srtContent || '',
+        scenes
+      }));
+      setEditableScenes(scenes);
+      setActiveSceneIdx(0);
+      setAiLoadingStatus('');
+      emitNotify(
+        `AI đã tạo xong ${nextAssets.generatedImageCount}/3 ảnh Studio (Người dẫn Live + Sản phẩm) và ${scenes.length} phân cảnh!`,
+        'ok'
+      );
+    } catch (err) {
+      if (!mountedRef.current) return;
+      const msg = err?.message || 'Không thể kết nối AI Edge Studio lúc này.';
+      setAiError(msg);
+      setAiLoadingStatus('');
+      emitNotify(`Tạo Video AI chưa thành công: ${msg}`, 'err');
+    } finally {
+      if (mountedRef.current) {
+        setAiLoading(false);
+      }
+    }
+  }
+
   // Sync with initialSkuCode & auto-generate once when offers arrive
   useEffect(() => {
     if (!effectiveOffers || effectiveOffers.length === 0) {
@@ -940,6 +1261,7 @@ export default function VideoRenderStudioView({
       offer: selectedOffer,
       scriptData,
       imageEntry: getImageForScene(safeIdx),
+      aiAssets,
       hashtags: scriptData?.hashtags || []
     });
   }, [
@@ -947,6 +1269,7 @@ export default function VideoRenderStudioView({
     activeSceneIdx,
     uploadedImages,
     sceneImageMap,
+    aiAssets,
     selectedOffer,
     scriptData,
     isRendering,
@@ -986,6 +1309,7 @@ export default function VideoRenderStudioView({
         offer: selectedOffer,
         scriptData,
         imageEntry: getImageForScene(idx),
+        aiAssets,
         hashtags: scriptData?.hashtags || []
       });
 
@@ -999,7 +1323,7 @@ export default function VideoRenderStudioView({
         previewRafRef.current = null;
       }
     };
-  }, [previewPlaying, isRendering, editableScenes, uploadedImages, sceneImageMap, selectedOffer, scriptData]);
+  }, [previewPlaying, isRendering, editableScenes, uploadedImages, sceneImageMap, aiAssets, selectedOffer, scriptData]);
 
   function handleUploadImages(e) {
     const files = Array.from(e.target.files || []).filter((f) => f.type.startsWith('image/'));
@@ -1108,6 +1432,7 @@ export default function VideoRenderStudioView({
         offer: selectedOffer,
         scriptData,
         imageEntry: getImageForScene(0),
+        aiAssets: aiAssetsRef.current,
         hashtags: scriptData?.hashtags || []
       });
     } catch {
@@ -1330,6 +1655,7 @@ export default function VideoRenderStudioView({
           offer: selectedOffer,
           scriptData,
           imageEntry: getImageForScene(sIdx),
+          aiAssets: aiAssetsRef.current,
           hashtags: scriptData?.hashtags || []
         });
       } catch {
@@ -1431,11 +1757,11 @@ export default function VideoRenderStudioView({
         <div>
           <h2 className="view-title">
             <Icon name="play" size={20} />
-            <span>Studio Kịch bản &amp; Render Video 9:16</span>
-            <span className="badge success">100% Client-Side</span>
+            <span>Studio Video AI &amp; Render 9:16</span>
+            <span className="badge success">AI Live Host + Flux Studio</span>
           </h2>
           <p className="view-subtitle">
-            Sinh kịch bản bán hàng theo SKU, chỉnh sửa phân cảnh trực tiếp và render video dọc 540×960 (.webm) ngay trên trình duyệt.
+            Tạo video theo yêu cầu bằng AI (Người dẫn Live xinh đẹp + Ảnh sản phẩm thực tế + Kịch bản 5 cảnh) và render video dọc 540×960 (.webm) trực tiếp.
           </p>
         </div>
         <div className="row">
@@ -1454,8 +1780,188 @@ export default function VideoRenderStudioView({
       </div>
 
       <div className="dash-grid-2" style={{ alignItems: 'start' }}>
-        {/* LEFT PANEL: Script Generator, Product Photos & Editable Scenes */}
+        {/* LEFT PANEL: AI Video Generator, Script Generator, Product Photos & Editable Scenes */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          {/* 0. AI Video Generator (Real AI Live Presenter + AI Product Studio + Tailored Script) */}
+          <div
+            className="card"
+            style={{
+              marginBottom: 0,
+              border: '1.5px solid var(--brand)',
+              background: 'linear-gradient(135deg, rgba(20, 184, 166, 0.08) 0%, rgba(99, 102, 241, 0.05) 100%)'
+            }}
+          >
+            <div className="card-header">
+              <h3 className="card-title">
+                <Icon name="zap" size={16} />
+                <span>✨ Tạo Video AI theo yêu cầu (Người dẫn Live xinh đẹp + Ảnh Sản phẩm AI)</span>
+              </h3>
+              <span className="badge success">AI Flux + LLM</span>
+            </div>
+
+            <div className="form-grid">
+              <div className="f-item" style={{ gridColumn: '1 / -1' }}>
+                <label htmlFor="vrs-ai-request">Yêu cầu sản phẩm &amp; nội dung video</label>
+                <textarea
+                  id="vrs-ai-request"
+                  rows={3}
+                  disabled={aiLoading}
+                  placeholder="Nhập mô tả sản phẩm, giá ưu đãi, quà tặng và phong cách chốt đơn bạn muốn AI tạo..."
+                  value={aiProductRequest}
+                  onChange={(e) => setAiProductRequest(e.target.value)}
+                />
+              </div>
+
+              <div className="f-item" style={{ gridColumn: '1 / -1' }}>
+                <label htmlFor="vrs-presenter-style">Phong cách Người dẫn Live AI</label>
+                <div className="row" style={{ gap: 10, alignItems: 'stretch', flexWrap: 'wrap' }}>
+                  <select
+                    id="vrs-presenter-style"
+                    style={{ flex: '1 1 240px' }}
+                    disabled={aiLoading}
+                    value={presenterStyle}
+                    onChange={(e) => setPresenterStyle(e.target.value)}
+                  >
+                    {PRESENTER_STYLE_OPTIONS.map((opt) => (
+                      <option key={opt.id} value={opt.id}>{opt.label}</option>
+                    ))}
+                  </select>
+                  <button
+                    id="vrs-ai-generate-btn"
+                    type="button"
+                    className="btn"
+                    style={{ flex: '1 1 260px', justifyContent: 'center' }}
+                    disabled={aiLoading || isRendering}
+                    onClick={handleGenerateAiStudio}
+                  >
+                    <Icon name={aiLoading ? 'refresh' : 'zap'} size={15} />
+                    <span>
+                      {aiLoading
+                        ? 'AI đang tạo Người dẫn Live & Sản phẩm...'
+                        : '✨ AI Tạo Người dẫn + Sản phẩm + Kịch bản'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {aiLoadingStatus && (
+              <div
+                style={{
+                  marginTop: 10,
+                  padding: '8px 12px',
+                  borderRadius: 8,
+                  background: 'var(--brand-soft)',
+                  border: '1px solid var(--brand-border)',
+                  fontSize: 12.2,
+                  fontWeight: 600
+                }}
+              >
+                ⏳ {aiLoadingStatus}
+              </div>
+            )}
+
+            {aiError && (
+              <div className="login-error-alert" style={{ marginTop: 10 }}>
+                <Icon name="alertTriangle" size={15} />
+                <span>{aiError}</span>
+              </div>
+            )}
+
+            {aiAssets && (
+              <div style={{ marginTop: 12 }}>
+                <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8, flexWrap: 'wrap', gap: 6 }}>
+                  <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                    <span className="badge primary">
+                      {aiAssets.customProductName || 'Sản phẩm AI'}
+                    </span>
+                    {aiAssets.customPrice && (
+                      <span className="badge success mono">{aiAssets.customPrice}</span>
+                    )}
+                    <span className="pill" style={{ fontSize: 11 }}>
+                      ● LIVE HOST: {aiAssets.presenterStyleLabel || 'MC Nữ AI'}
+                    </span>
+                  </div>
+                  {aiAssets.aiModels?.imageModel && (
+                    <span className="muted mono" style={{ fontSize: 10.5 }}>
+                      {aiAssets.aiModels.imageModel}
+                    </span>
+                  )}
+                </div>
+
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+                    gap: 10
+                  }}
+                >
+                  {[
+                    {
+                      key: 'presenter',
+                      label: '● Người dẫn Live AI',
+                      sub: 'Cảnh 1, 5 Full + PiP mọi cảnh',
+                      asset: aiAssets.presenter
+                    },
+                    {
+                      key: 'product-hero',
+                      label: 'Sản phẩm AI · Hero',
+                      sub: 'Cảnh 2, 4 + Thẻ góc phải',
+                      asset: aiAssets.productHero
+                    },
+                    {
+                      key: 'product-detail',
+                      label: 'Sản phẩm AI · Cận cảnh',
+                      sub: 'Cảnh 3 Demo thực tế',
+                      asset: aiAssets.productDetail
+                    }
+                  ].map((item) => (
+                    <div
+                      key={item.key}
+                      data-ai-asset={item.key}
+                      style={{
+                        borderRadius: 10,
+                        border: '1px solid var(--brand-border)',
+                        overflow: 'hidden',
+                        background: '#0f172a',
+                        color: '#f8fafc'
+                      }}
+                    >
+                      {item.asset?.dataUrl ? (
+                        <img
+                          src={item.asset.dataUrl}
+                          alt={item.label}
+                          style={{
+                            width: '100%',
+                            height: 132,
+                            objectFit: 'cover',
+                            objectPosition: item.key === 'presenter' ? 'center 20%' : 'center',
+                            display: 'block'
+                          }}
+                        />
+                      ) : (
+                        <div
+                          className="center muted"
+                          style={{ height: 132, fontSize: 11, padding: 8 }}
+                        >
+                          Chưa có ảnh
+                        </div>
+                      )}
+                      <div style={{ padding: '6px 8px' }}>
+                        <div style={{ fontSize: 11.5, fontWeight: 700, color: '#a7f3d0' }}>
+                          {item.label}
+                        </div>
+                        <div style={{ fontSize: 10.2, color: '#cbd5e1' }}>
+                          {item.sub}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
           {/* 1. Script Generator Configuration */}
           <div className="card" style={{ marginBottom: 0 }}>
             <div className="card-header">
@@ -1466,7 +1972,7 @@ export default function VideoRenderStudioView({
               <button
                 type="button"
                 className="btn sm"
-                disabled={loadingScript || offers.length === 0}
+                disabled={loadingScript || effectiveOffers.length === 0}
                 onClick={() => handleGenerateScript()}
               >
                 <Icon name="refresh" size={14} />
@@ -1490,7 +1996,7 @@ export default function VideoRenderStudioView({
                     onChange={(e) => setSkuSearch(e.target.value)}
                   />
                 </div>
-                <label htmlFor="vrs-sku-select">Chọn SKU ({filteredOffers.length}/{offers.length})</label>
+                <label htmlFor="vrs-sku-select">Chọn SKU ({filteredOffers.length}/{effectiveOffers.length})</label>
                 <select
                   id="vrs-sku-select"
                   value={selectedSkuCode}
@@ -1890,10 +2396,11 @@ export default function VideoRenderStudioView({
 
             <div className="row" style={{ gap: 8 }}>
               <button
+                id="vrs-render-btn"
                 type="button"
                 className="btn"
                 style={{ flex: 1 }}
-                disabled={isRendering || editableScenes.length === 0}
+                disabled={isRendering || aiLoading || editableScenes.length === 0}
                 onClick={handleStartRender}
               >
                 <Icon name="play" size={15} />
@@ -1957,6 +2464,7 @@ export default function VideoRenderStudioView({
                   Codec: {videoResult.mimeType}
                 </div>
                 <video
+                  id="vrs-rendered-video"
                   controls
                   playsInline
                   src={videoResult.url}
@@ -1970,7 +2478,7 @@ export default function VideoRenderStudioView({
                 />
                 <a
                   href={videoResult.url}
-                  download={`${(selectedOffer?.skuCode || 'video').toLowerCase()}-9x16.${videoResult.ext || 'webm'}`}
+                  download={`${aiAssets ? 'ai-live-video' : (selectedOffer?.skuCode || 'video').toLowerCase()}-9x16.${videoResult.ext || 'webm'}`}
                   className="btn"
                   style={{ width: '100%' }}
                 >

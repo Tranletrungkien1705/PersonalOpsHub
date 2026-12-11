@@ -140,6 +140,12 @@ builder.Services.AddHttpClient("EcosystemBridge", client =>
     client.DefaultRequestHeaders.Add("User-Agent", "PersonalOpsHub/2.4 (+https://personalopshub.onrender.com)");
 }).ConfigurePrimaryHttpMessageHandler(CreateSsrfSafeHttpHandler);
 
+builder.Services.AddHttpClient("AiVideoEdge", client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(45);
+    client.DefaultRequestHeaders.Add("User-Agent", "PersonalOpsHub/2.5 (+https://personalopshub.onrender.com)");
+}).ConfigurePrimaryHttpMessageHandler(CreateSsrfSafeHttpHandler);
+
 const string OpsPolicyScheme = "OpsAuth";
 var ssoAuthority = Environment.GetEnvironmentVariable("SSO_AUTHORITY") ?? "https://minisso-pw2f.onrender.com";
 var ssoClientSecret = Environment.GetEnvironmentVariable("SSO_CLIENT_SECRET") ?? string.Empty;
