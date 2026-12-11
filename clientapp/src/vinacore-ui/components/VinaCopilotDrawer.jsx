@@ -76,14 +76,9 @@ export function VinaCopilotDrawer({
   useEffect(() => {
     try {
       if (typeof localStorage !== 'undefined' && messages.length > 0) {
-        const sanitized = messages.slice(-40).map((m) => {
-          if (!m.actionData) return m;
-          const { studioResult, ...lightAction } = m.actionData;
-          return { ...m, actionData: lightAction };
-        });
         localStorage.setItem(storageKey, JSON.stringify({
           conversationId,
-          messages: sanitized
+          messages: messages.slice(-40)
         }));
       }
     } catch {}
@@ -174,9 +169,7 @@ export function VinaCopilotDrawer({
       window.dispatchEvent(new CustomEvent('personalops:open-ai-video', { detail: actionData }));
     }
     onClientAction?.(actionData, rawResponse);
-    if (closeDrawer) {
-      setOpen(false);
-    }
+    if (closeDrawer) setOpen(false);
   };
 
   const sendPrompt = async (text) => {
@@ -327,6 +320,17 @@ export function VinaCopilotDrawer({
               <div className="vc-copilot-pills">
                 <span className="vc-pill">Vai trò: {effectiveRole}</span>
                 <span className="vc-pill">{effectiveProvider}</span>
+                {meta?.authorizedApiCount > 0 ? (
+                  <button
+                    type="button"
+                    className="vc-pill"
+                    style={{ cursor: 'pointer', border: '1px solid rgba(255,255,255,0.35)', background: 'rgba(255,255,255,0.14)', color: '#fff' }}
+                    onClick={() => sendPrompt('Liệt kê danh sách API tài khoản tôi được phép gọi')}
+                    title="Xem toàn bộ API hệ thống được cấp quyền cho tài khoản hiện tại (gắn token đăng nhập)"
+                  >
+                    API quyền: {meta.authorizedApiCount}
+                  </button>
+                ) : null}
                 <span className="vc-pill">Alt+C</span>
               </div>
             </div>
