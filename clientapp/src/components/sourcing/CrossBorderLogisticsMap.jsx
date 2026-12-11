@@ -3,14 +3,14 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 
 const BASE_LAYERS = {
-  voyager: {
+  street: {
     label: 'Bản đồ Địa lý',
-    url: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
-    attribution: '&copy; OpenStreetMap &copy; CARTO'
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+    attribution: '&copy; Esri &amp; GIS Community'
   },
   osm: {
     label: 'Đường bộ OSM',
-    url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+    url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
     attribution: '&copy; OpenStreetMap contributors'
   },
   satellite: {
@@ -83,7 +83,7 @@ export default function CrossBorderLogisticsMap({
   const tileLayerRef = useRef(null);
   const overlayGroupRef = useRef(null);
   const markersRef = useRef({});
-  const [layerKey, setLayerKey] = useState('voyager');
+  const [layerKey, setLayerKey] = useState('street');
 
   const validPoints = useMemo(() => {
     const cleaned = (waypoints || [])
@@ -127,7 +127,7 @@ export default function CrossBorderLogisticsMap({
       scrollWheelZoom: true
     });
 
-    const cfg = BASE_LAYERS.voyager;
+    const cfg = BASE_LAYERS.street;
     tileLayerRef.current = L.tileLayer(cfg.url, {
       attribution: cfg.attribution,
       maxZoom: 18
@@ -158,7 +158,7 @@ export default function CrossBorderLogisticsMap({
     if (tileLayerRef.current) {
       map.removeLayer(tileLayerRef.current);
     }
-    const cfg = BASE_LAYERS[layerKey] || BASE_LAYERS.voyager;
+    const cfg = BASE_LAYERS[layerKey] || BASE_LAYERS.street;
     tileLayerRef.current = L.tileLayer(cfg.url, {
       attribution: cfg.attribution,
       maxZoom: 18
@@ -261,7 +261,7 @@ export default function CrossBorderLogisticsMap({
   }
 
   return (
-    <div style={{ position: 'relative', borderRadius: 12, overflow: 'hidden', border: '1px solid #cbd5e1', background: '#e2e8f0', minHeight: 400 }}>
+    <div style={{ position: 'relative', borderRadius: 12, overflow: 'hidden', border: '1px solid #cbd5e1', background: '#dbeafe', minHeight: 480, height: '100%' }}>
       <style>{`
         @keyframes slvLeafletPulse {
           0% { transform: scale(0.95); opacity: 0.85; }
@@ -365,7 +365,7 @@ export default function CrossBorderLogisticsMap({
       {/* Real Leaflet Interactive Geographic Map Canvas */}
       <div
         ref={containerRef}
-        style={{ width: '100%', height: 420 }}
+        style={{ width: '100%', height: '100%', minHeight: 480 }}
         aria-label="Bản đồ địa lý hành trình xuyên biên giới Trung Quốc - Việt Nam"
       />
 
