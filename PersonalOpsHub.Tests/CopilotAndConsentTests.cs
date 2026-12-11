@@ -72,7 +72,7 @@ public class CopilotAndConsentTests
             Assert.Equal(HttpStatusCode.OK, adminMeta.StatusCode);
             using (var aDoc = JsonDocument.Parse(await adminMeta.Content.ReadAsStringAsync()))
             {
-                Assert.Equal(4, aDoc.RootElement.GetProperty("allowedTools").GetArrayLength());
+                Assert.Equal(5, aDoc.RootElement.GetProperty("allowedTools").GetArrayLength());
             }
 
             // 3. ReadOnly tools execute against real CashflowBiService & FreelanceContractDeals
@@ -90,6 +90,32 @@ public class CopilotAndConsentTests
                 using var doc = JsonDocument.Parse(await chatResp.Content.ReadAsStringAsync());
                 Assert.Equal(expectedTool, doc.RootElement.GetProperty("toolExecuted").GetString());
                 Assert.True(doc.RootElement.GetProperty("table").GetProperty("rows").GetArrayLength() >= 1);
+            }
+
+            // 3b. AI Video Studio tool executes on video render prompts and emits openVideoStudio actionData
+            var prevImgUrl = Environment.GetEnvironmentVariable("AI_EDGE_IMAGE_URL");
+            var prevChatUrl = Environment.GetEnvironmentVariable("AI_EDGE_CHAT_URL");
+            try
+            {
+                // Point to closed local port inside unit test so test is fast & offline-deterministic
+                Environment.SetEnvironmentVariable("AI_EDGE_IMAGE_URL", "http://127.0.0.1:1/edge/ai/image");
+                Environment.SetEnvironmentVariable("AI_EDGE_CHAT_URL", "http://127.0.0.1:1/edge/ai/chat");
+                var videoChatResp = await adminClient.PostAsJsonAsync("/api/v1/copilot/chat", new
+                {
+                    message = "render cho tôi 1 video về chủ đề bao tay cho lễ giáng sinh sắp tới giá 149.000đ"
+                });
+                Assert.Equal(HttpStatusCode.OK, videoChatResp.StatusCode);
+                using var vDoc = JsonDocument.Parse(await videoChatResp.Content.ReadAsStringAsync());
+                Assert.Equal("generate_ai_video_studio", vDoc.RootElement.GetProperty("toolExecuted").GetString());
+                Assert.True(vDoc.RootElement.GetProperty("table").GetProperty("rows").GetArrayLength() >= 4);
+                var actionData = vDoc.RootElement.GetProperty("actionData");
+                Assert.Equal("openVideoStudio", actionData.GetProperty("action").GetString());
+                Assert.True(actionData.GetProperty("autoRender").GetBoolean());
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable("AI_EDGE_IMAGE_URL", prevImgUrl);
+                Environment.SetEnvironmentVariable("AI_EDGE_CHAT_URL", prevChatUrl);
             }
 
             // 4. Mutating tool create_freelance_deal_draft -> Confirm Card -> Persist Deal to DB

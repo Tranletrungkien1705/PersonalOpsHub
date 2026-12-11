@@ -114,7 +114,8 @@ public sealed record CopilotChatResponse(
     string? EntityCode = null,
     bool BlockedByRbac = false,
     IReadOnlyList<string>? SuggestedPrompts = null,
-    int HttpStatusCode = 200);
+    int HttpStatusCode = 200,
+    object? ActionData = null);
 
 public sealed record CopilotAuditEntry(
     string Id,

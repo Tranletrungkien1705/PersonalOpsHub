@@ -205,7 +205,9 @@ export default function SuppliersSourcingPage({
   notify,
   onAnyChange,
   isAdmin = false,
-  onRequireLogin
+  onRequireLogin,
+  incomingAiVideoRequest = null,
+  onConsumeIncomingAiVideoRequest = null
 }) {
   const [categoryFilter, setCategoryFilter] = useState('Tất cả');
   const [platformFilter, setPlatformFilter] = useState('Tất cả');
@@ -1808,6 +1810,8 @@ export default function SuppliersSourcingPage({
           mode={mode}
           channel={channel}
           notify={notify}
+          incomingAiVideoRequest={incomingAiVideoRequest}
+          onConsumeIncomingAiVideoRequest={onConsumeIncomingAiVideoRequest}
         />
       ) : subView === 'arbitrage' ? (
         renderArbitrageView()

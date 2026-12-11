@@ -476,12 +476,12 @@ public sealed class VinaCopilotEngine : IAsyncDisposable
         try
         {
             using var toolCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            toolCts.CancelAfter(TimeSpan.FromSeconds(20));
+            toolCts.CancelAfter(TimeSpan.FromSeconds(55));
             result = await selectedTool.ExecuteAsync(toolArgs, actor, toolCts.Token);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            result = new CopilotToolResult("Thao tác tra cứu vượt quá thời gian chờ (20 giây). Vui lòng thu hẹp bộ lọc và thử lại.");
+            result = new CopilotToolResult("Thao tác vượt quá thời gian chờ (55 giây). Vui lòng thử lại.");
         }
         catch (Exception ex)
         {
@@ -509,7 +509,8 @@ public sealed class VinaCopilotEngine : IAsyncDisposable
             ExportLinks: result.ExportLinks,
             ToolExecuted: selectedTool.Name,
             EntityCode: result.EntityCode,
-            SuggestedPrompts: _options.Persona.SuggestedPrompts);
+            SuggestedPrompts: _options.Persona.SuggestedPrompts,
+            ActionData: result.RawData);
     }
 
     public async Task<CopilotChatResponse> ConfirmActionAsync(
@@ -644,7 +645,8 @@ public sealed class VinaCopilotEngine : IAsyncDisposable
                 Table: executed.Table,
                 ExportLinks: executed.ExportLinks,
                 ToolExecuted: tool.Name,
-                EntityCode: executed.EntityCode);
+                EntityCode: executed.EntityCode,
+                ActionData: executed.RawData);
         }
         finally
         {

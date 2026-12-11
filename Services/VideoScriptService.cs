@@ -97,7 +97,7 @@ public sealed class VideoScriptService
 
         var hashtags = chatResult.Hashtags.Count > 0
             ? chatResult.Hashtags
-            : BuildCustomHashtags(customProductName);
+            : BuildCustomHashtags(customProductName, rawRequest);
 
         var productVisualEn = !string.IsNullOrWhiteSpace(chatResult.ProductVisualEn)
             ? chatResult.ProductVisualEn
@@ -108,7 +108,7 @@ public sealed class VideoScriptService
             : $"close-up lifestyle usage and premium material details of {productVisualEn}";
 
         // Step 2: Generate 3 photorealistic studio images in parallel via Cloudflare Flux-1-Schnell
-        var presenterPrompt = BuildPresenterPrompt(presenterStyleKey, productVisualEn);
+        var presenterPrompt = BuildPresenterPrompt(presenterStyleKey, productVisualEn, rawRequest);
         var heroPrompt =
             $"Commercial studio hero product photography of {productVisualEn}, centered on a sleek minimalist studio podium, softbox rim lighting, subtle reflection, luxury e-commerce advertisement look, razor sharp focus, 8k photorealistic, clean background, no text, no watermark";
         var detailPrompt =
@@ -514,15 +514,25 @@ public sealed class VideoScriptService
         _ => "MC Nữ Việt Nam trẻ trung (Studio sáng)"
     };
 
-    private static string BuildPresenterPrompt(string styleKey, string productVisualEn) => styleKey switch
+    private static string BuildPresenterPrompt(string styleKey, string productVisualEn, string rawRequest = "")
     {
-        "koc_elegant" =>
-            $"Vertical portrait photography of a stunningly beautiful young Vietnamese female KOC livestream host in her mid-20s, radiant warm smile, silky long black hair, wearing a chic cream blazer, inside a luxury sunlit boutique livestream studio with soft ring light and warm bokeh background, gracefully holding and presenting {productVisualEn} toward the camera, photorealistic, 8k commercial studio photography, crisp focus, natural skin texture, no text, no watermark",
-        "tech_expert" =>
-            $"Vertical portrait photography of a charming, beautiful young Vietnamese female tech reviewer and livestream host in her mid-20s, confident warm smile, stylish modern smart-casual attire, bright clean modern tech review desk studio with subtle teal and warm softbox key lighting, holding and showcasing {productVisualEn} clearly to the camera, photorealistic, 8k commercial DSLR photography, sharp focus, no text, no watermark",
-        _ =>
-            $"Vertical portrait photography of a gorgeous young Vietnamese female livestream host in her early 20s, cheerful radiant smile, glowing natural makeup, stylish bright pastel outfit, modern TikTok livestream studio with soft ring light and clean aesthetic studio backdrop, holding and enthusiastically introducing {productVisualEn} toward the camera, photorealistic, 8k commercial portrait photography, sharp focus, no text, no watermark"
-    };
+        var lowerReq = (rawRequest ?? string.Empty).ToLowerInvariant();
+        var isChristmas = lowerReq.Contains("giáng sinh") || lowerReq.Contains("giang sinh") || lowerReq.Contains("noel") || lowerReq.Contains("christmas") || lowerReq.Contains("xmas");
+        if (isChristmas)
+        {
+            return $"Vertical portrait photography of a stunningly beautiful young Vietnamese female livestream host in her early 20s, cheerful radiant smile, glowing natural makeup, wearing a stylish festive red and white Christmas knit outfit with cozy winter fur trim, inside a warm sparkling Christmas livestream studio decorated with a glowing Christmas tree, warm golden fairy lights bokeh, and soft ring light, gracefully holding and presenting {productVisualEn} toward the camera, photorealistic, 8k commercial portrait photography, crisp focus, natural skin texture, no text, no watermark";
+        }
+
+        return styleKey switch
+        {
+            "koc_elegant" =>
+                $"Vertical portrait photography of a stunningly beautiful young Vietnamese female KOC livestream host in her mid-20s, radiant warm smile, silky long black hair, wearing a chic cream blazer, inside a luxury sunlit boutique livestream studio with soft ring light and warm bokeh background, gracefully holding and presenting {productVisualEn} toward the camera, photorealistic, 8k commercial studio photography, crisp focus, natural skin texture, no text, no watermark",
+            "tech_expert" =>
+                $"Vertical portrait photography of a charming, beautiful young Vietnamese female tech reviewer and livestream host in her mid-20s, confident warm smile, stylish modern smart-casual attire, bright clean modern tech review desk studio with subtle teal and warm softbox key lighting, holding and showcasing {productVisualEn} clearly to the camera, photorealistic, 8k commercial DSLR photography, sharp focus, no text, no watermark",
+            _ =>
+                $"Vertical portrait photography of a gorgeous young Vietnamese female livestream host in her early 20s, cheerful radiant smile, glowing natural makeup, stylish bright pastel outfit, modern TikTok livestream studio with soft ring light and clean aesthetic studio backdrop, holding and enthusiastically introducing {productVisualEn} toward the camera, photorealistic, 8k commercial portrait photography, sharp focus, no text, no watermark"
+        };
+    }
 
     private static string ExtractProductNameFromRequest(string rawRequest)
     {
@@ -556,6 +566,13 @@ public sealed class VideoScriptService
     private static string BuildFallbackEnglishVisual(string productName, string rawRequest)
     {
         var text = $"{productName} {rawRequest}".ToLowerInvariant();
+        if (text.Contains("bao tay") || text.Contains("găng tay") || text.Contains("gang tay") || text.Contains("glove"))
+        {
+            var festive = text.Contains("giáng sinh") || text.Contains("giang sinh") || text.Contains("noel") || text.Contains("christmas")
+                ? "festive Christmas red and cream snowflake-patterned "
+                : "cozy winter ";
+            return $"{festive}plush fleece-lined knitted winter gloves with touchscreen fingertips displayed beside a premium holiday gift box, pine sprigs, and warm golden Christmas bokeh lights";
+        }
         if (text.Contains("đèn") && (text.Contains("màn hình") || text.Contains("led")))
             return "sleek matte black anti-glare LED computer monitor light bar with anodized aluminum alloy clamp mounted on a modern monitor, warm neutral studio illumination";
         if (text.Contains("tai nghe") || text.Contains("earbud") || text.Contains("headphone"))
@@ -633,7 +650,7 @@ public sealed class VideoScriptService
         ];
     }
 
-    private static List<string> BuildCustomHashtags(string productName)
+    private static List<string> BuildCustomHashtags(string productName, string rawRequest = "")
     {
         var tags = new List<string>
         {
@@ -642,8 +659,13 @@ public sealed class VideoScriptService
             "#SanDealLive",
             "#AIVideoStudio"
         };
-        var lower = productName.ToLowerInvariant();
-        if (lower.Contains("đèn") || lower.Contains("led") || lower.Contains("màn hình"))
+        var lower = $"{productName} {rawRequest}".ToLowerInvariant();
+        if (lower.Contains("giáng sinh") || lower.Contains("giang sinh") || lower.Contains("noel") || lower.Contains("christmas"))
+        {
+            tags.Add("#GiangSinh");
+            tags.Add("#QuaNoel");
+        }
+        else if (lower.Contains("đèn") || lower.Contains("led") || lower.Contains("màn hình"))
             tags.Add("#DeskSetupVN");
         else if (lower.Contains("mỹ phẩm") || lower.Contains("son") || lower.Contains("serum"))
             tags.Add("#BeautyReviewVN");

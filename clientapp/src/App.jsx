@@ -53,6 +53,7 @@ function AppContent() {
   const [ssoSession, setSsoSession] = useState(null);
   const [authChecked, setAuthChecked] = useState(false);
   const [dashData, setDashData] = useState(null);
+  const [pendingAiVideo, setPendingAiVideo] = useState(null);
 
   const isAdmin = Boolean(session?.authenticated);
 
@@ -63,6 +64,18 @@ function AppContent() {
       setToasts((prev) => prev.filter((t) => t.id !== id));
     }, 4500);
   }, []);
+
+  const handleOpenAiVideo = useCallback((detail) => {
+    if (!detail || typeof detail !== 'object') return;
+    setMobileNavOpen(false);
+    setActiveTab('sourcing');
+    setSubView('video-studio');
+    setPendingAiVideo({
+      ...detail,
+      requestId: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+    });
+    notify('Đang mở AI Video Studio và tự động render video .webm cho bạn...', 'ok');
+  }, [notify]);
 
   async function refreshDashboard(forceAdmin = isAdmin) {
     try {
@@ -177,13 +190,20 @@ function AppContent() {
       setActiveTab((prevTab) => (prevTab === 'sourcing' ? prevTab : 'sourcing'));
       setAuthChecked(true);
     }
+    function onOpenAiVideoEvent(e) {
+      if (e?.detail) {
+        handleOpenAiVideo(e.detail);
+      }
+    }
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('ops:unauthorized', onUnauthorized);
+    window.addEventListener('personalops:open-ai-video', onOpenAiVideoEvent);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('ops:unauthorized', onUnauthorized);
+      window.removeEventListener('personalops:open-ai-video', onOpenAiVideoEvent);
     };
-  }, []);
+  }, [handleOpenAiVideo]);
 
   const kpis = dashData?.kpis || {};
 
@@ -566,6 +586,8 @@ function AppContent() {
                     onAnyChange={() => (isAdmin ? refreshDashboard(true) : Promise.resolve())}
                     isAdmin={isAdmin}
                     onRequireLogin={startSsoLogin}
+                    incomingAiVideoRequest={pendingAiVideo}
+                    onConsumeIncomingAiVideoRequest={() => setPendingAiVideo(null)}
                   />
                 )}
                 {isAdmin && activeTab === 'utilities' && (
@@ -613,6 +635,7 @@ function AppContent() {
         roleLabel={isAdmin ? 'Chủ sở hữu cá nhân · Admin' : 'Khách (Đăng nhập Quản trị để mở khóa)'}
         ssoLoginUrl={ssoLoginUrl}
         suggestedPrompts={[
+          'Tạo & render video AI bán bao tay mùa lễ Giáng sinh có người dẫn live xinh đẹp',
           'Tổng hợp dòng tiền đa nguồn, tiết kiệm ròng và số tháng Runway',
           'Kiểm tra tiến độ doanh thu và ngưỡng thuế HKD 1 tỷ NĐ 141/2026',
           'Danh sách Pipeline hợp đồng Freelance đang theo dõi',
@@ -620,8 +643,8 @@ function AppContent() {
         ]}
         welcomeMessage={
           isAdmin
-            ? 'Xin chào! Tôi là PersonalOpsCopilot — trợ lý AI Tài chính & Điều hành cá nhân. Tôi có thể tổng hợp dòng tiền & Runway, kiểm tra ngưỡng thuế HKD 1 tỷ NĐ 141/2026, xem Pipeline hợp đồng hoặc tạo hợp đồng nháp (qua Thẻ Xác Nhận).'
-            : 'Xin chào! Tôi là PersonalOpsCopilot. Vui lòng bấm Đăng nhập MiniSSO hoặc Quản trị ở góc trên để mở khóa tra cứu Dòng tiền, Runway, Ngưỡng thuế 1 tỷ NĐ 141/2026 và Pipeline hợp đồng Freelance.'
+            ? 'Xin chào! Tôi là PersonalOpsCopilot — trợ lý AI Tài chính, Điều hành & AI Video Studio. Tôi có thể tổng hợp dòng tiền & Runway, kiểm tra ngưỡng thuế HKD 1 tỷ NĐ 141/2026, xem/tạo hợp đồng Freelance, hoặc tạo & tự động render video AI 9:16 (.webm) có Người dẫn Live xinh đẹp theo chủ đề bạn muốn!'
+            : 'Xin chào! Tôi là PersonalOpsCopilot. Vui lòng bấm Đăng nhập MiniSSO hoặc Quản trị ở góc trên để mở khóa AI Video Studio, tra cứu Dòng tiền, Runway, Ngưỡng thuế 1 tỷ NĐ 141/2026 và Pipeline hợp đồng Freelance.'
         }
         onActionConfirmed={() => refreshDashboard(isAdmin)}
       />

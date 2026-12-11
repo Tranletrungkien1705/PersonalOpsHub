@@ -365,3 +365,109 @@ public sealed class CreateFreelanceDealDraftTool(IServiceScopeFactory scopeFacto
             EntityCode: deal.DealCode);
     }
 }
+
+public sealed class GenerateAiVideoStudioTool(IServiceScopeFactory scopeFactory) : IVinaCopilotTool
+{
+    public string Name => "generate_ai_video_studio";
+    public string DisplayName => "Tạo & Render Video AI (Người dẫn Live + Sản phẩm)";
+    public string Description => "Gọi AI Studio (Cloudflare Flux-1-Schnell + LLM Script) để tạo Người dẫn Live AI, 2 ảnh sản phẩm và kịch bản 5 cảnh theo yêu cầu, đồng thời trả chỉ lệnh mở Video Studio và tự động render file .webm 9:16.";
+    public CopilotAccessMode AccessMode => CopilotAccessMode.ReadOnly;
+    public IReadOnlyList<string> AllowedRoles => ["Owner", "Admin"];
+    public IReadOnlyList<VinaCopilotParameter> Parameters =>
+    [
+        new("productRequest", "string", "Yêu cầu chủ đề, sản phẩm, dịp lễ, giá bán và phong cách video cần tạo", true),
+        new("productName", "string", "Tên sản phẩm ngắn gọn (tùy chọn)", false),
+        new("productPrice", "string", "Giá ưu đãi hiển thị trên video (tùy chọn)", false),
+        new("presenterStyle", "string", "Phong cách Người dẫn Live AI: mc_youthful | koc_elegant | tech_expert", false, ["mc_youthful", "koc_elegant", "tech_expert"]),
+        new("format", "string", "Định dạng video: tiktok_review_30s | before_after_20s | compare_trap_30s | livestream_60s", false),
+        new("tone", "string", "Tông giọng: honest_deal | expert_review | genz_trend", false),
+        new("query", "string", "Câu yêu cầu gốc tiếng Việt của người dùng", false)
+    ];
+    public IReadOnlyList<string> VietnameseKeywords =>
+    [
+        "render video", "tao video", "lam video", "dung video", "video ai",
+        "video ban hang", "video tiktok", "video quang cao", "video gioi thieu",
+        "video giang sinh", "video noel", "render 1 video", "render cho toi",
+        "xuat video", "kich ban video", "nguoi dan live", "clip ban hang", "render clip",
+        "video", "render"
+    ];
+
+    public async Task<CopilotToolResult> ExecuteAsync(
+        IReadOnlyDictionary<string, object?> arguments,
+        CopilotActorContext actor,
+        CancellationToken ct = default)
+    {
+        using var scope = scopeFactory.CreateScope();
+        var videoService = scope.ServiceProvider.GetRequiredService<VideoScriptService>();
+
+        var rawQuery = arguments.TryGetValue("query", out var qObj) ? qObj?.ToString()?.Trim() : null;
+        var productRequest = arguments.TryGetValue("productRequest", out var prObj) && !string.IsNullOrWhiteSpace(prObj?.ToString())
+            ? prObj!.ToString()!.Trim()
+            : (!string.IsNullOrWhiteSpace(rawQuery) ? rawQuery : "Sản phẩm xu hướng TikTok Live giá ưu đãi, chốt đơn nhanh");
+
+        var productName = arguments.TryGetValue("productName", out var pnObj) ? pnObj?.ToString()?.Trim() : null;
+        var productPrice = arguments.TryGetValue("productPrice", out var ppObj) ? ppObj?.ToString()?.Trim() : null;
+        var presenterStyle = arguments.TryGetValue("presenterStyle", out var psObj) && !string.IsNullOrWhiteSpace(psObj?.ToString())
+            ? psObj!.ToString()!.Trim()
+            : InferPresenterStyle(productRequest);
+        var format = arguments.TryGetValue("format", out var fmtObj) && !string.IsNullOrWhiteSpace(fmtObj?.ToString())
+            ? fmtObj!.ToString()!.Trim()
+            : "tiktok_review_30s";
+        var tone = arguments.TryGetValue("tone", out var toneObj) && !string.IsNullOrWhiteSpace(toneObj?.ToString())
+            ? toneObj!.ToString()!.Trim()
+            : "honest_deal";
+
+        var studio = await videoService.GenerateAiStudioAsync(new AiVideoStudioRequest
+        {
+            ProductRequest = productRequest,
+            ProductName = productName,
+            ProductPrice = productPrice,
+            PresenterStyle = presenterStyle,
+            Format = format,
+            Tone = tone
+        }, ct);
+
+        var rows = studio.Scenes.Select(sc => (IReadOnlyList<string>)
+        [
+            $"Cảnh {sc.Index} ({sc.StartSec}s–{sc.EndSec}s)",
+            sc.Phase,
+            sc.Headline,
+            sc.VoiceoverVi
+        ]).ToList();
+
+        var summary =
+            $"Đã tạo xong Người dẫn Live AI + ảnh sản phẩm ({studio.GeneratedImageCount}/3 ảnh từ `{studio.AiModels.ImageModel}`) + kịch bản {studio.Scenes.Count} cảnh cho **{studio.CustomProductName}** ({studio.CustomPrice}) và đang mở Studio tự động render video .webm cho bạn!";
+
+        var actionDirective = new
+        {
+            action = "openVideoStudio",
+            productRequest,
+            productName = studio.CustomProductName,
+            productPrice = studio.CustomPrice,
+            presenterStyle,
+            format,
+            tone,
+            autoRender = true,
+            studioResult = studio
+        };
+
+        return new CopilotToolResult(
+            Summary: summary,
+            Table: new CopilotTableData(
+                Title: $"Kịch bản Video AI 9:16 — {studio.CustomProductName}",
+                Columns: ["Phân cảnh", "Pha", "Tiêu đề Hook / Banner", "Lời thoại MC Live AI"],
+                Rows: rows),
+            EntityCode: "AI-VIDEO-STUDIO",
+            RawData: actionDirective);
+    }
+
+    private static string InferPresenterStyle(string text)
+    {
+        var norm = VinaVietnameseIntentRouter.Normalize(text);
+        if (norm.Contains("sang trong") || norm.Contains("thanh lich") || norm.Contains("koc") || norm.Contains("cao cap"))
+            return "koc_elegant";
+        if (norm.Contains("cong nghe") || norm.Contains("tech") || norm.Contains("chuyen gia"))
+            return "tech_expert";
+        return "mc_youthful";
+    }
+}

@@ -60,6 +60,7 @@ builder.Services.AddSingleton<IVinaCopilotTool, GetCashflowAndRunwaySummaryTool>
 builder.Services.AddSingleton<IVinaCopilotTool, CheckHkd1BillionTaxThresholdTool>();
 builder.Services.AddSingleton<IVinaCopilotTool, ListFreelanceDealPipelineTool>();
 builder.Services.AddSingleton<IVinaCopilotTool, CreateFreelanceDealDraftTool>();
+builder.Services.AddSingleton<IVinaCopilotTool, GenerateAiVideoStudioTool>();
 builder.Services.AddVinaCorePlatform(opts =>
 {
     opts.ConnectionString = resolvedConn;
@@ -69,15 +70,16 @@ builder.Services.AddVinaCorePlatform(opts =>
         BotName: "PersonalOpsCopilot",
         SystemCode: "PersonalOpsHub",
         RoleTitle: "Chủ sở hữu cá nhân · Admin",
-        WelcomeMessage: "Xin chào! Tôi là PersonalOpsCopilot — trợ lý AI Tài chính & Điều hành cá nhân. Sau khi đăng nhập Quản trị, tôi có thể tổng hợp dòng tiền đa nguồn & Runway, kiểm tra ngưỡng thuế HKD 1 tỷ (NĐ 141/2026), xem Pipeline hợp đồng Freelance hoặc tạo hợp đồng nháp (qua Thẻ Xác Nhận).",
+        WelcomeMessage: "Xin chào! Tôi là PersonalOpsCopilot — trợ lý AI Tài chính, Điều hành & AI Video Studio. Tôi có thể tổng hợp dòng tiền & Runway, kiểm tra ngưỡng thuế HKD 1 tỷ (NĐ 141/2026), xem/tạo hợp đồng Freelance, hoặc tạo & tự động render video AI 9:16 (.webm) có Người dẫn Live xinh đẹp theo chủ đề bạn yêu cầu!",
         SuggestedPrompts:
         [
+            "Tạo & render video AI bán bao tay mùa lễ Giáng sinh có người dẫn live xinh đẹp",
             "Tổng hợp dòng tiền đa nguồn, tiết kiệm ròng và số tháng Runway",
             "Kiểm tra tiến độ doanh thu và ngưỡng thuế HKD 1 tỷ NĐ 141/2026",
             "Danh sách Pipeline hợp đồng Freelance đang theo dõi",
             "Tạo nháp hợp đồng Freelance dự án AI Dashboard khách hàng TechVN giá 1500 USD"
         ],
-        SystemInstruction: "Bạn là PersonalOpsCopilot của PersonalOpsHub. Luôn đối chiếu số liệu từ CashflowBiService & FreelanceContractDeals và dùng Thẻ Xác Nhận trước khi tạo hợp đồng mới.");
+        SystemInstruction: "Bạn là PersonalOpsCopilot của PersonalOpsHub. Khi người dùng yêu cầu tạo hoặc render video/clip/livestream bán hàng, BẮT BUỘC gọi công cụ generate_ai_video_studio ngay lập tức để sinh Người dẫn Live AI, ảnh sản phẩm và mở Video Studio tự động render .webm. Với tài chính/hợp đồng, luôn đối chiếu số liệu từ CashflowBiService & FreelanceContractDeals và dùng Thẻ Xác Nhận trước khi tạo hợp đồng mới.");
 });
 
 // Lưu trữ DataProtection Keys bền vững trong Neon PostgreSQL / SQLite qua Render Free restarts
