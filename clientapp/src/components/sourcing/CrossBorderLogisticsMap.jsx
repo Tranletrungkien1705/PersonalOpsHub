@@ -124,7 +124,10 @@ export default function CrossBorderLogisticsMap({
       minZoom: 4,
       maxZoom: 15,
       zoomControl: true,
-      scrollWheelZoom: true
+      scrollWheelZoom: true,
+      zoomAnimation: false,
+      fadeAnimation: false,
+      markerZoomAnimation: false
     });
 
     const cfg = BASE_LAYERS.street;
@@ -137,17 +140,23 @@ export default function CrossBorderLogisticsMap({
     mapRef.current = map;
 
     const ro = typeof ResizeObserver !== 'undefined'
-      ? new ResizeObserver(() => { map.invalidateSize(); })
+      ? new ResizeObserver(() => {
+          try {
+            if (mapRef.current && mapRef.current._loaded && mapRef.current._mapPane && containerRef.current?.isConnected) {
+              mapRef.current.invalidateSize(false);
+            }
+          } catch {}
+        })
       : null;
     if (ro && containerRef.current) ro.observe(containerRef.current);
 
     return () => {
       if (ro) ro.disconnect();
-      map.remove();
       mapRef.current = null;
       tileLayerRef.current = null;
       overlayGroupRef.current = null;
       markersRef.current = {};
+      try { map.stop(); map.remove(); } catch {}
     };
   }, []);
 
@@ -240,24 +249,32 @@ export default function CrossBorderLogisticsMap({
     });
 
     const bounds = L.latLngBounds(validPoints.map((p) => [p.lat, p.lng]));
-    map.fitBounds(bounds, { padding: [38, 38], maxZoom: 7 });
+    try {
+      if (map._loaded && map._mapPane && containerRef.current?.isConnected) {
+        map.fitBounds(bounds, { padding: [38, 38], maxZoom: 7, animate: false });
+      }
+    } catch {}
   }, [validPoints]);
 
   // Smooth pan + open popup when selectedOrder changes via sidebar cards
   useEffect(() => {
     const marker = markersRef.current[selectedOrder];
     const map = mapRef.current;
-    if (marker && map) {
-      const ll = marker.getLatLng();
-      map.panTo(ll, { animate: true, duration: 0.45 });
+    if (marker && map && map._loaded && map._mapPane && containerRef.current?.isConnected) {
+      try {
+        const ll = marker.getLatLng();
+        map.panTo(ll, { animate: false });
+      } catch {}
     }
   }, [selectedOrder]);
 
   function handleResetBounds() {
     const map = mapRef.current;
-    if (!map || !validPoints.length) return;
-    const bounds = L.latLngBounds(validPoints.map((p) => [p.lat, p.lng]));
-    map.fitBounds(bounds, { padding: [38, 38], maxZoom: 7 });
+    if (!map || !validPoints.length || !map._loaded || !map._mapPane) return;
+    try {
+      const bounds = L.latLngBounds(validPoints.map((p) => [p.lat, p.lng]));
+      map.fitBounds(bounds, { padding: [38, 38], maxZoom: 7, animate: false });
+    } catch {}
   }
 
   return (
