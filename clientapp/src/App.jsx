@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import Topbar, { TOP_TABS } from './components/Topbar';
-import Sidebar from './components/Sidebar';
+import { TOP_TABS } from './components/Topbar';
 import CommandPalette from './components/CommandPalette';
 import PrivacyModal from './components/PrivacyModal';
 import Tt78XmlPreviewModal from './components/Tt78XmlPreviewModal';
@@ -16,7 +15,15 @@ import FinancePipelinePage from './pages/FinancePipelinePage';
 import { WorkflowDetailPage, FinanceDealDetailPage } from './pages/OpsDetailPages';
 import { api } from './api/client';
 import './vinacore-ui/styles/vinacore-responsive.css';
-import { VinaCopilotDrawer, VinaPageExportProvider, VinaRowDetailHost, useVinaPageExportContext } from './vinacore-ui';
+import {
+  VinaCopilotDrawer,
+  VinaLanguageSwitcher,
+  VinaNotifBell,
+  VinaPageExportProvider,
+  VinaRowDetailHost,
+  useVinaPageExportContext
+} from './vinacore-ui';
+import { VinaSkyTopbar } from './vinacore-ui/components/VinaSkyTopbar.jsx';
 
 const GUEST_SESSION = { authenticated: false, email: null, displayName: null, role: null, authProvider: null };
 
@@ -459,6 +466,26 @@ function AppContent() {
     }
   ]), [kpis, isAdmin]);
 
+  const skyGroups = useMemo(() => (
+    visibleTopTabs.map((t) => ({
+      id: t.id,
+      label: t.label,
+      items: (subMenus[t.id]?.items || []).map((item) => ({
+        id: `${t.id}:${item.id}`,
+        tabId: t.id,
+        subId: item.id,
+        label: item.label,
+        badge: item.count
+      }))
+    }))
+  ), [visibleTopTabs, subMenus]);
+
+  const ssoAuthority = ssoSession?.ssoAuthority || 'https://minisso-pw2f.onrender.com';
+  const ssoRegisterUrl = ssoSession?.ssoRegisterUrl || `${ssoAuthority}/register` || SSO_REGISTER_URL;
+  const displayUser = session?.tenant || ssoSession?.tenant
+    ? `[${session?.tenant || ssoSession?.tenant}] ${session?.displayName || ssoSession?.name || session?.email || 'Admin'}`
+    : (session?.displayName || session?.email || 'Admin');
+
   const ssoLoginUrl = `${session?.ssoLoginUrl || ssoSession?.ssoLoginUrl || '/api/auth/sso/login'}?returnTo=${encodeURIComponent(window.location.pathname + window.location.search + window.location.hash)}`;
   const startSsoLogin = () => { window.location.assign(ssoLoginUrl); };
 
@@ -524,53 +551,85 @@ function AppContent() {
   }
 
   return (
-    <div className="ops-shell">
+    <div className="vsky-shell">
       <VinaRowDetailHost />
-      <Topbar
-        activeTabLabel={activeTabLabel}
-        activeSubLabel={activeSubLabel}
-        onSelectTab={(tab) => handleSelectTab(tab)}
-        onOpenCmd={() => setCmdOpen(true)}
-        dbProvider={health.provider}
-        isAdmin={isAdmin}
-        session={session}
-        ssoSession={ssoSession}
-        onStartSsoLogin={startSsoLogin}
-        onOpenPrivacy={() => setPrivacyOpen(true)}
-        onLogout={handleLogout}
-        onToggleMobileMenu={() => setMobileNavOpen((v) => !v)}
-        sidebarCollapsed={sidebarCollapsed}
-        onToggleSidebar={() => setSidebarCollapsed((c) => !c)}
+      <VinaSkyTopbar
+        brandName="PersonalOps Hub"
+        brandMark="PO"
+        showAppSwitcher={true}
+        onBrandClick={() => handleSelectTab(isAdmin ? 'dashboard' : 'sourcing')}
+        groups={skyGroups}
+        activeKey={`${activeTab}:${subView}`}
+        onNavigate={(it) => handleSelectTab(it.tabId, it.subId)}
+        rightSlot={
+          <>
+            <VinaNotifBell />
+            <VinaLanguageSwitcher />
+            <button
+              type="button"
+              className="vsky-ops-btn"
+              onClick={() => setCmdOpen(true)}
+              title="Mở bảng lệnh nhanh (Ctrl+K)"
+              aria-label="Tìm nhanh"
+            >
+              <Icon name="search" size={14} />
+              <span className="ops-top-btn-label">Tìm nhanh</span>
+              <span className="vsky-ops-kbd">Ctrl+K</span>
+            </button>
+            <button
+              type="button"
+              className="vsky-ops-btn"
+              onClick={() => setPrivacyOpen(true)}
+              title="Quản lý Riêng tư & Đồng thuận NĐ 13/2023/NĐ-CP"
+              aria-label="Riêng tư NĐ 13"
+            >
+              <Icon name="shieldCheck" size={14} />
+              <span className="ops-top-btn-label">NĐ 13</span>
+            </button>
+            {isAdmin ? (
+              <>
+                <span className="vsky-ops-pill" title={`Đang đăng nhập (${session?.authProvider || 'Admin'})`}>
+                  <Icon name="shieldCheck" size={13} />
+                  <span className="vsky-ops-user">{displayUser}</span>
+                </span>
+                <button
+                  type="button"
+                  className="vsky-ops-btn"
+                  onClick={handleLogout}
+                  title="Đăng xuất tài khoản quản trị"
+                  aria-label="Đăng xuất"
+                >
+                  <Icon name="logOut" size={14} />
+                  <span className="ops-top-btn-label">Đăng xuất</span>
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className="vsky-ops-btn primary"
+                  onClick={startSsoLogin}
+                  title="Đăng nhập tập trung qua MiniSSO (OAuth2/OIDC)"
+                >
+                  <Icon name="shieldCheck" size={14} />
+                  <span>Đăng nhập MiniSSO</span>
+                </button>
+                <a
+                  className="vsky-ops-btn"
+                  href={ssoRegisterUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  <span>Đăng ký</span>
+                </a>
+              </>
+            )}
+          </>
+        }
       />
 
-      {mobileNavOpen && (
-        <div
-          className="mobile-nav-backdrop"
-          onClick={() => setMobileNavOpen(false)}
-          aria-hidden="true"
-        />
-      )}
-
-      <div className="ops-body">
-        <Sidebar
-          title="Các bước vận hành"
-          items={activeMenu.items}
-          tierGroups={tierGroups}
-          activeSub={subView}
-          onSelectSub={setSubView}
-          onSelectTierItem={(item) => handleSelectTab(item.tab, item.sub)}
-          collapsed={sidebarCollapsed}
-          onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
-          footerText={health.provider === 'PostgreSQL (Neon)' ? 'Neon Postgres' : 'SQLite Local'}
-          mobileOpen={mobileNavOpen}
-          onCloseMobile={() => setMobileNavOpen(false)}
-          topTabs={visibleTopTabs}
-          activeTab={activeTab}
-          onSelectTab={(tab) => handleSelectTab(tab)}
-        />
-
-        <main className="ops-main">
-          <div className="ops-subbar">
+      <main className="vsky-main">
+        <div className="ops-subbar">
             <div className="breadcrumb">
               <span>{activeTabLabel}</span>
               <span>/</span>
@@ -702,8 +761,7 @@ function AppContent() {
               </>
             )}
           </div>
-        </main>
-      </div>
+      </main>
 
       <CommandPalette
         open={cmdOpen}

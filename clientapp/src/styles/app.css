@@ -7,7 +7,7 @@
   --brand-border: #a7f3d0;
   --accent: #059669;
 
-  --bg: #f6f8fb;
+  --bg: #f3f6f5;
   --surface: #ffffff;
   --surface-subtle: #f8fafc;
   --text: #0f172a;
@@ -194,15 +194,43 @@ body {
   display: flex; align-items: center; justify-content: space-between; gap: 6px;
 }
 
-/* ── Main Workspace ──────────────────────────────────────────────────────── */
-.ops-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+/* ── Main Workspace (Full-Width 100% under VinaSkyTopbar) ────────────────── */
+.ops-main { flex: 1; min-width: 0; display: flex; flex-direction: column; width: 100%; }
 .ops-subbar {
-  background: #fff; border-bottom: 1px solid var(--border); padding: 10px 22px;
+  background: #fff; border: 1px solid var(--border); border-radius: 12px; padding: 10px 16px;
+  margin-bottom: 14px;
   display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  box-shadow: var(--shadow-xs);
 }
 .breadcrumb { display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--text-muted); }
 .breadcrumb strong { color: var(--text); font-weight: 700; font-size: 14.5px; }
-.content-body { padding: 18px 22px 36px; max-width: 1580px; width: 100%; margin: 0 auto; }
+.content-body { padding: 0 0 28px; max-width: 100%; width: 100%; margin: 0; }
+
+.vsky-ops-pill {
+  display: inline-flex; align-items: center; gap: 5px; height: 33px; padding: 0 10px;
+  border-radius: 9px; border: 1px solid var(--brand-border);
+  background: var(--brand-soft); color: var(--brand);
+  font-size: 11.8px; font-weight: 700; white-space: nowrap; max-width: 210px;
+}
+.vsky-ops-user { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vsky-ops-btn {
+  display: inline-flex; align-items: center; gap: 5px; height: 33px; padding: 0 10px;
+  border-radius: 9px; border: 1px solid rgba(15, 23, 42, 0.12);
+  background: #ffffff; color: #1e293b;
+  font-family: inherit; font-size: 12px; font-weight: 600;
+  cursor: pointer; white-space: nowrap; text-decoration: none;
+  transition: background .14s, border-color .14s, color .14s;
+}
+.vsky-ops-btn:hover { background: var(--brand-soft); border-color: var(--brand-border); color: var(--brand); }
+.vsky-ops-btn.primary { background: var(--brand); border-color: var(--brand); color: #ffffff; }
+.vsky-ops-btn.primary:hover { background: var(--brand-hover); border-color: var(--brand-hover); color: #ffffff; }
+.vsky-ops-kbd {
+  font-family: 'JetBrains Mono', monospace; font-size: 10px; padding: 1px 5px;
+  border-radius: 4px; background: #f1f5f9; color: #475569; border: 1px solid #e2e8f0;
+}
+@media (max-width: 900px) {
+  .vsky-ops-kbd, .vsky-ops-pill { display: none; }
+}
 
 .view-header {
   display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
