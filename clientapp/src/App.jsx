@@ -402,20 +402,47 @@ function AppContent() {
     }
   ]), [kpis, isAdmin]);
 
-  const ssoLoginUrl = `${session?.ssoLoginUrl || ssoSession?.ssoLoginUrl || '/api/auth/sso/login'}?returnTo=${encodeURIComponent(window.location.pathname + window.location.search)}`;
+  const ssoLoginUrl = `${session?.ssoLoginUrl || ssoSession?.ssoLoginUrl || '/api/auth/sso/login'}?returnTo=${encodeURIComponent(window.location.pathname + window.location.search + window.location.hash)}`;
   const startSsoLogin = () => { window.location.assign(ssoLoginUrl); };
 
   const showExport = EXPORT_SUBVIEWS.has(subView)
     && Boolean(exportConfig?.onExportExcel || exportConfig?.onExportPdf);
   const showTt78 = TT78_SUBVIEWS.has(subView);
 
+  const ssoRetrying = Boolean(
+    ssoError &&
+      (() => {
+        try {
+          return sessionStorage.getItem('vc_sso_retried') !== '1';
+        } catch {
+          return false;
+        }
+      })()
+  );
+
   useEffect(() => {
-    if (authChecked && !session?.authenticated && !ssoError) {
-      window.location.assign(ssoLoginUrl);
+    if (session?.authenticated) {
+      try { sessionStorage.removeItem('vc_sso_retried'); } catch {}
+      return;
     }
+    if (!authChecked) return;
+    if (!ssoError) {
+      window.location.assign(ssoLoginUrl);
+      return;
+    }
+    try {
+      if (sessionStorage.getItem('vc_sso_retried') !== '1') {
+        const t = setTimeout(() => {
+          try { sessionStorage.setItem('vc_sso_retried', '1'); } catch {}
+          window.location.assign(ssoLoginUrl);
+        }, 1200);
+        return () => clearTimeout(t);
+      }
+    } catch {}
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authChecked, session?.authenticated, ssoError]);
 
-  if (!authChecked || (!session?.authenticated && !ssoError)) {
+  if (!authChecked || (!session?.authenticated && (!ssoError || ssoRetrying))) {
     return (
       <div style={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', background: '#0f172a', color: '#e2e8f0', padding: 20, textAlign: 'center' }}>
         <div>Đang đồng bộ phiên đăng nhập tập trung MiniSSO...</div>
@@ -432,8 +459,7 @@ function AppContent() {
             Đăng nhập MiniSSO chưa hoàn tất ({ssoError}). Vui lòng thử lại.
           </p>
           <div className="row" style={{ justifyContent: 'center' }}>
-            <button type="button" className="btn" onClick={startSsoLogin}>Đăng nhập tập trung qua MiniSSO</button>
-            <a className="btn ghost" href={SSO_REGISTER_URL} target="_blank" rel="noreferrer">Đăng ký tài khoản mới</a>
+            <button type="button" className="btn" onClick={startSsoLogin}>Đăng nhập qua MiniSSO</button>
           </div>
         </div>
       </div>
