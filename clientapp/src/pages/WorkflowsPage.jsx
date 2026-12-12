@@ -24,7 +24,7 @@ const DEFAULT_NEW_WF = {
   ], null, 2)
 };
 
-export default function WorkflowsPage({ subView, notify, onAnyChange }) {
+export default function WorkflowsPage({ subView, notify, onAnyChange, onOpenWorkflow }) {
   const [workflows, setWorkflows] = useState([]);
   const [wfLogs, setWfLogs] = useState([]);
   const [products, setProducts] = useState([]);
@@ -409,7 +409,7 @@ export default function WorkflowsPage({ subView, notify, onAnyChange }) {
                 <span>Studio Workflow TMĐT ({workflows.length} Pipeline)</span>
               </h1>
               <p className="view-subtitle">
-                Thiết kế &amp; thực thi tuần tự từng bước luồng tự động hóa TMĐT. Nhấn vào từng thẻ Pipeline để mở Inspector Drawer.
+                Thiết kế &amp; thực thi tuần tự từng bước luồng tự động hóa TMĐT. Nhấn vào từng thẻ Pipeline để mở Không gian Workflow Builder toàn trang.
               </p>
             </div>
             <div className="row">
@@ -456,8 +456,8 @@ export default function WorkflowsPage({ subView, notify, onAnyChange }) {
               <div
                 key={wf.id}
                 className="wf-card"
-                onClick={() => setSelectedWf(wf)}
-                title="Nhấn để mở Pipeline Inspector Drawer"
+                onClick={() => (onOpenWorkflow ? onOpenWorkflow(wf) : setSelectedWf(wf))}
+                title="Nhấn để mở Multi-Step Workflow Builder toàn trang"
               >
                 <div className="row" style={{ justifyContent: 'space-between', marginBottom: 6 }}>
                   <div style={{ minWidth: 0, flex: 1 }}>
@@ -480,6 +480,9 @@ export default function WorkflowsPage({ subView, notify, onAnyChange }) {
                     >
                       <Icon name="play" size={13} />
                       <span>{executingId === wf.id ? 'Đang chạy...' : 'Chạy thử Workflow'}</span>
+                    </button>
+                    <button type="button" className="btn ghost sm" onClick={() => (onOpenWorkflow ? onOpenWorkflow(wf) : setSelectedWf(wf))}>
+                      Mở Builder ›
                     </button>
                     <button type="button" className="btn ghost sm" onClick={() => handleToggleWorkflow(wf)}>
                       {wf.isEnabled ? 'Tắt' : 'Bật'}

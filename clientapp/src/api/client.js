@@ -205,6 +205,7 @@ export const api = {
   getWorkflows: (q = '') => request(`/api/v1/workflows?q=${encodeURIComponent(q)}`),
   getWorkflowLogs: (limit = 30) => request(`/api/v1/workflows/logs?limit=${limit}`),
   createWorkflow: (body) => request('/api/v1/workflows', { method: 'POST', body: JSON.stringify(body) }),
+  updateWorkflow: (id, body) => request(`/api/v1/workflows/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
   toggleWorkflow: (id) => request(`/api/v1/workflows/${id}/toggle`, { method: 'POST' }),
   executeWorkflow: (id) => request(`/api/v1/workflows/${id}/execute`, { method: 'POST' }),
 

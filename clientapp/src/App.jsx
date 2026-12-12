@@ -13,6 +13,7 @@ import WorkflowsPage from './pages/WorkflowsPage';
 import SuppliersSourcingPage from './pages/SuppliersSourcingPage';
 import UtilitiesPage from './pages/UtilitiesPage';
 import FinancePipelinePage from './pages/FinancePipelinePage';
+import { WorkflowDetailPage, FinanceDealDetailPage } from './pages/OpsDetailPages';
 import { api } from './api/client';
 import './vinacore-ui/styles/vinacore-responsive.css';
 import { VinaCopilotDrawer, VinaPageExportProvider, VinaRowDetailHost, useVinaPageExportContext } from './vinacore-ui';
@@ -25,16 +26,35 @@ const EXPORT_SUBVIEWS = new Set([
   'cashflow-bi', 'contract-pipeline', 'alert-rules',
   'scheduler', 'logs',
   'job-radar', 'email-campaigns', 'contacts-templates',
-  'orders', 'wf-logs', 'sku-profit'
+  'orders', 'wf-logs', 'sku-profit', 'studio'
 ]);
 const TT78_SUBVIEWS = new Set(['pnl-ledger', 'orders']);
 const SSO_REGISTER_URL = 'https://minisso-pw2f.onrender.com/register';
 
+function parseDetailRoute(pathname = '') {
+  const wfMatch = /^\/workflows\/([^/?#]+)/i.exec(pathname);
+  if (wfMatch) return { kind: 'workflow', code: decodeURIComponent(wfMatch[1]) };
+  const dealMatch = /^\/finance\/deals\/([^/?#]+)/i.exec(pathname);
+  if (dealMatch) return { kind: 'deal', id: decodeURIComponent(dealMatch[1]) };
+  return null;
+}
+
 function AppContent() {
   const { exportConfig } = useVinaPageExportContext();
   const [exportBusy, setExportBusy] = useState('');
-  const [activeTab, setActiveTab] = useState('sourcing');
-  const [subView, setSubView] = useState('suppliers');
+  const [detailRoute, setDetailRoute] = useState(() => parseDetailRoute(typeof window !== 'undefined' ? window.location.pathname : ''));
+  const [activeTab, setActiveTab] = useState(() => {
+    const r = parseDetailRoute(typeof window !== 'undefined' ? window.location.pathname : '');
+    if (r?.kind === 'workflow') return 'workflows';
+    if (r?.kind === 'deal') return 'finance';
+    return 'sourcing';
+  });
+  const [subView, setSubView] = useState(() => {
+    const r = parseDetailRoute(typeof window !== 'undefined' ? window.location.pathname : '');
+    if (r?.kind === 'workflow') return 'studio';
+    if (r?.kind === 'deal') return 'contract-pipeline';
+    return 'suppliers';
+  });
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [ssoError, setSsoError] = useState(() => {
@@ -198,10 +218,23 @@ function AppContent() {
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('ops:unauthorized', onUnauthorized);
     window.addEventListener('personalops:open-ai-video', onOpenAiVideoEvent);
+    function onPopState() {
+      const next = parseDetailRoute(window.location.pathname);
+      setDetailRoute(next);
+      if (next?.kind === 'workflow') {
+        setActiveTab('workflows');
+        setSubView('studio');
+      } else if (next?.kind === 'deal') {
+        setActiveTab('finance');
+        setSubView('contract-pipeline');
+      }
+    }
+    window.addEventListener('popstate', onPopState);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('ops:unauthorized', onUnauthorized);
       window.removeEventListener('personalops:open-ai-video', onOpenAiVideoEvent);
+      window.removeEventListener('popstate', onPopState);
     };
   }, [handleOpenAiVideo]);
 
@@ -269,9 +302,29 @@ function AppContent() {
     }
   }), [kpis]);
 
+  function navigateDetail(path) {
+    const next = parseDetailRoute(path);
+    setMobileNavOpen(false);
+    setDetailRoute(next);
+    if (next?.kind === 'workflow') {
+      setActiveTab('workflows');
+      setSubView('studio');
+    } else if (next?.kind === 'deal') {
+      setActiveTab('finance');
+      setSubView('contract-pipeline');
+    }
+    if (typeof window !== 'undefined' && window.location.pathname !== path) {
+      window.history.pushState({}, '', path);
+    }
+  }
+
   function handleSelectTab(tabId, targetSub) {
     setMobileNavOpen(false);
     if (!isAdmin) return;
+    setDetailRoute(null);
+    if (typeof window !== 'undefined' && window.location.pathname !== '/') {
+      window.history.pushState({}, '', '/');
+    }
     setActiveTab(tabId);
     const defaultSub = subMenus[tabId]?.items[0]?.id || 'suppliers';
     setSubView(targetSub || defaultSub);
@@ -359,7 +412,11 @@ function AppContent() {
   );
   const activeMenu = subMenus[activeTab] || subMenus.sourcing;
   const activeTabLabel = TOP_TABS.find((t) => t.id === activeTab)?.label || 'Nguồn hàng 1688';
-  const activeSubLabel = activeMenu.items.find((i) => i.id === subView)?.label || activeMenu.items[0]?.label;
+  const activeSubLabel = detailRoute?.kind === 'workflow'
+    ? `Workflow ${detailRoute.code}`
+    : detailRoute?.kind === 'deal'
+      ? `Hợp đồng #${detailRoute.id}`
+      : (activeMenu.items.find((i) => i.id === subView)?.label || activeMenu.items[0]?.label);
 
   const tierGroups = useMemo(() => ([
     {
@@ -566,6 +623,22 @@ function AppContent() {
           <div className="content-body">
             {(
               <>
+                {isAdmin && detailRoute?.kind === 'workflow' ? (
+                  <WorkflowDetailPage
+                    workflowCode={detailRoute.code}
+                    onBack={() => handleSelectTab('workflows', 'studio')}
+                    notify={notify}
+                    onAnyChange={() => refreshDashboard(true)}
+                  />
+                ) : isAdmin && detailRoute?.kind === 'deal' ? (
+                  <FinanceDealDetailPage
+                    dealId={detailRoute.id}
+                    onBack={() => handleSelectTab('finance', 'contract-pipeline')}
+                    notify={notify}
+                    onAnyChange={() => refreshDashboard(true)}
+                  />
+                ) : (
+                  <>
                 {isAdmin && activeTab === 'dashboard' && (
                   <DashboardPage
                     subView={subView}
@@ -580,6 +653,7 @@ function AppContent() {
                     subView={subView}
                     notify={notify}
                     onAnyChange={() => refreshDashboard(true)}
+                    onOpenDeal={(d) => navigateDetail(`/finance/deals/${encodeURIComponent(d.id)}`)}
                   />
                 )}
                 {isAdmin && activeTab === 'jobs' && (
@@ -601,6 +675,7 @@ function AppContent() {
                     subView={subView}
                     notify={notify}
                     onAnyChange={() => refreshDashboard(true)}
+                    onOpenWorkflow={(wf) => navigateDetail(`/workflows/${encodeURIComponent(wf.code || wf.id)}`)}
                   />
                 )}
                 {activeTab === 'sourcing' && (
@@ -621,6 +696,8 @@ function AppContent() {
                     subView={subView}
                     notify={notify}
                   />
+                )}
+                  </>
                 )}
               </>
             )}

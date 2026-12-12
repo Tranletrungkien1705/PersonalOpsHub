@@ -158,7 +158,7 @@ function MonthlyCashflowSvgChart({ series = [] }) {
   );
 }
 
-export default function FinancePipelinePage({ subView, notify, onAnyChange }) {
+export default function FinancePipelinePage({ subView, notify, onAnyChange, onOpenDeal }) {
   const [biReport, setBiReport] = useState(null);
   const [cfData, setCfData] = useState({ items: [], totalCount: 0, page: 1, pageSize: 15 });
   const [cfFilters, setCfFilters] = useState({ q: '', entryType: 'Tất cả', sourceCategory: 'Tất cả', page: 1, pageSize: 15 });
@@ -735,7 +735,7 @@ export default function FinancePipelinePage({ subView, notify, onAnyChange }) {
 
             <div style={{ border: '1px solid var(--border)', borderRadius: 'var(--radius)', overflow: 'hidden', background: '#fff' }}>
               <div className="table-wrap" style={{ border: 'none', borderRadius: 0 }}>
-                <table>
+                <table data-no-row-detail="true">
                   <thead>
                     <tr>
                       <th>Mã HĐ &amp; Dự án</th>
@@ -750,9 +750,15 @@ export default function FinancePipelinePage({ subView, notify, onAnyChange }) {
                   </thead>
                   <tbody>
                     {(dealsData.items || []).map((d) => (
-                      <tr key={d.id}>
+                      <tr
+                        key={d.id}
+                        className="row-clickable"
+                        data-no-row-detail="true"
+                        onClick={() => onOpenDeal && onOpenDeal(d)}
+                        title="Nhấn để mở Không gian Hợp đồng & Quỹ Thuế toàn trang"
+                      >
                         <td>
-                          <div style={{ fontWeight: 700 }}>{d.projectTitle}</div>
+                          <div style={{ fontWeight: 700, color: 'var(--brand)' }}>{d.projectTitle}</div>
                           <div className="mono muted" style={{ fontSize: 11 }}>{d.dealCode} · {d.platformSource}</div>
                         </td>
                         <td>{d.clientName}</td>
@@ -767,7 +773,7 @@ export default function FinancePipelinePage({ subView, notify, onAnyChange }) {
                           {d.invoiceNumber && <div className="mono muted" style={{ fontSize: 11 }}>{d.invoiceNumber}</div>}
                         </td>
                         <td className="right mono muted">{fmtMoney(d.taxReserve7PctVnd)}</td>
-                        <td>
+                        <td onClick={(e) => e.stopPropagation()}>
                           <select
                             aria-label={`Chặng ${d.dealCode}`}
                             value={d.pipelineStage}
@@ -777,8 +783,15 @@ export default function FinancePipelinePage({ subView, notify, onAnyChange }) {
                             {PIPELINE_STAGES.map((s) => <option key={s.code} value={s.code}>{s.code}</option>)}
                           </select>
                         </td>
-                        <td className="right">
+                        <td className="right" onClick={(e) => e.stopPropagation()}>
                           <div className="row" style={{ justifyContent: 'flex-end' }}>
+                            <button
+                              type="button"
+                              className="btn ghost xs"
+                              onClick={() => onOpenDeal && onOpenDeal(d)}
+                            >
+                              Chi tiết ›
+                            </button>
                             <button
                               type="button"
                               className="btn gray xs"
