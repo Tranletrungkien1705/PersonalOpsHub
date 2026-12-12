@@ -77,6 +77,7 @@ public static class DbUtil
     {
         await db.Database.EnsureCreatedAsync();
 
+        await VinaCore.Data.VinaEfSchemaHealer.EnsureSchemaAsync(db);
         if (db.Database.IsSqlite())
         {
             await db.Database.ExecuteSqlRawAsync("PRAGMA journal_mode=WAL;");
