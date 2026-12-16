@@ -294,7 +294,100 @@ CREATE TABLE IF NOT EXISTS ""OpsAlertRules"" (
     ""Description"" TEXT NOT NULL DEFAULT '',
     ""CreatedAtUtc"" TEXT NOT NULL
 );
-CREATE UNIQUE INDEX IF NOT EXISTS ""IX_OpsAlertRules_RuleCode"" ON ""OpsAlertRules"" (""RuleCode"");");
+CREATE UNIQUE INDEX IF NOT EXISTS ""IX_OpsAlertRules_RuleCode"" ON ""OpsAlertRules"" (""RuleCode"");
+
+CREATE TABLE IF NOT EXISTS ""B2bLeads"" (
+    ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_B2bLeads"" PRIMARY KEY AUTOINCREMENT,
+    ""CompanyName"" TEXT NOT NULL,
+    ""TaxCode"" TEXT NOT NULL DEFAULT '',
+    ""Industry"" TEXT NOT NULL DEFAULT 'Thương mại & Dịch vụ B2B',
+    ""Province"" TEXT NOT NULL DEFAULT 'Hà Nội',
+    ""Address"" TEXT NOT NULL DEFAULT '',
+    ""Website"" TEXT NOT NULL DEFAULT '',
+    ""PublicEmail"" TEXT NOT NULL DEFAULT '',
+    ""PublicHotline"" TEXT NOT NULL DEFAULT '',
+    ""CompanySize"" TEXT NOT NULL DEFAULT 'SME 10-50',
+    ""Source"" TEXT NOT NULL DEFAULT 'Danh bạ DN B2B',
+    ""AiScore"" INTEGER NOT NULL DEFAULT 0,
+    ""Tier"" TEXT NOT NULL DEFAULT 'Warm',
+    ""DigitalGapsJson"" TEXT NOT NULL DEFAULT '[]',
+    ""RecommendedAppsJson"" TEXT NOT NULL DEFAULT '[]',
+    ""EstimatedDealVnd"" NUMERIC NOT NULL DEFAULT 0,
+    ""PitchAngle"" TEXT NOT NULL DEFAULT '',
+    ""Stage"" TEXT NOT NULL DEFAULT 'new',
+    ""Notes"" TEXT NOT NULL DEFAULT '',
+    ""SyncedToCrm"" INTEGER NOT NULL DEFAULT 0,
+    ""SyncedCrmTarget"" TEXT NOT NULL DEFAULT '',
+    ""LastContactedAt"" TEXT NULL,
+    ""CreatedAt"" TEXT NOT NULL,
+    ""UpdatedAt"" TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ""IX_B2bLeads_TaxCode"" ON ""B2bLeads"" (""TaxCode"");
+CREATE INDEX IF NOT EXISTS ""IX_B2bLeads_Industry"" ON ""B2bLeads"" (""Industry"");
+CREATE INDEX IF NOT EXISTS ""IX_B2bLeads_Stage"" ON ""B2bLeads"" (""Stage"");
+CREATE INDEX IF NOT EXISTS ""IX_B2bLeads_Tier"" ON ""B2bLeads"" (""Tier"");
+CREATE INDEX IF NOT EXISTS ""IX_B2bLeads_AiScore"" ON ""B2bLeads"" (""AiScore"");
+
+CREATE TABLE IF NOT EXISTS ""B2bOutreachLogs"" (
+    ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_B2bOutreachLogs"" PRIMARY KEY AUTOINCREMENT,
+    ""LeadId"" INTEGER NOT NULL,
+    ""Channel"" TEXT NOT NULL DEFAULT 'BrevoEmail',
+    ""Subject"" TEXT NOT NULL DEFAULT '',
+    ""BodyPreview"" TEXT NOT NULL DEFAULT '',
+    ""Status"" TEXT NOT NULL DEFAULT 'Simulated',
+    ""ExternalRef"" TEXT NOT NULL DEFAULT '',
+    ""CreatedAt"" TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ""IX_B2bOutreachLogs_LeadId"" ON ""B2bOutreachLogs"" (""LeadId"");
+CREATE INDEX IF NOT EXISTS ""IX_B2bOutreachLogs_Channel"" ON ""B2bOutreachLogs"" (""Channel"");
+CREATE INDEX IF NOT EXISTS ""IX_B2bOutreachLogs_CreatedAt"" ON ""B2bOutreachLogs"" (""CreatedAt"");
+
+CREATE TABLE IF NOT EXISTS ""CloudInfraProviders"" (
+    ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_CloudInfraProviders"" PRIMARY KEY AUTOINCREMENT,
+    ""Name"" TEXT NOT NULL,
+    ""Category"" TEXT NOT NULL DEFAULT 'Backend/Container',
+    ""WebsiteUrl"" TEXT NOT NULL DEFAULT '',
+    ""PricingTier"" TEXT NOT NULL DEFAULT 'Free 100%',
+    ""FreeQuotaSummary"" TEXT NOT NULL DEFAULT '',
+    ""RamCpuLimit"" TEXT NOT NULL DEFAULT '',
+    ""SleepColdStart"" TEXT NOT NULL DEFAULT 'Không ngủ',
+    ""RequiresCard"" INTEGER NOT NULL DEFAULT 0,
+    ""BestForStack"" TEXT NOT NULL DEFAULT '',
+    ""MonthlyCostUsd"" NUMERIC NOT NULL DEFAULT 0,
+    ""Rating"" INTEGER NOT NULL DEFAULT 4,
+    ""IsUserAdded"" INTEGER NOT NULL DEFAULT 0,
+    ""IsNewLaunch"" INTEGER NOT NULL DEFAULT 0,
+    ""IsPinned"" INTEGER NOT NULL DEFAULT 0,
+    ""Notes"" TEXT NOT NULL DEFAULT '',
+    ""CreatedAt"" TEXT NOT NULL,
+    ""UpdatedAt"" TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ""IX_CloudInfraProviders_Category"" ON ""CloudInfraProviders"" (""Category"");
+CREATE INDEX IF NOT EXISTS ""IX_CloudInfraProviders_PricingTier"" ON ""CloudInfraProviders"" (""PricingTier"");
+CREATE INDEX IF NOT EXISTS ""IX_CloudInfraProviders_IsPinned"" ON ""CloudInfraProviders"" (""IsPinned"");
+CREATE INDEX IF NOT EXISTS ""IX_CloudInfraProviders_IsNewLaunch"" ON ""CloudInfraProviders"" (""IsNewLaunch"");
+
+CREATE TABLE IF NOT EXISTS ""HotWebAppItems"" (
+    ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_HotWebAppItems"" PRIMARY KEY AUTOINCREMENT,
+    ""Name"" TEXT NOT NULL,
+    ""RepoFullName"" TEXT NOT NULL DEFAULT '',
+    ""LiveUrl"" TEXT NOT NULL DEFAULT '',
+    ""Category"" TEXT NOT NULL DEFAULT 'UI/UX Admin',
+    ""Stars"" INTEGER NOT NULL DEFAULT 0,
+    ""TechStack"" TEXT NOT NULL DEFAULT '',
+    ""SmoothnessLogic"" TEXT NOT NULL DEFAULT '',
+    ""ApplyToVinaCoreApps"" TEXT NOT NULL DEFAULT '',
+    ""Source"" TEXT NOT NULL DEFAULT 'VinaCore Radar',
+    ""Status"" TEXT NOT NULL DEFAULT 'watching',
+    ""IsBookmarked"" INTEGER NOT NULL DEFAULT 0,
+    ""Notes"" TEXT NOT NULL DEFAULT '',
+    ""DiscoveredAt"" TEXT NOT NULL,
+    ""UpdatedAt"" TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ""IX_HotWebAppItems_Category"" ON ""HotWebAppItems"" (""Category"");
+CREATE INDEX IF NOT EXISTS ""IX_HotWebAppItems_Status"" ON ""HotWebAppItems"" (""Status"");
+CREATE INDEX IF NOT EXISTS ""IX_HotWebAppItems_IsBookmarked"" ON ""HotWebAppItems"" (""IsBookmarked"");
+CREATE INDEX IF NOT EXISTS ""IX_HotWebAppItems_Stars"" ON ""HotWebAppItems"" (""Stars"");");
         }
         else if (db.Database.IsNpgsql())
         {
@@ -507,7 +600,100 @@ CREATE TABLE IF NOT EXISTS ""OpsAlertRules"" (
     ""Description"" character varying(500) NOT NULL DEFAULT '',
     ""CreatedAtUtc"" timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP
 );",
-                "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_OpsAlertRules_RuleCode\" ON \"OpsAlertRules\" (\"RuleCode\");"
+                "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_OpsAlertRules_RuleCode\" ON \"OpsAlertRules\" (\"RuleCode\");",
+                @"
+CREATE TABLE IF NOT EXISTS ""B2bLeads"" (
+    ""Id"" integer GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    ""CompanyName"" character varying(240) NOT NULL,
+    ""TaxCode"" character varying(32) NOT NULL DEFAULT '',
+    ""Industry"" character varying(100) NOT NULL DEFAULT 'Thương mại & Dịch vụ B2B',
+    ""Province"" character varying(80) NOT NULL DEFAULT 'Hà Nội',
+    ""Address"" character varying(360) NOT NULL DEFAULT '',
+    ""Website"" character varying(260) NOT NULL DEFAULT '',
+    ""PublicEmail"" character varying(180) NOT NULL DEFAULT '',
+    ""PublicHotline"" character varying(40) NOT NULL DEFAULT '',
+    ""CompanySize"" character varying(40) NOT NULL DEFAULT 'SME 10-50',
+    ""Source"" character varying(80) NOT NULL DEFAULT 'Danh bạ DN B2B',
+    ""AiScore"" integer NOT NULL DEFAULT 0,
+    ""Tier"" character varying(16) NOT NULL DEFAULT 'Warm',
+    ""DigitalGapsJson"" text NOT NULL DEFAULT '[]',
+    ""RecommendedAppsJson"" text NOT NULL DEFAULT '[]',
+    ""EstimatedDealVnd"" numeric(18,2) NOT NULL DEFAULT 0,
+    ""PitchAngle"" character varying(1000) NOT NULL DEFAULT '',
+    ""Stage"" character varying(32) NOT NULL DEFAULT 'new',
+    ""Notes"" character varying(1200) NOT NULL DEFAULT '',
+    ""SyncedToCrm"" boolean NOT NULL DEFAULT false,
+    ""SyncedCrmTarget"" character varying(120) NOT NULL DEFAULT '',
+    ""LastContactedAt"" timestamp with time zone NULL,
+    ""CreatedAt"" timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    ""UpdatedAt"" timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP
+);",
+                "CREATE INDEX IF NOT EXISTS \"IX_B2bLeads_TaxCode\" ON \"B2bLeads\" (\"TaxCode\");",
+                "CREATE INDEX IF NOT EXISTS \"IX_B2bLeads_Industry\" ON \"B2bLeads\" (\"Industry\");",
+                "CREATE INDEX IF NOT EXISTS \"IX_B2bLeads_Stage\" ON \"B2bLeads\" (\"Stage\");",
+                "CREATE INDEX IF NOT EXISTS \"IX_B2bLeads_Tier\" ON \"B2bLeads\" (\"Tier\");",
+                "CREATE INDEX IF NOT EXISTS \"IX_B2bLeads_AiScore\" ON \"B2bLeads\" (\"AiScore\");",
+                @"
+CREATE TABLE IF NOT EXISTS ""B2bOutreachLogs"" (
+    ""Id"" integer GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    ""LeadId"" integer NOT NULL,
+    ""Channel"" character varying(40) NOT NULL DEFAULT 'BrevoEmail',
+    ""Subject"" character varying(300) NOT NULL DEFAULT '',
+    ""BodyPreview"" character varying(4000) NOT NULL DEFAULT '',
+    ""Status"" character varying(32) NOT NULL DEFAULT 'Simulated',
+    ""ExternalRef"" character varying(240) NOT NULL DEFAULT '',
+    ""CreatedAt"" timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP
+);",
+                "CREATE INDEX IF NOT EXISTS \"IX_B2bOutreachLogs_LeadId\" ON \"B2bOutreachLogs\" (\"LeadId\");",
+                "CREATE INDEX IF NOT EXISTS \"IX_B2bOutreachLogs_Channel\" ON \"B2bOutreachLogs\" (\"Channel\");",
+                "CREATE INDEX IF NOT EXISTS \"IX_B2bOutreachLogs_CreatedAt\" ON \"B2bOutreachLogs\" (\"CreatedAt\");",
+                @"
+CREATE TABLE IF NOT EXISTS ""CloudInfraProviders"" (
+    ""Id"" integer GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    ""Name"" character varying(160) NOT NULL,
+    ""Category"" character varying(60) NOT NULL DEFAULT 'Backend/Container',
+    ""WebsiteUrl"" character varying(400) NOT NULL DEFAULT '',
+    ""PricingTier"" character varying(40) NOT NULL DEFAULT 'Free 100%',
+    ""FreeQuotaSummary"" character varying(500) NOT NULL DEFAULT '',
+    ""RamCpuLimit"" character varying(200) NOT NULL DEFAULT '',
+    ""SleepColdStart"" character varying(80) NOT NULL DEFAULT 'Không ngủ',
+    ""RequiresCard"" boolean NOT NULL DEFAULT false,
+    ""BestForStack"" character varying(240) NOT NULL DEFAULT '',
+    ""MonthlyCostUsd"" numeric(10,2) NOT NULL DEFAULT 0,
+    ""Rating"" integer NOT NULL DEFAULT 4,
+    ""IsUserAdded"" boolean NOT NULL DEFAULT false,
+    ""IsNewLaunch"" boolean NOT NULL DEFAULT false,
+    ""IsPinned"" boolean NOT NULL DEFAULT false,
+    ""Notes"" character varying(800) NOT NULL DEFAULT '',
+    ""CreatedAt"" timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    ""UpdatedAt"" timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP
+);",
+                "CREATE INDEX IF NOT EXISTS \"IX_CloudInfraProviders_Category\" ON \"CloudInfraProviders\" (\"Category\");",
+                "CREATE INDEX IF NOT EXISTS \"IX_CloudInfraProviders_PricingTier\" ON \"CloudInfraProviders\" (\"PricingTier\");",
+                "CREATE INDEX IF NOT EXISTS \"IX_CloudInfraProviders_IsPinned\" ON \"CloudInfraProviders\" (\"IsPinned\");",
+                "CREATE INDEX IF NOT EXISTS \"IX_CloudInfraProviders_IsNewLaunch\" ON \"CloudInfraProviders\" (\"IsNewLaunch\");",
+                @"
+CREATE TABLE IF NOT EXISTS ""HotWebAppItems"" (
+    ""Id"" integer GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    ""Name"" character varying(180) NOT NULL,
+    ""RepoFullName"" character varying(200) NOT NULL DEFAULT '',
+    ""LiveUrl"" character varying(400) NOT NULL DEFAULT '',
+    ""Category"" character varying(60) NOT NULL DEFAULT 'UI/UX Admin',
+    ""Stars"" integer NOT NULL DEFAULT 0,
+    ""TechStack"" character varying(300) NOT NULL DEFAULT '',
+    ""SmoothnessLogic"" character varying(800) NOT NULL DEFAULT '',
+    ""ApplyToVinaCoreApps"" character varying(300) NOT NULL DEFAULT '',
+    ""Source"" character varying(60) NOT NULL DEFAULT 'VinaCore Radar',
+    ""Status"" character varying(32) NOT NULL DEFAULT 'watching',
+    ""IsBookmarked"" boolean NOT NULL DEFAULT false,
+    ""Notes"" character varying(1000) NOT NULL DEFAULT '',
+    ""DiscoveredAt"" timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    ""UpdatedAt"" timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP
+);",
+                "CREATE INDEX IF NOT EXISTS \"IX_HotWebAppItems_Category\" ON \"HotWebAppItems\" (\"Category\");",
+                "CREATE INDEX IF NOT EXISTS \"IX_HotWebAppItems_Status\" ON \"HotWebAppItems\" (\"Status\");",
+                "CREATE INDEX IF NOT EXISTS \"IX_HotWebAppItems_IsBookmarked\" ON \"HotWebAppItems\" (\"IsBookmarked\");",
+                "CREATE INDEX IF NOT EXISTS \"IX_HotWebAppItems_Stars\" ON \"HotWebAppItems\" (\"Stars\");"
             };
 
             foreach (var sql in ddlStatements)

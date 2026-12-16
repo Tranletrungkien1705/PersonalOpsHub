@@ -543,9 +543,7 @@ export default function ShipmentLedgerView({
       try {
         const res = await api.getEcosystemTargets();
         if (!cancelled) setEcoTargets(res?.targets || []);
-      } catch {
-        // Optional info panel; keep empty quietly if unavailable
-      } finally {
+      } catch (err) { console.warn('[VinaCore]', err?.message || err); } finally {
         if (!cancelled) setEcoLoading(false);
       }
     })();

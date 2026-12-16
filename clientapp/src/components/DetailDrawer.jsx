@@ -13,6 +13,8 @@ export default function DetailDrawer({
   children,
   footer
 }) {
+  const backdropDown = useRef(false);
+
   useEffect(() => {
     if (!open) return undefined;
     function onKeyDown(e) {
@@ -26,7 +28,6 @@ export default function DetailDrawer({
 
   if (!open) return null;
 
-  const backdropDown = useRef(false);
   const sizeClass = size === 'xl' ? 'size-xl' : size === 'lg' ? 'size-lg' : 'size-md';
 
   return (

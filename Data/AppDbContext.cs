@@ -35,6 +35,10 @@ public class AppDbContext : DbContext
     public DbSet<CashflowEntry> CashflowEntries => Set<CashflowEntry>();
     public DbSet<FreelanceContractDeal> FreelanceContractDeals => Set<FreelanceContractDeal>();
     public DbSet<OpsAlertRule> OpsAlertRules => Set<OpsAlertRule>();
+    public DbSet<B2bLead> B2bLeads => Set<B2bLead>();
+    public DbSet<B2bOutreachLog> B2bOutreachLogs => Set<B2bOutreachLog>();
+    public DbSet<CloudInfraProvider> CloudInfraProviders => Set<CloudInfraProvider>();
+    public DbSet<HotWebAppItem> HotWebAppItems => Set<HotWebAppItem>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {
@@ -203,6 +207,44 @@ public class AppDbContext : DbContext
             e.HasIndex(x => x.RuleCode).IsUnique();
             e.Property(x => x.ThresholdValue).HasPrecision(18, 2);
             e.Property(x => x.LastEvalValue).HasPrecision(18, 2);
+        });
+
+        modelBuilder.Entity<B2bLead>(e =>
+        {
+            e.ToTable("B2bLeads");
+            e.HasIndex(x => x.TaxCode);
+            e.HasIndex(x => x.Industry);
+            e.HasIndex(x => x.Stage);
+            e.HasIndex(x => x.Tier);
+            e.HasIndex(x => x.AiScore);
+            e.Property(x => x.EstimatedDealVnd).HasPrecision(18, 2);
+        });
+
+        modelBuilder.Entity<B2bOutreachLog>(e =>
+        {
+            e.ToTable("B2bOutreachLogs");
+            e.HasIndex(x => x.LeadId);
+            e.HasIndex(x => x.Channel);
+            e.HasIndex(x => x.CreatedAt);
+        });
+
+        modelBuilder.Entity<CloudInfraProvider>(e =>
+        {
+            e.ToTable("CloudInfraProviders");
+            e.HasIndex(x => x.Category);
+            e.HasIndex(x => x.PricingTier);
+            e.HasIndex(x => x.IsPinned);
+            e.HasIndex(x => x.IsNewLaunch);
+            e.Property(x => x.MonthlyCostUsd).HasPrecision(10, 2);
+        });
+
+        modelBuilder.Entity<HotWebAppItem>(e =>
+        {
+            e.ToTable("HotWebAppItems");
+            e.HasIndex(x => x.Category);
+            e.HasIndex(x => x.Status);
+            e.HasIndex(x => x.IsBookmarked);
+            e.HasIndex(x => x.Stars);
         });
     }
 }

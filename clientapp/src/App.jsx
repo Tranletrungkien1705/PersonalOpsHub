@@ -12,6 +12,9 @@ import WorkflowsPage from './pages/WorkflowsPage';
 import SuppliersSourcingPage from './pages/SuppliersSourcingPage';
 import UtilitiesPage from './pages/UtilitiesPage';
 import FinancePipelinePage from './pages/FinancePipelinePage';
+import LeadFinderPage from './pages/LeadFinderPage';
+import CloudInfraPage from './pages/CloudInfraPage';
+import HotWebAppsPage from './pages/HotWebAppsPage';
 import { WorkflowDetailPage, FinanceDealDetailPage } from './pages/OpsDetailPages';
 import { api } from './api/client';
 import './vinacore-ui/styles/vinacore-responsive.css';
@@ -33,10 +36,25 @@ const EXPORT_SUBVIEWS = new Set([
   'cashflow-bi', 'contract-pipeline', 'alert-rules',
   'scheduler', 'logs',
   'job-radar', 'email-campaigns', 'contacts-templates',
-  'orders', 'wf-logs', 'sku-profit', 'studio'
+  'orders', 'wf-logs', 'sku-profit', 'studio',
+  'leads', 'campaigns',
+  'radar', 'watchlist'
 ]);
 const TT78_SUBVIEWS = new Set(['pnl-ledger', 'orders']);
 const SSO_REGISTER_URL = 'https://minisso-pw2f.onrender.com/register';
+
+function parseLeadFinderSubView(pathname = '') {
+  const m = /^\/lead-finder(?:\/([^/?#]+))?/i.exec(pathname);
+  if (!m) return null;
+  const sub = (m[1] || 'scanner').toLowerCase();
+  return ['scanner', 'leads', 'kanban', 'campaigns'].includes(sub) ? sub : 'scanner';
+}
+
+function parseRadarRoute(pathname = '') {
+  if (/^\/cloud-infra(?:\/|$)/i.test(pathname)) return { tab: 'cloud-infra', sub: 'radar' };
+  if (/^\/hot-webapps(?:\/|$)/i.test(pathname)) return { tab: 'hot-webapps', sub: 'watchlist' };
+  return null;
+}
 
 function parseDetailRoute(pathname = '') {
   const wfMatch = /^\/workflows\/([^/?#]+)/i.exec(pathname);
@@ -51,13 +69,22 @@ function AppContent() {
   const [exportBusy, setExportBusy] = useState('');
   const [detailRoute, setDetailRoute] = useState(() => parseDetailRoute(typeof window !== 'undefined' ? window.location.pathname : ''));
   const [activeTab, setActiveTab] = useState(() => {
-    const r = parseDetailRoute(typeof window !== 'undefined' ? window.location.pathname : '');
+    const pathname = typeof window !== 'undefined' ? window.location.pathname : '';
+    const radar = parseRadarRoute(pathname);
+    if (radar) return radar.tab;
+    if (parseLeadFinderSubView(pathname)) return 'lead-finder';
+    const r = parseDetailRoute(pathname);
     if (r?.kind === 'workflow') return 'workflows';
     if (r?.kind === 'deal') return 'finance';
     return 'sourcing';
   });
   const [subView, setSubView] = useState(() => {
-    const r = parseDetailRoute(typeof window !== 'undefined' ? window.location.pathname : '');
+    const pathname = typeof window !== 'undefined' ? window.location.pathname : '';
+    const radar = parseRadarRoute(pathname);
+    if (radar) return radar.sub;
+    const lfSub = parseLeadFinderSubView(pathname);
+    if (lfSub) return lfSub;
+    const r = parseDetailRoute(pathname);
     if (r?.kind === 'workflow') return 'studio';
     if (r?.kind === 'deal') return 'contract-pipeline';
     return 'suppliers';
@@ -226,6 +253,20 @@ function AppContent() {
     window.addEventListener('ops:unauthorized', onUnauthorized);
     window.addEventListener('personalops:open-ai-video', onOpenAiVideoEvent);
     function onPopState() {
+      const radar = parseRadarRoute(window.location.pathname);
+      if (radar) {
+        setDetailRoute(null);
+        setActiveTab(radar.tab);
+        setSubView(radar.sub);
+        return;
+      }
+      const lfSub = parseLeadFinderSubView(window.location.pathname);
+      if (lfSub) {
+        setDetailRoute(null);
+        setActiveTab('lead-finder');
+        setSubView(lfSub);
+        return;
+      }
       const next = parseDetailRoute(window.location.pathname);
       setDetailRoute(next);
       if (next?.kind === 'workflow') {
@@ -253,6 +294,15 @@ function AppContent() {
       items: [
         { id: 'overview', label: 'Bảng điều khiển', iconName: 'dashboard' },
         { id: 'launchpad', label: 'Chạy nhanh 1 chạm', iconName: 'zap', count: (kpis.activeJobs || 0) + (kpis.activeWorkflows || 0) }
+      ]
+    },
+    'lead-finder': {
+      title: 'Săn khách B2B · VinaCore',
+      items: [
+        { id: 'scanner', label: 'Quét tìm Doanh nghiệp B2B', iconName: 'search' },
+        { id: 'leads', label: 'Danh sách Khách hàng Tiềm năng', iconName: 'users', count: kpis.b2bLeadsCount },
+        { id: 'kanban', label: 'Phễu Bán phần mềm (Kanban)', iconName: 'layers' },
+        { id: 'campaigns', label: 'Chiến dịch & Nhật ký Tiếp cận', iconName: 'mail', count: kpis.b2bOutreachCount }
       ]
     },
     finance: {
@@ -300,6 +350,18 @@ function AppContent() {
         { id: 'validation-14d', label: 'Kế hoạch Test 14 Ngày', iconName: 'listChecks' }
       ]
     },
+    'cloud-infra': {
+      title: 'Hạ tầng Cloud Free & Giá rẻ',
+      items: [
+        { id: 'radar', label: 'So sánh Nền tảng & Combo RAM-First', iconName: 'cloud', count: kpis.cloudInfraCount || 28 }
+      ]
+    },
+    'hot-webapps': {
+      title: 'Radar Web/App Hot & UX Mượt',
+      items: [
+        { id: 'watchlist', label: 'Quét GitHub & Kho Mẫu VinaCore', iconName: 'flame', count: kpis.hotWebAppsCount || 18 }
+      ]
+    },
     utilities: {
       title: 'Tiện ích & API Free',
       items: [
@@ -329,12 +391,20 @@ function AppContent() {
     setMobileNavOpen(false);
     if (!isAdmin) return;
     setDetailRoute(null);
-    if (typeof window !== 'undefined' && window.location.pathname !== '/') {
-      window.history.pushState({}, '', '/');
+    const defaultSub = subMenus[tabId]?.items[0]?.id || 'suppliers';
+    const nextSub = targetSub || defaultSub;
+    const nextPath = tabId === 'lead-finder'
+      ? (nextSub === 'scanner' ? '/lead-finder' : `/lead-finder/${nextSub}`)
+      : tabId === 'cloud-infra'
+        ? '/cloud-infra'
+        : tabId === 'hot-webapps'
+          ? '/hot-webapps'
+          : '/';
+    if (typeof window !== 'undefined' && window.location.pathname !== nextPath) {
+      window.history.pushState({}, '', nextPath);
     }
     setActiveTab(tabId);
-    const defaultSub = subMenus[tabId]?.items[0]?.id || 'suppliers';
-    setSubView(targetSub || defaultSub);
+    setSubView(nextSub);
   }
 
   async function handleLogout() {
@@ -345,9 +415,7 @@ function AppContent() {
       if ((session?.authProvider === 'MiniSSO' || ssoSession?.authenticated) && ssoOut?.ssoLogoutUrl) {
         ssoLogoutUrl = ssoOut.ssoLogoutUrl;
       }
-    } catch {
-      // Ignore transient logout network errors
-    }
+    } catch (err) { console.warn('[VinaCore]', err?.message || err); }
     setSession(GUEST_SESSION);
     setSsoSession((prev) => prev ? { ...prev, authenticated: false, name: null, email: null, roles: [] } : null);
     setDashData(null);
@@ -393,6 +461,10 @@ function AppContent() {
 
     return [
       { id: 'cmd-dash', label: 'Bảng điều khiển Tổng quan', hint: 'Tổng quan', iconName: 'dashboard', action: () => handleSelectTab('dashboard', 'overview') },
+      { id: 'cmd-b2b-scan', label: 'Quét tìm Doanh nghiệp B2B VinaCore', hint: 'Săn khách B2B', iconName: 'target', action: () => handleSelectTab('lead-finder', 'scanner') },
+      { id: 'cmd-b2b-leads', label: 'Danh sách Khách hàng Tiềm năng B2B', hint: 'Săn khách B2B', iconName: 'users', action: () => handleSelectTab('lead-finder', 'leads') },
+      { id: 'cmd-b2b-kanban', label: 'Phễu Bán phần mềm VinaCore (Kanban)', hint: 'Săn khách B2B', iconName: 'layers', action: () => handleSelectTab('lead-finder', 'kanban') },
+      { id: 'cmd-b2b-camp', label: 'Chiến dịch Email Brevo & Nhật ký CRM', hint: 'Săn khách B2B', iconName: 'mail', action: () => handleSelectTab('lead-finder', 'campaigns') },
       { id: 'cmd-cashflow', label: 'Thu Chi Đa nguồn & Runway BI', hint: 'Tài chính & Pipeline', iconName: 'wallet', action: () => handleSelectTab('finance', 'cashflow-bi') },
       { id: 'cmd-pipeline', label: 'Pipeline Hợp đồng Freelance (Lead → Paid)', hint: 'Tài chính & Pipeline', iconName: 'briefcase', action: () => handleSelectTab('finance', 'contract-pipeline') },
       { id: 'cmd-alerts', label: 'Quy tắc Cảnh báo Ngưỡng & SLA Job', hint: 'Tài chính & Pipeline', iconName: 'alertTriangle', action: () => handleSelectTab('finance', 'alert-rules') },
@@ -408,6 +480,8 @@ function AppContent() {
       { id: 'cmd-orders', label: 'Đơn hàng Đa kênh', hint: 'Bán hàng TMĐT', iconName: 'shoppingBag', action: () => handleSelectTab('workflows', 'orders') },
       { id: 'cmd-wf-logs', label: 'Nhật ký Bán hàng TMĐT', hint: 'Bán hàng TMĐT', iconName: 'listChecks', action: () => handleSelectTab('workflows', 'wf-logs') },
       ...publicCommands,
+      { id: 'cmd-cloud-infra', label: 'Hạ tầng Cloud Free & Giá rẻ + Combo RAM-First (/cloud-infra)', hint: 'Hạ tầng Cloud', iconName: 'cloud', action: () => handleSelectTab('cloud-infra', 'radar') },
+      { id: 'cmd-hot-webapps', label: 'Radar Web/App Hot & Sao chép Logic UX (/hot-webapps)', hint: 'Radar Web Hot', iconName: 'flame', action: () => handleSelectTab('hot-webapps', 'watchlist') },
       { id: 'cmd-api', label: 'Kho API Miễn phí ($0)', hint: 'Tiện ích & API Free', iconName: 'key', action: () => handleSelectTab('utilities', 'free-apis') },
       { id: 'cmd-notes', label: 'Ghi chú & Checklist cá nhân', hint: 'Tiện ích & API Free', iconName: 'stickyNote', action: () => handleSelectTab('utilities', 'notes') }
     ];
@@ -506,7 +580,7 @@ function AppContent() {
 
   useEffect(() => {
     if (session?.authenticated) {
-      try { sessionStorage.removeItem('vc_sso_retried'); } catch {}
+      try { sessionStorage.removeItem('vc_sso_retried'); } catch (err) { console.warn('[VinaCore]', err?.message || err); }
       return;
     }
     if (!authChecked) return;
@@ -517,12 +591,12 @@ function AppContent() {
     try {
       if (sessionStorage.getItem('vc_sso_retried') !== '1') {
         const t = setTimeout(() => {
-          try { sessionStorage.setItem('vc_sso_retried', '1'); } catch {}
+          try { sessionStorage.setItem('vc_sso_retried', '1'); } catch (err) { console.warn('[VinaCore]', err?.message || err); }
           window.location.assign(ssoLoginUrl);
         }, 1200);
         return () => clearTimeout(t);
       }
-    } catch {}
+    } catch (err) { console.warn('[VinaCore]', err?.message || err); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authChecked, session?.authenticated, ssoError]);
 
@@ -707,6 +781,14 @@ function AppContent() {
                     notify={notify}
                   />
                 )}
+                {isAdmin && activeTab === 'lead-finder' && (
+                  <LeadFinderPage
+                    subView={subView}
+                    onSelectSubView={(nextSub) => handleSelectTab('lead-finder', nextSub)}
+                    notify={notify}
+                    onAnyChange={() => refreshDashboard(true)}
+                  />
+                )}
                 {isAdmin && activeTab === 'finance' && (
                   <FinancePipelinePage
                     subView={subView}
@@ -748,6 +830,20 @@ function AppContent() {
                     onRequireLogin={startSsoLogin}
                     incomingAiVideoRequest={pendingAiVideo}
                     onConsumeIncomingAiVideoRequest={() => setPendingAiVideo(null)}
+                  />
+                )}
+                {isAdmin && activeTab === 'cloud-infra' && (
+                  <CloudInfraPage
+                    subView={subView}
+                    notify={notify}
+                    onAnyChange={() => refreshDashboard(true)}
+                  />
+                )}
+                {isAdmin && activeTab === 'hot-webapps' && (
+                  <HotWebAppsPage
+                    subView={subView}
+                    notify={notify}
+                    onAnyChange={() => refreshDashboard(true)}
                   />
                 )}
                 {isAdmin && activeTab === 'utilities' && (

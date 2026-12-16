@@ -418,6 +418,7 @@ public static class PersonalOpsSeeder
 
         await SourcingSeeder.SeedAsync(db);
         await ShipmentLedgerSeeder.SeedAsync(db);
+        await InfraRadarSeeder.SeedAsync(db);
     }
 
     private static async Task SeedFinanceAndPipelineAsync(AppDbContext db, DateTime now)
@@ -734,6 +735,7 @@ public static class PersonalOpsSeeder
         }
 
         await db.SaveChangesAsync();
+        await B2bLeadSeeder.SeedAsync(db);
     }
 
     private static EcommerceOrder CreateSeedOrder(

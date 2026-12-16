@@ -478,9 +478,7 @@ export default function SuppliersSourcingPage({
   useEffect(() => {
     try {
       localStorage.setItem(TEST_14D_STORAGE_KEY, JSON.stringify(checklist));
-    } catch {
-      // Ignore storage quota errors
-    }
+    } catch (err) { console.warn('[VinaCore]', err?.message || err); }
   }, [checklist]);
 
   const categoryCounts = useMemo(() => {

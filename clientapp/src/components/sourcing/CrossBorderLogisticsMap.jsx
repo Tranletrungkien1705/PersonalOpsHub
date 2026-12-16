@@ -145,7 +145,7 @@ export default function CrossBorderLogisticsMap({
             if (mapRef.current && mapRef.current._loaded && mapRef.current._mapPane && containerRef.current?.isConnected) {
               mapRef.current.invalidateSize(false);
             }
-          } catch {}
+          } catch (err) { console.warn('[VinaCore]', err?.message || err); }
         })
       : null;
     if (ro && containerRef.current) ro.observe(containerRef.current);
@@ -156,7 +156,7 @@ export default function CrossBorderLogisticsMap({
       tileLayerRef.current = null;
       overlayGroupRef.current = null;
       markersRef.current = {};
-      try { map.stop(); map.remove(); } catch {}
+      try { map.stop(); map.remove(); } catch (err) { console.warn('[VinaCore]', err?.message || err); }
     };
   }, []);
 
@@ -253,7 +253,7 @@ export default function CrossBorderLogisticsMap({
       if (map._loaded && map._mapPane && containerRef.current?.isConnected) {
         map.fitBounds(bounds, { padding: [38, 38], maxZoom: 7, animate: false });
       }
-    } catch {}
+    } catch (err) { console.warn('[VinaCore]', err?.message || err); }
   }, [validPoints]);
 
   // Smooth pan + open popup when selectedOrder changes via sidebar cards
@@ -264,7 +264,7 @@ export default function CrossBorderLogisticsMap({
       try {
         const ll = marker.getLatLng();
         map.panTo(ll, { animate: false });
-      } catch {}
+      } catch (err) { console.warn('[VinaCore]', err?.message || err); }
     }
   }, [selectedOrder]);
 
@@ -274,7 +274,7 @@ export default function CrossBorderLogisticsMap({
     try {
       const bounds = L.latLngBounds(validPoints.map((p) => [p.lat, p.lng]));
       map.fitBounds(bounds, { padding: [38, 38], maxZoom: 7, animate: false });
-    } catch {}
+    } catch (err) { console.warn('[VinaCore]', err?.message || err); }
   }
 
   return (

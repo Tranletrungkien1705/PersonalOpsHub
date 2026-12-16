@@ -35,6 +35,9 @@ if (!string.IsNullOrWhiteSpace(portEnv) && int.TryParse(portEnv, out int port))
 DbUtil.ConfigureDatabase(builder.Services, builder.Configuration);
 var (usePostgres, resolvedConn) = DbUtil.ResolveConnection(builder.Configuration);
 
+// Đăng ký bộ nhớ đệm RAM (không đặt SizeLimit cứng để tránh làm lỗi caller không set Size; controller tự kiểm soát key count & TTL 60s)
+builder.Services.AddMemoryCache();
+
 // Đăng ký toàn bộ dịch vụ theo kiến trúc SOLID
 builder.Services.AddSingleton<DatabaseReadyState>();
 builder.Services.AddSingleton<IUrlSafetyValidator, UrlSafetyValidator>();
@@ -46,6 +49,7 @@ builder.Services.AddSingleton<EcosystemBlueprintService>();
 builder.Services.AddSingleton<SourcingScannerService>();
 builder.Services.AddSingleton<VideoScriptService>();
 builder.Services.AddSingleton<LiveFxRateService>();
+builder.Services.AddSingleton<B2bLeadFinderService>();
 builder.Services.AddScoped<OpsAuthService>();
 builder.Services.AddScoped<IEmailCampaignService, EmailCampaignService>();
 builder.Services.AddScoped<IJobRunnerService, JobRunnerService>();
@@ -146,6 +150,19 @@ builder.Services.AddHttpClient("AiVideoEdge", client =>
 {
     client.Timeout = TimeSpan.FromSeconds(45);
     client.DefaultRequestHeaders.Add("User-Agent", "PersonalOpsHub/2.5 (+https://personalopshub.onrender.com)");
+}).ConfigurePrimaryHttpMessageHandler(CreateSsrfSafeHttpHandler);
+
+builder.Services.AddHttpClient("GitHubRadar", client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(12);
+    client.DefaultRequestHeaders.Add("User-Agent", "PersonalOpsHub-Radar/2.5 (+https://personalopshub.onrender.com)");
+    client.DefaultRequestHeaders.Add("Accept", "application/vnd.github+json");
+    client.DefaultRequestHeaders.Add("X-GitHub-Api-Version", "2022-11-28");
+    var ghToken = Environment.GetEnvironmentVariable("GITHUB_TOKEN");
+    if (!string.IsNullOrWhiteSpace(ghToken))
+    {
+        client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", ghToken.Trim());
+    }
 }).ConfigurePrimaryHttpMessageHandler(CreateSsrfSafeHttpHandler);
 
 const string OpsPolicyScheme = "OpsAuth";

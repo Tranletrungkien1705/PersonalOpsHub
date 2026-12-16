@@ -133,7 +133,11 @@ public class DashboardController : ControllerBase
                 suppliersCount = await _db.SupplierOffers.CountAsync(ct),
                 cashflowCount = await _db.CashflowEntries.CountAsync(ct),
                 pipelineDealsCount = await _db.FreelanceContractDeals.CountAsync(ct),
-                alertRulesCount = await _db.OpsAlertRules.CountAsync(r => r.IsEnabled, ct)
+                alertRulesCount = await _db.OpsAlertRules.CountAsync(r => r.IsEnabled, ct),
+                b2bLeadsCount = await _db.B2bLeads.CountAsync(ct),
+                b2bOutreachCount = await _db.B2bOutreachLogs.CountAsync(ct),
+                cloudInfraCount = await _db.CloudInfraProviders.CountAsync(ct),
+                hotWebAppsCount = await _db.HotWebAppItems.CountAsync(ct)
             },
             channelStats,
             recentJobLogs,

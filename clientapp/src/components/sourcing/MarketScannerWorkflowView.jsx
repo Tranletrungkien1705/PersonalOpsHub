@@ -479,9 +479,7 @@ export default function MarketScannerWorkflowView({
           setScanner(latest);
           setCooldownSecondsLeft(Math.max(0, Number(latest.cooldownRemainingSeconds) || 0));
         }
-      } catch {
-        // Bỏ qua nếu refresh trạng thái nền thất bại
-      }
+      } catch (err) { console.warn('[VinaCore]', err?.message || err); }
     } finally {
       setRunningScan(false);
     }

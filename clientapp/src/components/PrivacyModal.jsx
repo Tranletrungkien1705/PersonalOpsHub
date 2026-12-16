@@ -22,9 +22,7 @@ export default function PrivacyModal({ open, onClose, session, notify }) {
         setTier2(Boolean(st.hasAcceptedTier2));
         if (!fullName && st.latestRecord.fullName) setFullName(st.latestRecord.fullName);
       }
-    } catch {
-      // ignore if empty identity
-    }
+    } catch (err) { console.warn('[VinaCore]', err?.message || err); }
   }
 
   useEffect(() => {

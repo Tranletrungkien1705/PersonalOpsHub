@@ -1,5 +1,43 @@
 const BASE = '';
 
+// Lightweight Browser RAM SWR Cache (30s TTL) to eliminate redundant GET calls across tab switches
+const RAM_SWR_CACHE = new Map();
+const RAM_SWR_TTL_MS = 30_000;
+
+function readRamCache(key) {
+  const entry = RAM_SWR_CACHE.get(key);
+  if (!entry) return null;
+  if (Date.now() - entry.ts > RAM_SWR_TTL_MS) {
+    RAM_SWR_CACHE.delete(key);
+    return null;
+  }
+  return entry.data;
+}
+
+function writeRamCache(key, data) {
+  if (RAM_SWR_CACHE.size >= 48) {
+    const oldestKey = RAM_SWR_CACHE.keys().next().value;
+    if (oldestKey) RAM_SWR_CACHE.delete(oldestKey);
+  }
+  RAM_SWR_CACHE.set(key, { ts: Date.now(), data });
+}
+
+function clearRamCachePrefix(prefix) {
+  for (const key of RAM_SWR_CACHE.keys()) {
+    if (key.startsWith(prefix)) RAM_SWR_CACHE.delete(key);
+  }
+}
+
+async function cachedGet(path, { force = false } = {}) {
+  if (!force) {
+    const hit = readRamCache(path);
+    if (hit) return hit;
+  }
+  const data = await request(path);
+  writeRamCache(path, data);
+  return data;
+}
+
 async function request(path, options = {}) {
   const res = await fetch(`${BASE}${path}`, {
     credentials: 'same-origin',
@@ -48,9 +86,7 @@ function parseDownloadFilename(contentDisposition, fallbackName) {
   if (utf8Match?.[1]) {
     try {
       return decodeURIComponent(utf8Match[1].trim());
-    } catch {
-      // Fallback to standard filename parsing
-    }
+    } catch (err) { console.warn('[VinaCore]', err?.message || err); }
   }
   const plainMatch = /filename="?([^";\n]+)"?/i.exec(contentDisposition);
   if (plainMatch?.[1]) {
@@ -80,9 +116,7 @@ export async function downloadBinaryFile(url, fallbackName = 'export.bin', optio
           errMsg = text;
         }
       }
-    } catch {
-      // Keep default HTTP status message
-    }
+    } catch (err) { console.warn('[VinaCore]', err?.message || err); }
     if (res.status === 401 && typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('ops:unauthorized', { detail: { path: url, message: errMsg } }));
     }
@@ -130,7 +164,7 @@ export async function downloadPostBinaryFile(url, body, fallbackName = 'export.b
           errMsg = text;
         }
       }
-    } catch { /* ignore */ }
+    } catch (err) { console.warn('[VinaCore]', err?.message || err); }
     if (res.status === 401 && typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('ops:unauthorized', { detail: { path: url, message: errMsg } }));
     }
@@ -377,6 +411,83 @@ export const api = {
     request('/api/v1/ecosystem/dispatch', { method: 'POST', body: JSON.stringify(body) }),
   probeEcosystemTargets: (targetKeys = []) =>
     request('/api/v1/ecosystem/probe', { method: 'POST', body: JSON.stringify({ targetKeys }) }),
+
+  // B2B Customer Discovery & VinaCore Software Sales Lead Finder
+  leadFinder: {
+    summary: () => request('/api/v1/lead-finder/summary'),
+    appCatalog: () => request('/api/v1/lead-finder/app-catalog'),
+    templates: () => request('/api/v1/lead-finder/templates'),
+    leads: (params = {}) => request(`/api/v1/lead-finder/leads${buildQueryString(params)}`),
+    createLead: (body) => request('/api/v1/lead-finder/leads', { method: 'POST', body: JSON.stringify(body) }),
+    updateLead: (id, body) => request(`/api/v1/lead-finder/leads/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+    updateStage: (id, body) => request(`/api/v1/lead-finder/leads/${id}/stage`, { method: 'PATCH', body: JSON.stringify(body) }),
+    deleteLead: (id) => request(`/api/v1/lead-finder/leads/${id}`, { method: 'DELETE' }),
+    scan: (body) => request('/api/v1/lead-finder/scan', { method: 'POST', body: JSON.stringify(body) }),
+    importCsv: (body) => request('/api/v1/lead-finder/import-csv', { method: 'POST', body: JSON.stringify(body) }),
+    pitchPreview: (id, params = {}) => request(`/api/v1/lead-finder/leads/${id}/pitch-preview${buildQueryString(params)}`),
+    outreach: (id, body) => request(`/api/v1/lead-finder/leads/${id}/outreach`, { method: 'POST', body: JSON.stringify(body) }),
+    batchOutreach: (body) => request('/api/v1/lead-finder/outreach/batch', { method: 'POST', body: JSON.stringify(body) }),
+    syncCrm: (id, body) => request(`/api/v1/lead-finder/leads/${id}/sync-crm`, { method: 'POST', body: JSON.stringify(body) }),
+    logs: (params = {}) => request(`/api/v1/lead-finder/logs${buildQueryString(params)}`)
+  },
+
+  // Cloud Infrastructure Radar & RAM Cache Optimization (/cloud-infra)
+  cloudInfra: {
+    list: (params = {}, opts = {}) =>
+      cachedGet(`/api/v1/cloud-infra${buildQueryString(params)}`, opts),
+    stacks: (opts = {}) =>
+      cachedGet('/api/v1/cloud-infra/stacks', opts),
+    create: async (body) => {
+      const res = await request('/api/v1/cloud-infra', { method: 'POST', body: JSON.stringify(body) });
+      clearRamCachePrefix('/api/v1/cloud-infra');
+      return res;
+    },
+    update: async (id, body) => {
+      const res = await request(`/api/v1/cloud-infra/${id}`, { method: 'PUT', body: JSON.stringify(body) });
+      clearRamCachePrefix('/api/v1/cloud-infra');
+      return res;
+    },
+    togglePin: async (id) => {
+      const res = await request(`/api/v1/cloud-infra/${id}/pin`, { method: 'PATCH' });
+      clearRamCachePrefix('/api/v1/cloud-infra');
+      return res;
+    },
+    remove: async (id) => {
+      const res = await request(`/api/v1/cloud-infra/${id}`, { method: 'DELETE' });
+      clearRamCachePrefix('/api/v1/cloud-infra');
+      return res;
+    },
+    discoverNew: (body = {}) =>
+      request('/api/v1/cloud-infra/discover-new', { method: 'POST', body: JSON.stringify(body) })
+  },
+
+  // Hot WebApp & OSS Benchmark Radar (/hot-webapps)
+  hotWebApps: {
+    list: (params = {}, opts = {}) =>
+      cachedGet(`/api/v1/hot-webapps${buildQueryString(params)}`, opts),
+    create: async (body) => {
+      const res = await request('/api/v1/hot-webapps', { method: 'POST', body: JSON.stringify(body) });
+      clearRamCachePrefix('/api/v1/hot-webapps');
+      return res;
+    },
+    update: async (id, body) => {
+      const res = await request(`/api/v1/hot-webapps/${id}`, { method: 'PUT', body: JSON.stringify(body) });
+      clearRamCachePrefix('/api/v1/hot-webapps');
+      return res;
+    },
+    toggleBookmark: async (id) => {
+      const res = await request(`/api/v1/hot-webapps/${id}/bookmark`, { method: 'PATCH' });
+      clearRamCachePrefix('/api/v1/hot-webapps');
+      return res;
+    },
+    remove: async (id) => {
+      const res = await request(`/api/v1/hot-webapps/${id}`, { method: 'DELETE' });
+      clearRamCachePrefix('/api/v1/hot-webapps');
+      return res;
+    },
+    scanGithub: (body = {}) =>
+      request('/api/v1/hot-webapps/scan-github', { method: 'POST', body: JSON.stringify(body) })
+  },
 
   // Real Excel (.xlsx) & PDF (.pdf) Exports
   export: {

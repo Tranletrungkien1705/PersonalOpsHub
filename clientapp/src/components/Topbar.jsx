@@ -4,11 +4,14 @@ import { VinaAppSwitcherButton, VinaLanguageSwitcher, VinaNotifBell } from '../v
 
 export const TOP_TABS = [
   { id: 'dashboard', label: 'Tổng quan', iconName: 'dashboard', privateOnly: true },
+  { id: 'lead-finder', label: 'Săn khách B2B', iconName: 'target', privateOnly: true },
   { id: 'finance', label: 'Tài chính & Pipeline', iconName: 'wallet', privateOnly: true },
   { id: 'jobs', label: 'Quản lý Job', iconName: 'clock', privateOnly: true },
   { id: 'parttime-email', label: 'Việc làm & Email', iconName: 'briefcase', privateOnly: true },
   { id: 'workflows', label: 'Bán hàng TMĐT', iconName: 'gitBranch', privateOnly: true },
   { id: 'sourcing', label: 'Nguồn hàng & Vận hành', iconName: 'store', privateOnly: false },
+  { id: 'cloud-infra', label: 'Hạ tầng Cloud', iconName: 'cloud', privateOnly: true },
+  { id: 'hot-webapps', label: 'Radar Web Hot', iconName: 'flame', privateOnly: true },
   { id: 'utilities', label: 'Tiện ích & API Free', iconName: 'key', privateOnly: true }
 ];
 

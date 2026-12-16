@@ -34,9 +34,7 @@ function loadCheckedSteps() {
 function saveCheckedSteps(map) {
   try {
     window.localStorage.setItem(STEP_STORAGE_KEY, JSON.stringify(map));
-  } catch {
-    // Ignore storage quota / private mode failures
-  }
+  } catch (err) { console.warn('[VinaCore]', err?.message || err); }
 }
 
 function normalizeText(value) {

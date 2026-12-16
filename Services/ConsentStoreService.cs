@@ -234,26 +234,38 @@ public sealed class ConsentStoreService
         await conn.OpenAsync(ct);
         await using var cmd = conn.CreateCommand();
 
-        var clauses = new List<string>();
-        if (!string.IsNullOrWhiteSpace(userId))
-        {
-            clauses.Add("\"UserId\" = @uid");
-            AddParam(cmd, "@uid", userId.Trim());
-        }
-        if (!string.IsNullOrWhiteSpace(email))
-        {
-            clauses.Add("lower(\"Email\") = lower(@email)");
-            AddParam(cmd, "@email", email.Trim());
-        }
+        var hasUid = !string.IsNullOrWhiteSpace(userId);
+        var hasEmail = !string.IsNullOrWhiteSpace(email);
+        if (hasUid) AddParam(cmd, "@uid", userId!.Trim());
+        if (hasEmail) AddParam(cmd, "@email", email!.Trim());
 
-        cmd.CommandText = $"""
-            SELECT "Id", "UserId", "Email", "FullName", "Phone", "Role", "SystemCode",
-                   "ConsentProfileAndLogin", "ConsentPreferencesAndAiHistory",
-                   "PolicyVersion", "AcceptedAtUtc", "IpAddress", "UserAgent", "RevokedAtUtc"
-            FROM {table}
-            WHERE {string.Join(" OR ", clauses)}
-            ORDER BY "AcceptedAtUtc" DESC;
-            """;
+        cmd.CommandText = (hasUid, hasEmail) switch
+        {
+            (true, true) => """
+                SELECT "Id", "UserId", "Email", "FullName", "Phone", "Role", "SystemCode",
+                       "ConsentProfileAndLogin", "ConsentPreferencesAndAiHistory",
+                       "PolicyVersion", "AcceptedAtUtc", "IpAddress", "UserAgent", "RevokedAtUtc"
+                FROM "VinaCoreUserConsents"
+                WHERE "UserId" = @uid OR lower("Email") = lower(@email)
+                ORDER BY "AcceptedAtUtc" DESC;
+                """,
+            (true, false) => """
+                SELECT "Id", "UserId", "Email", "FullName", "Phone", "Role", "SystemCode",
+                       "ConsentProfileAndLogin", "ConsentPreferencesAndAiHistory",
+                       "PolicyVersion", "AcceptedAtUtc", "IpAddress", "UserAgent", "RevokedAtUtc"
+                FROM "VinaCoreUserConsents"
+                WHERE "UserId" = @uid
+                ORDER BY "AcceptedAtUtc" DESC;
+                """,
+            _ => """
+                SELECT "Id", "UserId", "Email", "FullName", "Phone", "Role", "SystemCode",
+                       "ConsentProfileAndLogin", "ConsentPreferencesAndAiHistory",
+                       "PolicyVersion", "AcceptedAtUtc", "IpAddress", "UserAgent", "RevokedAtUtc"
+                FROM "VinaCoreUserConsents"
+                WHERE lower("Email") = lower(@email)
+                ORDER BY "AcceptedAtUtc" DESC;
+                """
+        };
 
         var list = new List<UserConsentRecord>();
         await using var reader = await cmd.ExecuteReaderAsync(ct);
@@ -307,24 +319,32 @@ public sealed class ConsentStoreService
 
         await using (var cmd = conn.CreateCommand())
         {
-            var clauses = new List<string>();
-            if (!string.IsNullOrWhiteSpace(request.UserId))
-            {
-                clauses.Add("\"UserId\" = @uid");
-                AddParam(cmd, "@uid", request.UserId.Trim());
-            }
-            if (!string.IsNullOrWhiteSpace(request.Email))
-            {
-                clauses.Add("lower(\"Email\") = lower(@email)");
-                AddParam(cmd, "@email", request.Email.Trim());
-            }
+            var hasUid = !string.IsNullOrWhiteSpace(request.UserId);
+            var hasEmail = !string.IsNullOrWhiteSpace(request.Email);
+            if (hasUid) AddParam(cmd, "@uid", request.UserId!.Trim());
+            if (hasEmail) AddParam(cmd, "@email", request.Email!.Trim());
 
-            cmd.CommandText = $"""
-                UPDATE {table}
-                SET "RevokedAtUtc" = @revoked
-                WHERE ({string.Join(" OR ", clauses)})
-                  AND "RevokedAtUtc" IS NULL;
-                """;
+            cmd.CommandText = (hasUid, hasEmail) switch
+            {
+                (true, true) => """
+                    UPDATE "VinaCoreUserConsents"
+                    SET "RevokedAtUtc" = @revoked
+                    WHERE ("UserId" = @uid OR lower("Email") = lower(@email))
+                      AND "RevokedAtUtc" IS NULL;
+                    """,
+                (true, false) => """
+                    UPDATE "VinaCoreUserConsents"
+                    SET "RevokedAtUtc" = @revoked
+                    WHERE "UserId" = @uid
+                      AND "RevokedAtUtc" IS NULL;
+                    """,
+                _ => """
+                    UPDATE "VinaCoreUserConsents"
+                    SET "RevokedAtUtc" = @revoked
+                    WHERE lower("Email") = lower(@email)
+                      AND "RevokedAtUtc" IS NULL;
+                    """
+            };
             AddParam(cmd, "@revoked", now.ToString("O"));
             await cmd.ExecuteNonQueryAsync(ct);
         }
