@@ -17,7 +17,7 @@ public static class InfraRadarSeeder
         var canonicalNamesToSync = new HashSet<string>(StringComparer.Ordinal)
         {
             "Render", "Neon PostgreSQL", "Fly.io", "Koyeb", "Zeabur",
-            "Turso LibSQL", "Upstash Redis", "Val Town"
+            "Turso LibSQL", "Upstash Redis", "Val Town", "Hugging Face Spaces"
         };
 
         var providers = new List<CloudInfraProvider>
@@ -426,17 +426,17 @@ public static class InfraRadarSeeder
                     Name = "Hugging Face Spaces",
                     Category = "AI/GPU",
                     WebsiteUrl = "https://huggingface.co/spaces",
-                    PricingTier = "Miễn phí giới hạn (Public/CPU)",
-                    FreeQuotaSummary = "CPU Basic (2 vCPU + 16GB RAM + 50GB disk, $0/giờ) bắt buộc Repo Public; ZeroGPU (@spaces.GPU) trên Gradio bị giới hạn phút/ngày (bản PRO $9/tháng mới mở 8x quota)",
-                    RamCpuLimit = "16GB RAM · 2 vCPU (CPU Basic $0/h · ZeroGPU PRO $9/mo)",
-                    SleepColdStart = "Ngủ sau 48 giờ",
-                    RequiresCard = false,
-                    BestForStack = "Docker SDK (port 7860, public demo), AI Inference, OCR hóa đơn/CV",
-                    MonthlyCostUsd = 0m,
-                    Rating = 4,
+                    PricingTier = "Freemium",
+                    FreeQuotaSummary = "Tài khoản Free chỉ chạy Static Space (HTML/SPA); muốn chạy Gradio hoặc Docker Space trên CPU Basic (2 vCPU + 16GB RAM) API hiện yêu cầu gói PRO ($9/tháng)",
+                    RamCpuLimit = "Free: Static CDN · PRO ($9/mo): 16GB RAM Docker/Gradio + ZeroGPU",
+                    SleepColdStart = "Static 0ms / PRO ngủ 48h",
+                    RequiresCard = true,
+                    BestForStack = "Static SPA miễn phí; hoặc gói PRO $9/tháng chạy Docker AI Inference/OCR",
+                    MonthlyCostUsd = 9m,
+                    Rating = 3,
                     IsPinned = false,
                     IsNewLaunch = false,
-                    Notes = "Lưu ý kiểm chứng thực tế: muốn chạy .NET/Node cần chọn SDK = Docker (port 7860, KHÔNG chọn Gradio mặc định) và chỉ dùng cho bản public không chứa secret nhạy cảm.",
+                    Notes = "Đã kiểm chứng trực tiếp bằng API Hugging Face 12/2026: gọi tạo Docker Space cpu-basic trên tài khoản Free bị chặn HTTP 402 yêu cầu nâng PRO ($9/tháng).",
                     CreatedAt = now.AddDays(-21),
                     UpdatedAt = now.AddDays(-1)
                 },

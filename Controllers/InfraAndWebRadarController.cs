@@ -261,7 +261,7 @@ public class InfraAndWebRadarController : ControllerBase
                     layers = new[]
                     {
                         new { role = "GPU Serverless", provider = "Modal ($30/tháng free)", benefit = "Chạy Whisper, OCR hóa đơn, render clip AI theo giây, không chạy = $0 (Model API tính riêng)" },
-                        new { role = "Worker RAM lớn", provider = "Hugging Face Spaces (16GB RAM)", benefit = "Docker SDK (port 7860, repo public) miễn phí 2 vCPU/16GB RAM" },
+                        new { role = "Worker RAM lớn", provider = "Koyeb / Render / HF PRO ($9/mo)", benefit = "HF Spaces Free chỉ chạy Static; Docker 16GB RAM trên HF cần gói PRO $9/tháng" },
                         new { role = "Edge Cron/Webhook", provider = "Cloudflare Workers / Deno Deploy", benefit = "Lọc webhook, cache edge và điều phối nhẹ (Val Town sắp đóng cửa 01/2027)" },
                         new { role = "Edge SQLite/KV", provider = "Turso LibSQL (5GB Free) + Upstash Redis (250MB)", benefit = "Đọc cấu hình & cache/rate-limit ở tầng Edge trước khi chạm Backend" }
                     },
