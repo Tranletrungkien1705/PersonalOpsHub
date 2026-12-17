@@ -125,6 +125,9 @@ public sealed class B2bLeadDto
     public string PrimaryApp { get; set; } = string.Empty;
     public string PrimaryAppDisplayName { get; set; } = string.Empty;
     public string PrimaryAppLiveUrl { get; set; } = string.Empty;
+    public string NetworkCode { get; set; } = string.Empty;
+    public string NetworkName { get; set; } = string.Empty;
+    public List<string> ScoreBreakdown { get; set; } = new();
     public decimal EstimatedDealVnd { get; set; }
     public string PitchAngle { get; set; } = string.Empty;
     public string Stage { get; set; } = "new";
@@ -238,6 +241,8 @@ public sealed class B2bScanProspectDto
     public string PrimaryApp { get; set; } = string.Empty;
     public string PrimaryAppDisplayName { get; set; } = string.Empty;
     public string PrimaryAppLiveUrl { get; set; } = string.Empty;
+    public string NetworkCode { get; set; } = string.Empty;
+    public string NetworkName { get; set; } = string.Empty;
     public decimal EstimatedDealVnd { get; set; }
     public string PitchAngle { get; set; } = string.Empty;
     public bool AlreadySaved { get; set; }
@@ -291,6 +296,13 @@ public sealed class VinaCoreAppPitchSpec
     public string OneLineValue { get; set; } = string.Empty;
     public string LiveUrl { get; set; } = string.Empty;
     public List<string> TargetIndustries { get; set; } = new();
+}
+
+public sealed class VinaCoreNetworkSpec
+{
+    public string NetworkCode { get; set; } = string.Empty;
+    public string NetworkName { get; set; } = string.Empty;
+    public string Region { get; set; } = string.Empty;
 }
 
 public sealed class TargetedSingleAppPitchDto

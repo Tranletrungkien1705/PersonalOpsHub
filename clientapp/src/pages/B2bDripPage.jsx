@@ -43,8 +43,24 @@ const AUDIT_FIELD_LABELS = {
   appCode: 'Ứng dụng VinaCore chỉ định',
   liveUrl: 'Link live ứng dụng',
   sequenceName: 'Kịch bản chuỗi',
-  recipientEmail: 'Email người nhận'
+  recipientEmail: 'Email người nhận',
+  customerWebsite: 'Website doanh nghiệp',
+  networkCode: 'Mã mạng lưới (Network)',
+  networkName: 'Tên mạng lưới VinaCore',
+  trackingClickUrl: 'Link tracking riêng từng khách',
+  syncedCrmTarget: 'CRM đã đồng bộ',
+  leadId: 'Mã hồ sơ Lead B2B'
 };
+
+const FALLBACK_NETWORKS = [
+  { networkCode: 'VC-HN', networkName: 'Mạng lưới Hà Nội (Miền Bắc)' },
+  { networkCode: 'VC-HCM', networkName: 'Mạng lưới TP.HCM (Miền Nam)' },
+  { networkCode: 'VC-DN', networkName: 'Mạng lưới Đà Nẵng (Miền Trung)' },
+  { networkCode: 'VC-BD', networkName: 'Mạng lưới KCN Bình Dương · Đồng Nai' },
+  { networkCode: 'VC-BN', networkName: 'Mạng lưới KCN Bắc Ninh · Hải Phòng' },
+  { networkCode: 'VC-CT', networkName: 'Mạng lưới Cần Thơ (ĐBSCL)' },
+  { networkCode: 'VC-ALL', networkName: 'Mạng lưới VinaCore Toàn quốc' }
+];
 
 const BUILTIN_SAVED_VIEWS = [
   { id: 'v-active', name: 'Đang nuôi dưỡng', filters: { status: 'active' }, isPinned: true },
@@ -74,11 +90,29 @@ const EMPTY_MANUAL_ENROLL = {
   taxCode: '',
   contactName: '',
   recipientEmail: '',
-  industry: 'Ô tô & Đại lý'
+  industry: 'Ô tô & Đại lý',
+  customerWebsite: '',
+  networkCode: 'VC-HN',
+  networkName: ''
 };
 
 function shortHost(url = '') {
   return String(url || '').replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+}
+
+function buildTrackingClickPath(row) {
+  if (row?.trackingClickUrl) return row.trackingClickUrl;
+  const net = encodeURIComponent(row?.networkCode || 'VC-ALL');
+  return `/api/v1/b2b-drip/track/click/${row?.id}?net=${net}`;
+}
+
+function buildFullTrackingClickUrl(row) {
+  const path = buildTrackingClickPath(row);
+  if (/^https?:\/\//i.test(path)) return path;
+  if (typeof window !== 'undefined' && window.location?.origin) {
+    return `${window.location.origin}${path}`;
+  }
+  return path;
 }
 
 function StepProgressPills({ currentStep = 0, replied = false, unsubscribed = false }) {
@@ -130,7 +164,7 @@ function StepProgressPills({ currentStep = 0, replied = false, unsubscribed = fa
   );
 }
 
-export default function B2bDripPage({ subView = 'drip-enrollments', onSelectSubView, notify, onAnyChange }) {
+export default function B2bDripPage({ subView = 'drip-enrollments', onSelectSubView, onOpenLeadFinder, notify, onAnyChange }) {
   const activeTab = subView === 'drip-sequences' ? 'sequences' : 'enrollments';
 
   const [summary, setSummary] = useState(null);
@@ -143,6 +177,7 @@ export default function B2bDripPage({ subView = 'drip-enrollments', onSelectSubV
   // Filters & Pagination (Enrollments tab)
   const [searchQ, setSearchQ] = useState('');
   const [filterSequenceId, setFilterSequenceId] = useState('');
+  const [filterNetwork, setFilterNetwork] = useState('');
   const [filterStatus, setFilterStatus] = useState('all');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(15);
@@ -150,6 +185,7 @@ export default function B2bDripPage({ subView = 'drip-enrollments', onSelectSubV
   // Multi-select & Bulk Action
   const [selectedIds, setSelectedIds] = useState(() => new Set());
   const [busyId, setBusyId] = useState(null);
+  const [copiedId, setCopiedId] = useState(null);
   const [batchBusy, setBatchBusy] = useState(false);
 
   // Audit Diff Drawer
@@ -167,6 +203,7 @@ export default function B2bDripPage({ subView = 'drip-enrollments', onSelectSubV
   const [enrollModalOpen, setEnrollModalOpen] = useState(false);
   const [enrollMode, setEnrollMode] = useState('manual'); // manual | from-leads
   const [manualEnroll, setManualEnroll] = useState(EMPTY_MANUAL_ENROLL);
+  const [leadsNetworkOverride, setLeadsNetworkOverride] = useState('');
   const [pickLeadIds, setPickLeadIds] = useState(() => new Set());
   const [enrollBusy, setEnrollBusy] = useState(false);
 
@@ -210,10 +247,24 @@ export default function B2bDripPage({ subView = 'drip-enrollments', onSelectSubV
     loadAll();
   }, [loadAll]);
 
+  const networkCatalog = useMemo(() => {
+    const fromApi = Array.isArray(summary?.networks) && summary.networks.length > 0 ? summary.networks : FALLBACK_NETWORKS;
+    const seen = new Set(fromApi.map((n) => n.networkCode));
+    const extras = [];
+    enrollments.forEach((e) => {
+      if (e.networkCode && !seen.has(e.networkCode)) {
+        seen.add(e.networkCode);
+        extras.push({ networkCode: e.networkCode, networkName: e.networkName || `Mạng lưới ${e.networkCode}` });
+      }
+    });
+    return [...fromApi, ...extras];
+  }, [summary?.networks, enrollments]);
+
   const filteredEnrollments = useMemo(() => {
     const q = searchQ.trim().toLowerCase();
     return enrollments.filter((e) => {
       if (filterSequenceId && String(e.sequenceId) !== String(filterSequenceId)) return false;
+      if (filterNetwork && String(e.networkCode || '').toUpperCase() !== String(filterNetwork).toUpperCase()) return false;
       if (filterStatus === 'engaged') {
         if ((e.openCount || 0) <= 0 && (e.clickCount || 0) <= 0) return false;
       } else if (filterStatus === 'not_started') {
@@ -228,14 +279,17 @@ export default function B2bDripPage({ subView = 'drip-enrollments', onSelectSubV
         String(e.contactName || '').toLowerCase().includes(q) ||
         String(e.appCode || '').toLowerCase().includes(q) ||
         String(e.sequenceName || '').toLowerCase().includes(q) ||
-        String(e.taxCode || '').toLowerCase().includes(q)
+        String(e.taxCode || '').toLowerCase().includes(q) ||
+        String(e.customerWebsite || '').toLowerCase().includes(q) ||
+        String(e.networkCode || '').toLowerCase().includes(q) ||
+        String(e.networkName || '').toLowerCase().includes(q)
       );
     });
-  }, [enrollments, searchQ, filterSequenceId, filterStatus]);
+  }, [enrollments, searchQ, filterSequenceId, filterNetwork, filterStatus]);
 
   useEffect(() => {
     setPage(1);
-  }, [searchQ, filterSequenceId, filterStatus]);
+  }, [searchQ, filterSequenceId, filterNetwork, filterStatus]);
 
   const pagedEnrollments = useMemo(() => {
     const start = (page - 1) * pageSize;
@@ -265,17 +319,19 @@ export default function B2bDripPage({ subView = 'drip-enrollments', onSelectSubV
     return {
       title: 'Danh sách Khách hàng Nuôi dưỡng Email Nhỏ giọt B2B',
       fileName: 'PersonalOps_ChuoiEmail_Drip_KhachHang',
-      columns: ['Doanh nghiệp', 'Email nhận', 'Ứng dụng chỉ định', 'Chuỗi kịch bản', 'Bước hiện tại', 'Mở (Open)', 'Bấm link (Click)', 'Trạng thái', 'Ghi chú phản hồi'],
+      columns: ['Doanh nghiệp', 'Mạng lưới', 'Website KH', 'Email nhận', 'Ứng dụng chỉ định', 'Link Tracking Riêng', 'Bước hiện tại', 'Mở (Open)', 'Bấm link (Click)', 'Trạng thái', 'CRM'],
       rows: filteredEnrollments.map((e) => [
         e.companyName,
+        `${e.networkCode || 'VC-ALL'} (${e.networkName || ''})`,
+        e.customerWebsite || '',
         e.recipientEmail,
         e.appCode,
-        e.sequenceName,
+        buildTrackingClickPath(e),
         `Bước ${e.currentStep}/3`,
         String(e.openCount ?? 0),
         String(e.clickCount ?? 0),
         STATUS_META[e.status]?.label || e.status,
-        e.replyNote || ''
+        e.syncedCrmTarget || ''
       ])
     };
   }, [activeTab, sequences, filteredEnrollments]);
@@ -381,19 +437,63 @@ export default function B2bDripPage({ subView = 'drip-enrollments', onSelectSubV
 
   const handleSimulateTrack = async (enrollment, kind) => {
     setBusyId(enrollment.id);
+    const netParam = encodeURIComponent(enrollment.networkCode || 'VC-ALL');
     try {
       if (kind === 'open') {
-        await fetch(`/api/v1/b2b-drip/track/open/${enrollment.id}`, { cache: 'no-store' });
-        notify?.(`Đã ghi nhận tín hiệu Mở Email (Open Pixel) cho ${enrollment.companyName}.`, 'ok');
+        await fetch(`/api/v1/b2b-drip/track/open/${enrollment.id}?net=${netParam}`, { cache: 'no-store' });
+        notify?.(`Đã ghi nhận tín hiệu Mở Email (Open Pixel · ${enrollment.networkCode || 'VC-ALL'}) cho ${enrollment.companyName}.`, 'ok');
       } else {
-        window.open(`/api/v1/b2b-drip/track/click/${enrollment.id}`, '_blank', 'noopener,noreferrer');
-        notify?.(`Đã mở link tracking ${enrollment.appCode} cho ${enrollment.companyName}.`, 'ok');
+        window.open(`/api/v1/b2b-drip/track/click/${enrollment.id}?net=${netParam}`, '_blank', 'noopener,noreferrer');
+        notify?.(`Đã mở link tracking riêng ${enrollment.appCode} (${enrollment.networkCode || 'VC-ALL'}) cho ${enrollment.companyName}.`, 'ok');
       }
       setTimeout(() => {
         loadAll(true);
       }, 350);
     } catch (err) {
       notify?.(err?.message || 'Không thể ghi nhận tracking.', 'err');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleCopyTrackingLink = async (enrollment) => {
+    const fullUrl = buildFullTrackingClickUrl(enrollment);
+    try {
+      if (navigator?.clipboard?.writeText) {
+        await navigator.clipboard.writeText(fullUrl);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = fullUrl;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      setCopiedId(enrollment.id);
+      setTimeout(() => {
+        setCopiedId((prev) => (prev === enrollment.id ? null : prev));
+      }, 1800);
+      notify?.(`Đã copy link tracking riêng của ${enrollment.companyName} (${enrollment.networkCode || 'VC-ALL'}).`, 'ok');
+    } catch {
+      notify?.(`Link tracking riêng: ${fullUrl}`, 'ok');
+    }
+  };
+
+  const handleSyncEnrollmentCrm = async (enrollment, targetCrm) => {
+    setBusyId(`crm-${enrollment.id}-${targetCrm}`);
+    try {
+      const res = await api.b2bDrip.syncCrm(enrollment.id, {
+        targetCrm,
+        note: enrollment.replyNote || `Đồng bộ từ Chuỗi Drip ${enrollment.appCode} (${enrollment.networkCode || 'VC-ALL'})`
+      });
+      notify?.(res?.message || `Đã đồng bộ ${enrollment.companyName} sang ${targetCrm}.`, 'ok');
+      await loadAll(true);
+      onAnyChange?.();
+    } catch (err) {
+      notify?.(err?.message || `Không thể đồng bộ sang ${targetCrm}.`, 'err');
     } finally {
       setBusyId(null);
     }
@@ -444,7 +544,11 @@ export default function B2bDripPage({ subView = 'drip-enrollments', onSelectSubV
           setEnrollBusy(false);
           return;
         }
-        res = await api.b2bDrip.enroll({ sequenceId: seqId, leadIds: ids });
+        res = await api.b2bDrip.enroll({
+          sequenceId: seqId,
+          leadIds: ids,
+          networkCode: leadsNetworkOverride || undefined
+        });
       } else {
         if (!manualEnroll.companyName.trim() || !manualEnroll.recipientEmail.trim()) {
           notify?.('Vui lòng nhập Tên doanh nghiệp và Email nhận.', 'err');
@@ -457,7 +561,10 @@ export default function B2bDripPage({ subView = 'drip-enrollments', onSelectSubV
           taxCode: manualEnroll.taxCode.trim(),
           contactName: manualEnroll.contactName.trim(),
           recipientEmail: manualEnroll.recipientEmail.trim(),
-          industry: manualEnroll.industry
+          industry: manualEnroll.industry,
+          customerWebsite: manualEnroll.customerWebsite.trim() || undefined,
+          networkCode: manualEnroll.networkCode.trim() || undefined,
+          networkName: manualEnroll.networkName.trim() || undefined
         });
       }
       notify?.(res?.message || 'Đã đưa khách vào chuỗi nhỏ giọt.', 'ok');
@@ -598,9 +705,10 @@ export default function B2bDripPage({ subView = 'drip-enrollments', onSelectSubV
     () => ({
       q: searchQ,
       sequenceId: filterSequenceId,
+      network: filterNetwork,
       status: filterStatus === 'all' ? '' : filterStatus
     }),
-    [searchQ, filterSequenceId, filterStatus]
+    [searchQ, filterSequenceId, filterNetwork, filterStatus]
   );
 
   const selectedAppPreview = useMemo(() => {
@@ -646,6 +754,17 @@ export default function B2bDripPage({ subView = 'drip-enrollments', onSelectSubV
         </div>
 
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          {onOpenLeadFinder && (
+            <button
+              type="button"
+              className="btn ghost sm"
+              onClick={onOpenLeadFinder}
+              title="Mở Phễu Săn khách B2B để quét hoặc đồng bộ CRM"
+            >
+              <Icon name="target" size={14} />
+              <span>Phễu Săn khách B2B</span>
+            </button>
+          )}
           <button
             type="button"
             className="btn ghost sm"
@@ -703,11 +822,13 @@ export default function B2bDripPage({ subView = 'drip-enrollments', onSelectSubV
             onApplyView={(f) => {
               setSearchQ(f?.q || '');
               setFilterSequenceId(f?.sequenceId || '');
+              setFilterNetwork(f?.network || '');
               setFilterStatus(f?.status || 'all');
             }}
             onResetFilters={() => {
               setSearchQ('');
               setFilterSequenceId('');
+              setFilterNetwork('');
               setFilterStatus('all');
             }}
           />
@@ -715,7 +836,7 @@ export default function B2bDripPage({ subView = 'drip-enrollments', onSelectSubV
           <VinaListToolbar
             searchValue={searchQ}
             onSearchChange={setSearchQ}
-            searchPlaceholder="Tìm doanh nghiệp, email, MST hoặc ứng dụng VinaCore..."
+            searchPlaceholder="Tìm doanh nghiệp, website, mạng lưới, email, MST hoặc app..."
             filters={[
               { key: 'all', label: 'Tất cả', count: enrollments.length, active: filterStatus === 'all', onClick: () => setFilterStatus('all') },
               { key: 'active', label: 'Đang nuôi dưỡng', count: enrollments.filter((e) => e.status === 'active').length, active: filterStatus === 'active', onClick: () => setFilterStatus('active') },
@@ -724,20 +845,36 @@ export default function B2bDripPage({ subView = 'drip-enrollments', onSelectSubV
               { key: 'unsubscribed', label: 'Hủy NĐ 13', count: enrollments.filter((e) => e.status === 'unsubscribed').length, active: filterStatus === 'unsubscribed', onClick: () => setFilterStatus('unsubscribed') }
             ]}
             extra={
-              <select
-                className="input"
-                value={filterSequenceId}
-                onChange={(e) => setFilterSequenceId(e.target.value)}
-                aria-label="Lọc theo chuỗi 1-App"
-                style={{ minWidth: 180, maxWidth: '100%', height: 36, fontSize: 13 }}
-              >
-                <option value="">Tất cả chuỗi 1-App</option>
-                {sequences.map((s) => (
-                  <option key={s.id} value={String(s.id)}>
-                    [{s.appCode}] {s.name}
-                  </option>
-                ))}
-              </select>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                <select
+                  className="input"
+                  value={filterNetwork}
+                  onChange={(e) => setFilterNetwork(e.target.value)}
+                  aria-label="Lọc theo mạng lưới VinaCore"
+                  style={{ minWidth: 165, maxWidth: '100%', height: 36, fontSize: 13 }}
+                >
+                  <option value="">Tất cả mạng lưới</option>
+                  {networkCatalog.map((n) => (
+                    <option key={n.networkCode} value={n.networkCode}>
+                      {n.networkCode} · {n.networkName}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  className="input"
+                  value={filterSequenceId}
+                  onChange={(e) => setFilterSequenceId(e.target.value)}
+                  aria-label="Lọc theo chuỗi 1-App"
+                  style={{ minWidth: 175, maxWidth: '100%', height: 36, fontSize: 13 }}
+                >
+                  <option value="">Tất cả chuỗi 1-App</option>
+                  {sequences.map((s) => (
+                    <option key={s.id} value={String(s.id)}>
+                      [{s.appCode}] {s.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
             }
             primaryAction={{
               label: 'Đưa khách vào chuỗi',
@@ -757,6 +894,7 @@ export default function B2bDripPage({ subView = 'drip-enrollments', onSelectSubV
                 onClick: () => {
                   setSearchQ('');
                   setFilterSequenceId('');
+                  setFilterNetwork('');
                   setFilterStatus('all');
                 }
               }}
@@ -764,7 +902,7 @@ export default function B2bDripPage({ subView = 'drip-enrollments', onSelectSubV
           ) : (
             <div className="card" style={{ margin: 0, padding: 0, overflow: 'hidden' }}>
               <div className="table-wrap" style={{ overflowX: 'auto', maxWidth: '100%' }}>
-                <table className="table" style={{ width: '100%', minWidth: 920 }}>
+                <table className="table" style={{ width: '100%', minWidth: 960 }}>
                   <thead>
                     <tr>
                       <th style={{ width: 38, textAlign: 'center' }}>
@@ -775,11 +913,11 @@ export default function B2bDripPage({ subView = 'drip-enrollments', onSelectSubV
                           aria-label="Chọn tất cả trang này"
                         />
                       </th>
-                      <th>Doanh nghiệp &amp; Email</th>
-                      <th>Chuỗi · 1 App chỉ định</th>
+                      <th>Doanh nghiệp · Website · Mạng lưới</th>
+                      <th>Chuỗi · Link Tracking Riêng · App Đích</th>
                       <th>Tiến độ 3 bước</th>
                       <th>Theo dõi Open / Click</th>
-                      <th>Trạng thái</th>
+                      <th>Trạng thái &amp; CRM</th>
                       <th style={{ textAlign: 'right' }}>Thao tác</th>
                     </tr>
                   </thead>
@@ -788,9 +926,10 @@ export default function B2bDripPage({ subView = 'drip-enrollments', onSelectSubV
                       const meta = STATUS_META[row.status] || { label: row.status, cls: 'secondary' };
                       const isBlocked = row.replied || row.unsubscribed || row.currentStep >= 3 || row.status !== 'active';
                       const isRowBusy = busyId === row.id;
+                      const trackPath = buildTrackingClickPath(row);
 
                       return (
-                        <tr key={row.id}>
+                        <tr key={row.id} data-testid="b2b-drip-enrollment-row">
                           <td style={{ textAlign: 'center' }}>
                             <input
                               type="checkbox"
@@ -799,11 +938,37 @@ export default function B2bDripPage({ subView = 'drip-enrollments', onSelectSubV
                               aria-label={`Chọn ${row.companyName}`}
                             />
                           </td>
-                          <td>
-                            <div style={{ fontWeight: 700, fontSize: 13.5 }}>{row.companyName}</div>
-                            <div className="muted" style={{ fontSize: 12 }}>
+                          <td style={{ minWidth: 230 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                              <span style={{ fontWeight: 700, fontSize: 13.5 }}>{row.companyName}</span>
+                              <span
+                                className="badge info"
+                                style={{ fontSize: 10.5, padding: '1px 6px' }}
+                                title={row.networkName || 'Mạng lưới VinaCore'}
+                                data-testid="b2b-drip-network-badge"
+                              >
+                                {row.networkCode || 'VC-ALL'}
+                              </span>
+                            </div>
+                            <div className="muted" style={{ fontSize: 12, wordBreak: 'break-word' }}>
                               {row.recipientEmail}
                               {row.taxCode ? ` · MST ${row.taxCode}` : ''}
+                            </div>
+                            <div style={{ fontSize: 11.5, marginTop: 2, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                              <span className="muted" style={{ fontWeight: 600 }}>Web KH:</span>
+                              {row.customerWebsite ? (
+                                <a
+                                  href={row.customerWebsite}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  style={{ color: '#0369a1', fontWeight: 600, textDecoration: 'underline', wordBreak: 'break-all' }}
+                                  data-testid="b2b-drip-customer-website"
+                                >
+                                  {shortHost(row.customerWebsite)}
+                                </a>
+                              ) : (
+                                <span className="muted">Chưa có website</span>
+                              )}
                             </div>
                             {row.contactName ? (
                               <div className="muted" style={{ fontSize: 11.5 }}>{row.contactName}</div>
@@ -823,20 +988,58 @@ export default function B2bDripPage({ subView = 'drip-enrollments', onSelectSubV
                               </div>
                             ) : null}
                           </td>
-                          <td>
+                          <td style={{ minWidth: 250 }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                               <span className="badge primary">{row.appCode}</span>
                               {!row.sequenceIsActive && <span className="badge warning">Chuỗi tạm dừng</span>}
                             </div>
                             <div style={{ fontSize: 12.5, fontWeight: 600, marginTop: 3 }}>{row.sequenceName}</div>
-                            <a
-                              href={row.appLiveUrl}
-                              target="_blank"
-                              rel="noreferrer"
-                              style={{ fontSize: 11.5, color: '#00703c', textDecoration: 'underline' }}
+                            <div
+                              style={{
+                                marginTop: 4,
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: 6,
+                                flexWrap: 'wrap',
+                                padding: '4px 7px',
+                                borderRadius: 6,
+                                background: 'rgba(0,112,60,0.06)',
+                                border: '1px solid rgba(0,112,60,0.2)'
+                              }}
                             >
-                              {shortHost(row.appLiveUrl)}
-                            </a>
+                              <a
+                                href={trackPath}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="mono"
+                                style={{ fontSize: 11, color: '#00703c', fontWeight: 700, textDecoration: 'underline', wordBreak: 'break-all' }}
+                                title={`Link tracking riêng của ${row.companyName} (${row.networkCode || 'VC-ALL'}) -> chuyển hướng về ${row.appLiveUrl}`}
+                                data-testid="b2b-drip-unique-tracking-link"
+                              >
+                                {trackPath}
+                              </a>
+                              <button
+                                type="button"
+                                className="btn ghost xs"
+                                style={{ padding: '2px 7px', fontSize: 11 }}
+                                onClick={() => handleCopyTrackingLink(row)}
+                                data-testid="b2b-drip-copy-tracking-btn"
+                                title="Sao chép link tracking riêng để dán vào email/Zalo"
+                              >
+                                {copiedId === row.id ? '✓ Đã copy' : 'Copy link riêng'}
+                              </button>
+                            </div>
+                            <div className="muted" style={{ fontSize: 11, marginTop: 3, wordBreak: 'break-all' }}>
+                              App đích:{' '}
+                              <a
+                                href={row.appLiveUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                style={{ color: '#475569', textDecoration: 'underline' }}
+                              >
+                                {shortHost(row.appLiveUrl)}
+                              </a>
+                            </div>
                           </td>
                           <td>
                             <StepProgressPills
@@ -882,6 +1085,13 @@ export default function B2bDripPage({ subView = 'drip-enrollments', onSelectSubV
                           </td>
                           <td>
                             <span className={`badge ${meta.cls}`}>{meta.label}</span>
+                            {row.syncedCrmTarget ? (
+                              <div style={{ marginTop: 4 }}>
+                                <span className="badge success" style={{ fontSize: 10.5, padding: '1px 6px' }}>
+                                  CRM: {row.syncedCrmTarget}
+                                </span>
+                              </div>
+                            ) : null}
                             {row.repliedAtUtc ? (
                               <div className="muted" style={{ fontSize: 11, marginTop: 4 }}>
                                 Dừng lúc: {fmtDate(row.repliedAtUtc)}
@@ -892,8 +1102,8 @@ export default function B2bDripPage({ subView = 'drip-enrollments', onSelectSubV
                               </div>
                             ) : null}
                           </td>
-                          <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                            <div style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                          <td style={{ textAlign: 'right' }}>
+                            <div style={{ display: 'inline-flex', gap: 5, flexWrap: 'wrap', justifyContent: 'flex-end', maxWidth: 260 }}>
                               <button
                                 type="button"
                                 className="btn xs"
@@ -940,6 +1150,26 @@ export default function B2bDripPage({ subView = 'drip-enrollments', onSelectSubV
                                   Hủy NĐ 13
                                 </button>
                               )}
+                              <button
+                                type="button"
+                                className="btn ghost xs"
+                                disabled={busyId === `crm-${row.id}-MiniCSKH`}
+                                onClick={() => handleSyncEnrollmentCrm(row, 'MiniCSKH')}
+                                title="Đồng bộ khách hàng từ Chuỗi Drip sang MiniCSKH"
+                                data-testid="b2b-drip-sync-cskh-btn"
+                              >
+                                {busyId === `crm-${row.id}-MiniCSKH` ? '...' : '→ CSKH'}
+                              </button>
+                              <button
+                                type="button"
+                                className="btn ghost xs"
+                                disabled={busyId === `crm-${row.id}-MiniDMS`}
+                                onClick={() => handleSyncEnrollmentCrm(row, 'MiniDMS')}
+                                title="Đồng bộ khách hàng từ Chuỗi Drip sang MiniDMS"
+                                data-testid="b2b-drip-sync-dms-btn"
+                              >
+                                {busyId === `crm-${row.id}-MiniDMS` ? '...' : '→ DMS'}
+                              </button>
                               <button
                                 type="button"
                                 className="btn ghost xs"
@@ -1318,60 +1548,110 @@ export default function B2bDripPage({ subView = 'drip-enrollments', onSelectSubV
                       </select>
                     </label>
                   </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10 }}>
+                    <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
+                      <span>Website doanh nghiệp</span>
+                      <input
+                        className="input"
+                        value={manualEnroll.customerWebsite}
+                        onChange={(e) => setManualEnroll((prev) => ({ ...prev, customerWebsite: e.target.value }))}
+                        placeholder="https://doanhnghiep.vn"
+                        style={{ fontSize: 16 }}
+                      />
+                    </label>
+                    <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
+                      <span>Mạng lưới VinaCore (Multi-Network)</span>
+                      <select
+                        className="input"
+                        value={manualEnroll.networkCode}
+                        onChange={(e) => setManualEnroll((prev) => ({ ...prev, networkCode: e.target.value }))}
+                        style={{ fontSize: 16 }}
+                      >
+                        {networkCatalog.map((n) => (
+                          <option key={n.networkCode} value={n.networkCode}>
+                            {n.networkCode} · {n.networkName}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
                 </>
               ) : (
-                <div
-                  style={{
-                    maxHeight: 240,
-                    overflowY: 'auto',
-                    border: '1px solid rgba(148,163,184,0.3)',
-                    borderRadius: 8,
-                    padding: 8,
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 6
-                  }}
-                >
-                  {b2bLeads.length === 0 ? (
-                    <div className="muted" style={{ fontSize: 13, padding: 10 }}>
-                      Chưa có doanh nghiệp nào trong Phễu Săn khách B2B.
-                    </div>
-                  ) : (
-                    b2bLeads.slice(0, 30).map((lead) => (
-                      <label
-                        key={lead.id}
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: 8,
-                          fontSize: 13,
-                          padding: '6px 8px',
-                          borderRadius: 6,
-                          background: pickLeadIds.has(lead.id) ? 'rgba(0,112,60,0.08)' : 'transparent',
-                          cursor: 'pointer'
-                        }}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={pickLeadIds.has(lead.id)}
-                          onChange={() =>
-                            setPickLeadIds((prev) => {
-                              const next = new Set(prev);
-                              if (next.has(lead.id)) next.delete(lead.id);
-                              else next.add(lead.id);
-                              return next;
-                            })
-                          }
-                        />
-                        <div style={{ minWidth: 0, flex: 1 }}>
-                          <div style={{ fontWeight: 600 }}>{lead.companyName}</div>
-                          <div className="muted" style={{ fontSize: 11.5 }}>
-                            {lead.publicEmail || 'Chưa có email'} · Đề xuất: {lead.primaryApp || 'MiniCSKH'}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
+                    <span>Mạng lưới áp dụng (Multi-Network)</span>
+                    <select
+                      className="input"
+                      value={leadsNetworkOverride}
+                      onChange={(e) => setLeadsNetworkOverride(e.target.value)}
+                      style={{ fontSize: 16 }}
+                    >
+                      <option value="">Tự động gán theo Tỉnh/MST từng doanh nghiệp</option>
+                      {networkCatalog.map((n) => (
+                        <option key={n.networkCode} value={n.networkCode}>
+                          {n.networkCode} · {n.networkName}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <div
+                    style={{
+                      maxHeight: 220,
+                      overflowY: 'auto',
+                      border: '1px solid rgba(148,163,184,0.3)',
+                      borderRadius: 8,
+                      padding: 8,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 6
+                    }}
+                  >
+                    {b2bLeads.length === 0 ? (
+                      <div className="muted" style={{ fontSize: 13, padding: 10 }}>
+                        Chưa có doanh nghiệp nào trong Phễu Săn khách B2B.
+                      </div>
+                    ) : (
+                      b2bLeads.slice(0, 30).map((lead) => (
+                        <label
+                          key={lead.id}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 8,
+                            fontSize: 13,
+                            padding: '6px 8px',
+                            borderRadius: 6,
+                            background: pickLeadIds.has(lead.id) ? 'rgba(0,112,60,0.08)' : 'transparent',
+                            cursor: 'pointer'
+                          }}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={pickLeadIds.has(lead.id)}
+                            onChange={() =>
+                              setPickLeadIds((prev) => {
+                                const next = new Set(prev);
+                                if (next.has(lead.id)) next.delete(lead.id);
+                                else next.add(lead.id);
+                                return next;
+                              })
+                            }
+                          />
+                          <div style={{ minWidth: 0, flex: 1 }}>
+                            <div style={{ fontWeight: 600 }}>
+                              {lead.companyName}{' '}
+                              {lead.networkCode ? (
+                                <span className="badge info" style={{ fontSize: 10, padding: '1px 5px' }}>{lead.networkCode}</span>
+                              ) : null}
+                            </div>
+                            <div className="muted" style={{ fontSize: 11.5 }}>
+                              {lead.publicEmail || 'Chưa có email'} · {lead.website ? shortHost(lead.website) : 'Chưa có web'} · Đề xuất: {lead.primaryApp || 'MiniCSKH'}
+                            </div>
                           </div>
-                        </div>
-                      </label>
-                    ))
-                  )}
+                        </label>
+                      ))
+                    )}
+                  </div>
                 </div>
               )}
 

@@ -3175,4 +3175,202 @@ public class PersonalOpsTests
             Assert.True(VinaCore.Core.Security.VinaPasswordHash.IsValidHashFormat(entry.PasswordHash));
         }
     }
+
+    [Fact]
+    public async Task B2bDrip_UniqueTrackingLinks_MultiNetwork_And_LeadToCrmFlow()
+    {
+        var testDbPath = Path.Combine(Path.GetTempPath(), $"personalops_drip_net_{Guid.NewGuid():N}.db");
+        try
+        {
+            await using var factory = CreateTestFactory(testDbPath);
+            using var admin = await CreateAuthenticatedClientAsync(factory);
+
+            // 1. Summary includes multi-network catalog & byNetwork breakdown
+            var summary = await admin.GetFromJsonAsync<JsonElement>("/api/v1/b2b-drip/summary");
+            Assert.True(summary.GetProperty("networks").GetArrayLength() >= 6);
+            Assert.True(summary.GetProperty("byNetwork").GetArrayLength() >= 3);
+
+            // 2. Seeded enrollments each have DISTINCT trackingClickUrl, customerWebsite, and networkCode
+            var enrollments = await admin.GetFromJsonAsync<JsonElement>("/api/v1/b2b-drip/enrollments");
+            Assert.Equal(JsonValueKind.Array, enrollments.ValueKind);
+            var list = enrollments.EnumerateArray().ToList();
+            Assert.True(list.Count >= 12);
+
+            var trackingLinks = list.Select(x => x.GetProperty("trackingClickUrl").GetString()).ToList();
+            Assert.Equal(trackingLinks.Count, trackingLinks.Distinct(StringComparer.OrdinalIgnoreCase).Count());
+            Assert.All(list, item =>
+            {
+                var track = item.GetProperty("trackingClickUrl").GetString() ?? "";
+                var net = item.GetProperty("networkCode").GetString() ?? "";
+                var site = item.GetProperty("customerWebsite").GetString() ?? "";
+                Assert.Contains("/api/v1/b2b-drip/track/click/", track);
+                Assert.Contains($"net={Uri.EscapeDataString(net)}", track);
+                Assert.False(string.IsNullOrWhiteSpace(net));
+                Assert.StartsWith("https://", site);
+            });
+
+            // 3. LeadFinder leads include networkCode, networkName, scoreBreakdown, website
+            var leads = await admin.GetFromJsonAsync<JsonElement>("/api/v1/lead-finder/leads");
+            var firstLead = leads.EnumerateArray().First();
+            var leadId = firstLead.GetProperty("id").GetInt32();
+            Assert.False(string.IsNullOrWhiteSpace(firstLead.GetProperty("networkCode").GetString()));
+            Assert.True(firstLead.GetProperty("scoreBreakdown").GetArrayLength() >= 1);
+
+            // 4. Lead -> Drip enrollment syncs customerWebsite & networkCode from B2bLead
+            var seqs = await admin.GetFromJsonAsync<JsonElement>("/api/v1/b2b-drip/sequences");
+            var firstSeqId = seqs.EnumerateArray().First().GetProperty("id").GetInt32();
+
+            var enrollFromLeadResp = await admin.PostAsJsonAsync("/api/v1/b2b-drip/enrollments", new
+            {
+                sequenceId = firstSeqId,
+                leadIds = new[] { leadId }
+            });
+            Assert.Equal(HttpStatusCode.OK, enrollFromLeadResp.StatusCode);
+            var enrollFromLeadJson = await enrollFromLeadResp.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal(1, enrollFromLeadJson.GetProperty("enrolledCount").GetInt32());
+            var enrolledFromLead = enrollFromLeadJson.GetProperty("enrollments")[0];
+            Assert.Equal(firstLead.GetProperty("networkCode").GetString(), enrolledFromLead.GetProperty("networkCode").GetString());
+            if (!string.IsNullOrWhiteSpace(firstLead.GetProperty("website").GetString()))
+            {
+                Assert.Equal(firstLead.GetProperty("website").GetString(), enrolledFromLead.GetProperty("customerWebsite").GetString());
+            }
+
+            // 5. Manual enroll with custom website & networkCode + filter by network
+            var manualEnrollResp = await admin.PostAsJsonAsync("/api/v1/b2b-drip/enrollments", new
+            {
+                sequenceId = firstSeqId,
+                companyName = "Công ty CP Cơ Khí Miền Nam Test",
+                taxCode = "0319998877",
+                recipientEmail = "info@cokhimiennam-test.vn",
+                customerWebsite = "cokhimiennam-test.vn",
+                networkCode = "VC-HCM"
+            });
+            Assert.Equal(HttpStatusCode.OK, manualEnrollResp.StatusCode);
+            var manualJson = await manualEnrollResp.Content.ReadFromJsonAsync<JsonElement>();
+            var manualItem = manualJson.GetProperty("enrollments")[0];
+            var manualId = manualItem.GetProperty("id").GetInt32();
+            Assert.Equal("https://cokhimiennam-test.vn", manualItem.GetProperty("customerWebsite").GetString());
+            Assert.Equal("VC-HCM", manualItem.GetProperty("networkCode").GetString());
+            Assert.Equal($"/api/v1/b2b-drip/track/click/{manualId}?net=VC-HCM", manualItem.GetProperty("trackingClickUrl").GetString());
+
+            var hcmOnly = await admin.GetFromJsonAsync<JsonElement>("/api/v1/b2b-drip/enrollments?network=VC-HCM");
+            Assert.All(hcmOnly.EnumerateArray(), x => Assert.Equal("VC-HCM", x.GetProperty("networkCode").GetString()));
+
+            // 6. Public click tracking with ?net=... increments clickCount & redirects safely to AppLiveUrl
+            using var noRedirectClient = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+            var clickResp = await noRedirectClient.GetAsync($"/api/v1/b2b-drip/track/click/{manualId}?net=VC-HCM");
+            Assert.Equal(HttpStatusCode.Redirect, clickResp.StatusCode);
+            Assert.StartsWith("https://vinacore-", clickResp.Headers.Location?.ToString() ?? string.Empty);
+
+            // 7. Drip -> MiniCSKH sync creates/links Lead & logs crm_synced event
+            var syncResp = await admin.PostAsJsonAsync($"/api/v1/b2b-drip/enrollments/{manualId}/sync-crm", new
+            {
+                targetCrm = "MiniCSKH",
+                note = "Khách quan tâm demo từ Drip"
+            });
+            Assert.Equal(HttpStatusCode.OK, syncResp.StatusCode);
+            var syncJson = await syncResp.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("MiniCSKH", syncJson.GetProperty("targetCrm").GetString());
+            Assert.Contains("MiniCSKH", syncJson.GetProperty("enrollment").GetProperty("syncedCrmTarget").GetString());
+
+            var eventsJson = await admin.GetFromJsonAsync<JsonElement>($"/api/v1/b2b-drip/enrollments/{manualId}/events");
+            var events = eventsJson.GetProperty("entries").EnumerateArray().ToList();
+            Assert.Contains(events, ev => ev.GetProperty("eventType").GetString() == "clicked");
+            Assert.Contains(events, ev => ev.GetProperty("eventType").GetString() == "crm_synced");
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (File.Exists(testDbPath)) File.Delete(testDbPath);
+        }
+    }
+
+    [Fact]
+    public async Task B2bDrip_MigratesLegacySqliteSchemaWithoutNetworkColumns()
+    {
+        var testDbPath = Path.Combine(Path.GetTempPath(), $"personalops_drip_legacy_{Guid.NewGuid():N}.db");
+        try
+        {
+            // Pre-create legacy B2bDrip tables missing CustomerWebsite/NetworkCode/NetworkName/SyncedCrmTarget
+            using (var preConn = new SqliteConnection($"Data Source={testDbPath};Pooling=False"))
+            {
+                await preConn.OpenAsync();
+                using var cmd = preConn.CreateCommand();
+                cmd.CommandText = @"
+CREATE TABLE ""B2bDripSequences"" (
+    ""Id"" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    ""Name"" TEXT NOT NULL,
+    ""AppCode"" TEXT NOT NULL,
+    ""AppDisplayName"" TEXT NOT NULL,
+    ""AppLiveUrl"" TEXT NOT NULL,
+    ""TargetIndustry"" TEXT NOT NULL DEFAULT 'Thương mại & Dịch vụ B2B',
+    ""IsActive"" INTEGER NOT NULL DEFAULT 1,
+    ""Step1DelayDays"" INTEGER NOT NULL DEFAULT 0,
+    ""Step1Subject"" TEXT NOT NULL,
+    ""Step1Body"" TEXT NOT NULL,
+    ""Step2DelayDays"" INTEGER NOT NULL DEFAULT 3,
+    ""Step2Subject"" TEXT NOT NULL,
+    ""Step2Body"" TEXT NOT NULL,
+    ""Step3DelayDays"" INTEGER NOT NULL DEFAULT 7,
+    ""Step3Subject"" TEXT NOT NULL,
+    ""Step3Body"" TEXT NOT NULL,
+    ""CreatedAtUtc"" TEXT NOT NULL,
+    ""UpdatedAtUtc"" TEXT NOT NULL
+);
+CREATE TABLE ""B2bDripEnrollments"" (
+    ""Id"" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    ""SequenceId"" INTEGER NOT NULL,
+    ""LeadId"" INTEGER NULL,
+    ""CompanyName"" TEXT NOT NULL,
+    ""TaxCode"" TEXT NOT NULL DEFAULT '',
+    ""ContactName"" TEXT NOT NULL DEFAULT '',
+    ""RecipientEmail"" TEXT NOT NULL,
+    ""Industry"" TEXT NOT NULL DEFAULT 'Ô tô & Đại lý',
+    ""CurrentStep"" INTEGER NOT NULL DEFAULT 0,
+    ""Status"" TEXT NOT NULL DEFAULT 'active',
+    ""Replied"" INTEGER NOT NULL DEFAULT 0,
+    ""Unsubscribed"" INTEGER NOT NULL DEFAULT 0,
+    ""OpenCount"" INTEGER NOT NULL DEFAULT 0,
+    ""ClickCount"" INTEGER NOT NULL DEFAULT 0,
+    ""LastDeliveryMode"" TEXT NOT NULL DEFAULT 'Pending',
+    ""LastSubject"" TEXT NOT NULL DEFAULT '',
+    ""ReplyNote"" TEXT NOT NULL DEFAULT '',
+    ""EnrolledAtUtc"" TEXT NOT NULL,
+    ""LastSentAtUtc"" TEXT NULL,
+    ""NextSendAtUtc"" TEXT NULL,
+    ""LastOpenedAtUtc"" TEXT NULL,
+    ""LastClickedAtUtc"" TEXT NULL,
+    ""RepliedAtUtc"" TEXT NULL,
+    ""UpdatedAtUtc"" TEXT NOT NULL
+);
+INSERT INTO ""B2bDripSequences"" (""Name"", ""AppCode"", ""AppDisplayName"", ""AppLiveUrl"", ""TargetIndustry"", ""IsActive"", ""Step1DelayDays"", ""Step1Subject"", ""Step1Body"", ""Step2DelayDays"", ""Step2Subject"", ""Step2Body"", ""Step3DelayDays"", ""Step3Subject"", ""Step3Body"", ""CreatedAtUtc"", ""UpdatedAtUtc"")
+VALUES ('Legacy Seq', 'MiniDMS', 'MiniDMS', 'https://vinacore-minidms.vercel.app', 'Ô tô & Đại lý', 1, 0, 'S1', 'B1', 3, 'S2', 'B2', 7, 'S3', 'B3', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');
+INSERT INTO ""B2bDripEnrollments"" (""SequenceId"", ""CompanyName"", ""TaxCode"", ""RecipientEmail"", ""EnrolledAtUtc"", ""UpdatedAtUtc"")
+VALUES (1, 'Legacy Auto HN', '0109123456', 'sales@legacyautohn.vn', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');";
+                await cmd.ExecuteNonQueryAsync();
+            }
+
+            await using (var factory = CreateTestFactory(testDbPath))
+            using (var admin = await CreateAuthenticatedClientAsync(factory))
+            {
+                var enrollments = await admin.GetFromJsonAsync<JsonElement>("/api/v1/b2b-drip/enrollments");
+                var row = enrollments.EnumerateArray().Single();
+                Assert.Equal("Legacy Auto HN", row.GetProperty("companyName").GetString());
+                Assert.Equal("VC-HN", row.GetProperty("networkCode").GetString());
+                Assert.Equal("https://legacyautohn.vn", row.GetProperty("customerWebsite").GetString());
+                Assert.Equal("/api/v1/b2b-drip/track/click/1?net=VC-HN", row.GetProperty("trackingClickUrl").GetString());
+            }
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            SqliteConnection.ClearAllPools();
+            if (File.Exists(testDbPath))
+            {
+                try { File.Delete(testDbPath); } catch (IOException) { }
+            }
+        }
+    }
 }

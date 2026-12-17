@@ -546,6 +546,21 @@ public class LeadFinderController : ControllerBase
     private static B2bLeadDto ToDto(B2bLead entity, int outreachCount)
     {
         var primary = B2bLeadFinderService.ResolvePrimaryApp(entity);
+        var (netCode, netName) = B2bLeadFinderService.ResolveNetwork(null, null, entity.Province, entity.TaxCode);
+        var gaps = B2bLeadFinderService.ParseStringList(entity.DigitalGapsJson);
+        var apps = B2bLeadFinderService.ParseStringList(entity.RecommendedAppsJson);
+        var eval = B2bLeadFinderService.EvaluateProspect(
+            entity.CompanyName,
+            entity.TaxCode,
+            entity.Industry,
+            entity.Province,
+            entity.Website,
+            entity.PublicEmail,
+            entity.PublicHotline,
+            entity.CompanySize,
+            gaps,
+            apps,
+            primary.AppCode);
         return new()
         {
             Id = entity.Id,
@@ -554,7 +569,7 @@ public class LeadFinderController : ControllerBase
             Industry = entity.Industry,
             Province = entity.Province,
             Address = entity.Address,
-            Website = entity.Website,
+            Website = B2bLeadFinderService.NormalizeCustomerWebsite(entity.Website, entity.PublicEmail),
             PublicEmail = entity.PublicEmail,
             PublicHotline = entity.PublicHotline,
             CompanySize = entity.CompanySize,
@@ -562,12 +577,15 @@ public class LeadFinderController : ControllerBase
             AiScore = entity.AiScore,
             Tier = entity.Tier,
             DigitalGapsJson = entity.DigitalGapsJson,
-            DigitalGaps = B2bLeadFinderService.ParseStringList(entity.DigitalGapsJson),
+            DigitalGaps = gaps,
             RecommendedAppsJson = entity.RecommendedAppsJson,
-            RecommendedApps = B2bLeadFinderService.ParseStringList(entity.RecommendedAppsJson),
+            RecommendedApps = apps,
             PrimaryApp = primary.AppCode,
             PrimaryAppDisplayName = primary.DisplayName,
             PrimaryAppLiveUrl = primary.LiveUrl,
+            NetworkCode = netCode,
+            NetworkName = netName,
+            ScoreBreakdown = eval.Breakdown,
             EstimatedDealVnd = entity.EstimatedDealVnd,
             PitchAngle = entity.PitchAngle,
             Stage = entity.Stage,

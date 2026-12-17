@@ -443,6 +443,7 @@ export const api = {
     advanceStep: (id) => request(`/api/v1/b2b-drip/enrollments/${id}/advance-step`, { method: 'POST' }),
     markReplied: (id, body = {}) => request(`/api/v1/b2b-drip/enrollments/${id}/mark-replied`, { method: 'POST', body: JSON.stringify(body) }),
     unsubscribe: (id, body = {}) => request(`/api/v1/b2b-drip/enrollments/${id}/unsubscribe`, { method: 'POST', body: JSON.stringify(body) }),
+    syncCrm: (id, body = {}) => request(`/api/v1/b2b-drip/enrollments/${id}/sync-crm`, { method: 'POST', body: JSON.stringify(body) }),
     batchAdvance: (enrollmentIds) => request('/api/v1/b2b-drip/enrollments/batch-advance', { method: 'POST', body: JSON.stringify({ enrollmentIds }) })
   },
 

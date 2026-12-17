@@ -50,6 +50,7 @@ public static class B2bDripSequenceEndpoints
         adminGroup.MapPost("/enrollments/{id:int}/advance-step", AdvanceStepAsync);
         adminGroup.MapPost("/enrollments/{id:int}/mark-replied", MarkRepliedAsync);
         adminGroup.MapPost("/enrollments/{id:int}/unsubscribe", UnsubscribeAsync);
+        adminGroup.MapPost("/enrollments/{id:int}/sync-crm", SyncEnrollmentToCrmAsync);
         adminGroup.MapPost("/enrollments/batch-advance", BatchAdvanceAsync);
 
         // Lightweight public tracking endpoints (pixel & safe redirect to assigned VinaCore live URL only)
@@ -143,7 +144,11 @@ CREATE TABLE IF NOT EXISTS ""B2bDripEnrollments"" (
     ""LastOpenedAtUtc"" VARCHAR(40) NULL,
     ""LastClickedAtUtc"" VARCHAR(40) NULL,
     ""RepliedAtUtc"" VARCHAR(40) NULL,
-    ""UpdatedAtUtc"" VARCHAR(40) NOT NULL
+    ""UpdatedAtUtc"" VARCHAR(40) NOT NULL,
+    ""CustomerWebsite"" VARCHAR(300) NOT NULL DEFAULT '',
+    ""NetworkCode"" VARCHAR(64) NOT NULL DEFAULT 'VC-ALL',
+    ""NetworkName"" VARCHAR(180) NOT NULL DEFAULT 'Mạng lưới VinaCore Toàn quốc',
+    ""SyncedCrmTarget"" VARCHAR(120) NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS ""IX_B2bDripEnrollments_SequenceId"" ON ""B2bDripEnrollments"" (""SequenceId"");
 CREATE INDEX IF NOT EXISTS ""IX_B2bDripEnrollments_Status"" ON ""B2bDripEnrollments"" (""Status"");
@@ -211,7 +216,11 @@ CREATE TABLE IF NOT EXISTS ""B2bDripEnrollments"" (
     ""LastOpenedAtUtc"" TEXT NULL,
     ""LastClickedAtUtc"" TEXT NULL,
     ""RepliedAtUtc"" TEXT NULL,
-    ""UpdatedAtUtc"" TEXT NOT NULL
+    ""UpdatedAtUtc"" TEXT NOT NULL,
+    ""CustomerWebsite"" TEXT NOT NULL DEFAULT '',
+    ""NetworkCode"" TEXT NOT NULL DEFAULT 'VC-ALL',
+    ""NetworkName"" TEXT NOT NULL DEFAULT 'Mạng lưới VinaCore Toàn quốc',
+    ""SyncedCrmTarget"" TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS ""IX_B2bDripEnrollments_SequenceId"" ON ""B2bDripEnrollments"" (""SequenceId"");
 CREATE INDEX IF NOT EXISTS ""IX_B2bDripEnrollments_Status"" ON ""B2bDripEnrollments"" (""Status"");
@@ -238,6 +247,8 @@ CREATE INDEX IF NOT EXISTS ""IX_B2bDripEvents_EnrollmentId"" ON ""B2bDripEvents"
             cmd.CommandText = ddl;
             await cmd.ExecuteNonQueryAsync(ct);
         }
+
+        await EnsureEnrollmentNetworkColumnsAsync(conn, isPostgres, ct);
 
         long seqCount;
         await using (var countCmd = conn.CreateCommand())
@@ -423,17 +434,22 @@ INSERT INTO ""B2bDripSequences"" (
                 _ => string.Empty
             };
 
+            var (netCode, netName) = B2bLeadFinderService.ResolveNetwork(null, null, null, e.Tax);
+            var customerWebsite = B2bLeadFinderService.NormalizeCustomerWebsite(null, e.Email);
+
             var enrollId = await InsertAndGetIdAsync(conn, isPostgres, @"
 INSERT INTO ""B2bDripEnrollments"" (
     ""SequenceId"", ""LeadId"", ""CompanyName"", ""TaxCode"", ""ContactName"", ""RecipientEmail"",
     ""Industry"", ""CurrentStep"", ""Status"", ""Replied"", ""Unsubscribed"",
     ""OpenCount"", ""ClickCount"", ""LastDeliveryMode"", ""LastSubject"", ""ReplyNote"",
-    ""EnrolledAtUtc"", ""LastSentAtUtc"", ""NextSendAtUtc"", ""LastOpenedAtUtc"", ""LastClickedAtUtc"", ""RepliedAtUtc"", ""UpdatedAtUtc""
+    ""EnrolledAtUtc"", ""LastSentAtUtc"", ""NextSendAtUtc"", ""LastOpenedAtUtc"", ""LastClickedAtUtc"", ""RepliedAtUtc"", ""UpdatedAtUtc"",
+    ""CustomerWebsite"", ""NetworkCode"", ""NetworkName""
 ) VALUES (
     @SequenceId, NULL, @CompanyName, @TaxCode, @ContactName, @RecipientEmail,
     @Industry, @CurrentStep, @Status, @Replied, @Unsubscribed,
     @OpenCount, @ClickCount, @LastDeliveryMode, @LastSubject, @ReplyNote,
-    @EnrolledAtUtc, @LastSentAtUtc, @NextSendAtUtc, @LastOpenedAtUtc, @LastClickedAtUtc, @RepliedAtUtc, @UpdatedAtUtc
+    @EnrolledAtUtc, @LastSentAtUtc, @NextSendAtUtc, @LastOpenedAtUtc, @LastClickedAtUtc, @RepliedAtUtc, @UpdatedAtUtc,
+    @CustomerWebsite, @NetworkCode, @NetworkName
 )",
                 new Dictionary<string, object?>
                 {
@@ -458,7 +474,10 @@ INSERT INTO ""B2bDripEnrollments"" (
                     ["@LastOpenedAtUtc"] = lastOpened,
                     ["@LastClickedAtUtc"] = lastClicked,
                     ["@RepliedAtUtc"] = repliedAt,
-                    ["@UpdatedAtUtc"] = now.ToString("O")
+                    ["@UpdatedAtUtc"] = now.ToString("O"),
+                    ["@CustomerWebsite"] = customerWebsite,
+                    ["@NetworkCode"] = netCode,
+                    ["@NetworkName"] = netName
                 }, ct);
 
             // Seed initial audit events for rich AuditDiffDrawer timeline
@@ -560,7 +579,7 @@ INSERT INTO ""B2bDripEnrollments"" (
         await using var _c = conn;
 
         var sequences = await QuerySequencesInternalAsync(conn, ct);
-        var enrollments = await QueryEnrollmentsInternalAsync(conn, null, null, null, ct);
+        var enrollments = await QueryEnrollmentsInternalAsync(conn, null, null, null, null, ct);
 
         var activeSequences = sequences.Count(s => s.IsActive);
         var totalEnrollments = enrollments.Count;
@@ -604,6 +623,26 @@ INSERT INTO ""B2bDripEnrollments"" (
             };
         }).ToList();
 
+        var byNetwork = enrollments
+            .GroupBy(e => string.IsNullOrWhiteSpace(e.NetworkCode) ? "VC-ALL" : e.NetworkCode, StringComparer.OrdinalIgnoreCase)
+            .Select(g =>
+            {
+                var list = g.ToList();
+                var first = list[0];
+                return new
+                {
+                    networkCode = first.NetworkCode,
+                    networkName = first.NetworkName,
+                    enrolledCount = list.Count,
+                    nurturingCount = list.Count(e => e.Status == "active" && !e.Replied && !e.Unsubscribed),
+                    totalOpens = list.Sum(e => e.OpenCount),
+                    totalClicks = list.Sum(e => e.ClickCount),
+                    repliedCount = list.Count(e => e.Replied)
+                };
+            })
+            .OrderByDescending(x => x.enrolledCount)
+            .ToList();
+
         return Results.Ok(new
         {
             activeSequences,
@@ -624,6 +663,8 @@ INSERT INTO ""B2bDripEnrollments"" (
             brevoConfigured = !string.IsNullOrWhiteSpace(brevoKey),
             brevoSenderEmail = brevoSender,
             nd13Footer = B2bLeadFinderService.Nd13OptOutFooter,
+            networks = B2bLeadFinderService.GetNetworkCatalog(),
+            byNetwork,
             bySequence
         });
     }
@@ -638,7 +679,7 @@ INSERT INTO ""B2bDripEnrollments"" (
         await using var _c = conn;
 
         var sequences = await QuerySequencesInternalAsync(conn, ct);
-        var enrollments = await QueryEnrollmentsInternalAsync(conn, null, null, null, ct);
+        var enrollments = await QueryEnrollmentsInternalAsync(conn, null, null, null, null, ct);
 
         var items = sequences.Select(s =>
         {
@@ -813,6 +854,7 @@ WHERE ""Id"" = @Id",
         string? q,
         int? sequenceId,
         string? status,
+        string? network,
         IConfiguration config,
         ILoggerFactory loggerFactory,
         CancellationToken ct)
@@ -821,7 +863,7 @@ WHERE ""Id"" = @Id",
         var (conn, _) = await OpenReadyConnectionAsync(config, logger, ct);
         await using var _c = conn;
 
-        var items = await QueryEnrollmentsInternalAsync(conn, q, sequenceId, status, ct);
+        var items = await QueryEnrollmentsInternalAsync(conn, q, sequenceId, status, network, ct);
         return Results.Ok(items);
     }
 
@@ -903,7 +945,7 @@ LIMIT 50";
         var createdIds = new List<int>();
         var skipped = 0;
 
-        var candidates = new List<(int? LeadId, string Company, string Tax, string Contact, string Email, string Industry)>();
+        var candidates = new List<(int? LeadId, string Company, string Tax, string Contact, string Email, string Industry, string CustomerWebsite, string NetworkCode, string NetworkName)>();
 
         if (req.LeadIds != null && req.LeadIds.Count > 0)
         {
@@ -917,18 +959,27 @@ LIMIT 50";
                 var email = string.IsNullOrWhiteSpace(l.PublicEmail)
                     ? $"contact@{BuildSlug(l.CompanyName)}.vn"
                     : l.PublicEmail.Trim();
-                candidates.Add((l.Id, l.CompanyName, l.TaxCode, string.Empty, email, l.Industry));
+                var site = B2bLeadFinderService.NormalizeCustomerWebsite(l.Website, email);
+                var (netCode, netName) = B2bLeadFinderService.ResolveNetwork(req.NetworkCode, req.NetworkName, l.Province, l.TaxCode);
+                candidates.Add((l.Id, l.CompanyName, l.TaxCode, string.Empty, email, l.Industry, site, netCode, netName));
             }
         }
         else if (!string.IsNullOrWhiteSpace(req.CompanyName) && !string.IsNullOrWhiteSpace(req.RecipientEmail))
         {
+            var email = req.RecipientEmail.Trim();
+            var tax = (req.TaxCode ?? string.Empty).Trim();
+            var site = B2bLeadFinderService.NormalizeCustomerWebsite(req.CustomerWebsite, email);
+            var (netCode, netName) = B2bLeadFinderService.ResolveNetwork(req.NetworkCode, req.NetworkName, null, tax);
             candidates.Add((
                 null,
                 req.CompanyName.Trim(),
-                (req.TaxCode ?? string.Empty).Trim(),
+                tax,
                 (req.ContactName ?? string.Empty).Trim(),
-                req.RecipientEmail.Trim(),
-                string.IsNullOrWhiteSpace(req.Industry) ? seq.TargetIndustry : B2bLeadFinderService.NormalizeIndustry(req.Industry)
+                email,
+                string.IsNullOrWhiteSpace(req.Industry) ? seq.TargetIndustry : B2bLeadFinderService.NormalizeIndustry(req.Industry),
+                site,
+                netCode,
+                netName
             ));
         }
 
@@ -958,12 +1009,14 @@ INSERT INTO ""B2bDripEnrollments"" (
     ""SequenceId"", ""LeadId"", ""CompanyName"", ""TaxCode"", ""ContactName"", ""RecipientEmail"",
     ""Industry"", ""CurrentStep"", ""Status"", ""Replied"", ""Unsubscribed"",
     ""OpenCount"", ""ClickCount"", ""LastDeliveryMode"", ""LastSubject"", ""ReplyNote"",
-    ""EnrolledAtUtc"", ""LastSentAtUtc"", ""NextSendAtUtc"", ""LastOpenedAtUtc"", ""LastClickedAtUtc"", ""RepliedAtUtc"", ""UpdatedAtUtc""
+    ""EnrolledAtUtc"", ""LastSentAtUtc"", ""NextSendAtUtc"", ""LastOpenedAtUtc"", ""LastClickedAtUtc"", ""RepliedAtUtc"", ""UpdatedAtUtc"",
+    ""CustomerWebsite"", ""NetworkCode"", ""NetworkName""
 ) VALUES (
     @SequenceId, @LeadId, @CompanyName, @TaxCode, @ContactName, @RecipientEmail,
     @Industry, 0, 'active', @Replied, @Unsubscribed,
     0, 0, 'Pending', '', '',
-    @Now, NULL, @Now, NULL, NULL, NULL, @Now
+    @Now, NULL, @Now, NULL, NULL, NULL, @Now,
+    @CustomerWebsite, @NetworkCode, @NetworkName
 )",
                 new Dictionary<string, object?>
                 {
@@ -976,7 +1029,10 @@ INSERT INTO ""B2bDripEnrollments"" (
                     ["@Industry"] = cand.Industry,
                     ["@Replied"] = BoolVal(isPostgres, false),
                     ["@Unsubscribed"] = BoolVal(isPostgres, false),
-                    ["@Now"] = now
+                    ["@Now"] = now,
+                    ["@CustomerWebsite"] = cand.CustomerWebsite,
+                    ["@NetworkCode"] = cand.NetworkCode,
+                    ["@NetworkName"] = cand.NetworkName
                 }, ct);
 
             await InsertEventAsync(conn, isPostgres, new DripEventInsert(
@@ -986,14 +1042,18 @@ INSERT INTO ""B2bDripEnrollments"" (
                 StepNumber: 0,
                 DeliveryMode: "Queue",
                 Actor: actor,
-                ActionLabel: $"Đưa khách vào chuỗi {seq.AppCode}",
-                Note: $"Gắn vào chuỗi '{seq.Name}' ({seq.AppLiveUrl}). Sẵn sàng chạy Bước 1 (Ngày 0).",
+                ActionLabel: $"Đưa khách vào chuỗi {seq.AppCode} ({cand.NetworkCode})",
+                Note: $"Gắn vào chuỗi '{seq.Name}' ({seq.AppLiveUrl}) · Mạng lưới: {cand.NetworkName}" + (string.IsNullOrWhiteSpace(cand.CustomerWebsite) ? "." : $" · Website KH: {cand.CustomerWebsite}."),
                 BeforeJson: "{}",
                 AfterJson: JsonSerializer.Serialize(new
                 {
                     sequenceName = seq.Name,
                     appCode = seq.AppCode,
                     recipientEmail = cand.Email,
+                    customerWebsite = cand.CustomerWebsite,
+                    networkCode = cand.NetworkCode,
+                    networkName = cand.NetworkName,
+                    trackingClickUrl = $"/api/v1/b2b-drip/track/click/{newId}?net={Uri.EscapeDataString(cand.NetworkCode)}",
                     currentStep = 0,
                     status = "active"
                 }, JsonOpts),
@@ -1303,8 +1363,152 @@ WHERE ""Id"" = @Id",
         });
     }
 
+    private static async Task<IResult> SyncEnrollmentToCrmAsync(
+        int id,
+        Models.B2bSyncCrmRequest? req,
+        AppDbContext db,
+        B2bLeadFinderService leadService,
+        IConfiguration config,
+        ClaimsPrincipal user,
+        ILoggerFactory loggerFactory,
+        CancellationToken ct)
+    {
+        var logger = loggerFactory.CreateLogger("B2bDripSequence");
+        var (conn, isPostgres) = await OpenReadyConnectionAsync(config, logger, ct);
+        await using var _c = conn;
+
+        var current = await GetEnrollmentByIdAsync(conn, id, ct);
+        if (current == null) return Results.NotFound(new { message = "Không tìm thấy khách hàng trong chuỗi nhỏ giọt." });
+
+        var target = string.Equals(req?.TargetCrm?.Trim(), "MiniDMS", StringComparison.OrdinalIgnoreCase)
+            ? "MiniDMS"
+            : "MiniCSKH";
+
+        Models.B2bLead? lead = null;
+        if (current.LeadId.HasValue)
+        {
+            lead = await db.B2bLeads.FirstOrDefaultAsync(x => x.Id == current.LeadId.Value, ct);
+        }
+        if (lead == null && !string.IsNullOrWhiteSpace(current.TaxCode))
+        {
+            lead = await db.B2bLeads.FirstOrDefaultAsync(x => x.TaxCode == current.TaxCode, ct);
+        }
+        if (lead == null)
+        {
+            lead = await db.B2bLeads.FirstOrDefaultAsync(
+                x => x.CompanyName.ToLower() == current.CompanyName.ToLower() ||
+                     x.PublicEmail.ToLower() == current.RecipientEmail.ToLower(),
+                ct);
+        }
+
+        if (lead == null)
+        {
+            var eval = B2bLeadFinderService.EvaluateProspect(
+                current.CompanyName,
+                current.TaxCode,
+                current.Industry,
+                "Hà Nội",
+                current.CustomerWebsite,
+                current.RecipientEmail,
+                string.Empty,
+                "Mid 50-200",
+                null,
+                new List<string> { current.AppCode },
+                current.AppCode);
+            var nowLead = DateTime.UtcNow;
+            lead = new Models.B2bLead
+            {
+                CompanyName = current.CompanyName,
+                TaxCode = current.TaxCode,
+                Industry = B2bLeadFinderService.NormalizeIndustry(current.Industry),
+                Province = current.NetworkCode switch
+                {
+                    "VC-HCM" => "TP.HCM",
+                    "VC-DN" => "Đà Nẵng",
+                    "VC-BD" => "Bình Dương",
+                    "VC-BN" => "Bắc Ninh",
+                    "VC-CT" => "Cần Thơ",
+                    _ => "Hà Nội"
+                },
+                Website = current.CustomerWebsite,
+                PublicEmail = current.RecipientEmail,
+                CompanySize = "Mid 50-200",
+                Source = "Drip Sequence Auto-Sync",
+                AiScore = eval.Score,
+                Tier = eval.Tier,
+                DigitalGapsJson = B2bLeadFinderService.SerializeStringList(eval.DigitalGaps),
+                RecommendedAppsJson = B2bLeadFinderService.SerializeStringList(eval.RecommendedApps),
+                EstimatedDealVnd = eval.EstimatedDealVnd,
+                PitchAngle = eval.PitchAngle,
+                Stage = current.Replied ? "consulting" : "contacted",
+                Notes = string.IsNullOrWhiteSpace(current.ReplyNote)
+                    ? $"Tạo từ Chuỗi Drip {current.AppCode} ({current.NetworkCode})."
+                    : current.ReplyNote,
+                CreatedAt = nowLead,
+                UpdatedAt = nowLead
+            };
+            db.B2bLeads.Add(lead);
+            await db.SaveChangesAsync(ct);
+        }
+
+        var (log, updatedLead, _) = await leadService.SyncToCrmAsync(
+            db,
+            lead,
+            new Models.B2bSyncCrmRequest
+            {
+                TargetCrm = target,
+                Note = string.IsNullOrWhiteSpace(req?.Note)
+                    ? $"Đồng bộ từ Drip {current.AppCode} ({current.NetworkCode}): {current.ReplyNote}".Trim(' ', ':')
+                    : req.Note.Trim()
+            },
+            ct);
+
+        var actor = ResolveActorName(user);
+        var now = DateTime.UtcNow.ToString("O");
+        var mergedTarget = string.IsNullOrWhiteSpace(updatedLead.SyncedCrmTarget) ? target : updatedLead.SyncedCrmTarget;
+
+        await ExecuteNonQueryAsync(conn, @"
+UPDATE ""B2bDripEnrollments""
+SET ""LeadId"" = @LeadId,
+    ""SyncedCrmTarget"" = @SyncedCrmTarget,
+    ""UpdatedAtUtc"" = @Now
+WHERE ""Id"" = @Id",
+            new Dictionary<string, object?>
+            {
+                ["@LeadId"] = updatedLead.Id,
+                ["@SyncedCrmTarget"] = mergedTarget,
+                ["@Now"] = now,
+                ["@Id"] = id
+            }, ct);
+
+        await InsertEventAsync(conn, isPostgres, new DripEventInsert(
+            EnrollmentId: id,
+            SequenceId: current.SequenceId,
+            EventType: "crm_synced",
+            StepNumber: current.CurrentStep,
+            DeliveryMode: target,
+            Actor: actor,
+            ActionLabel: $"Đồng bộ hồ sơ sang {target} ({current.NetworkCode})",
+            Note: $"Lead #{updatedLead.Id} · Mã tham chiếu: {log.ExternalRef}",
+            BeforeJson: JsonSerializer.Serialize(new { leadId = current.LeadId, syncedCrmTarget = current.SyncedCrmTarget }, JsonOpts),
+            AfterJson: JsonSerializer.Serialize(new { leadId = updatedLead.Id, syncedCrmTarget = mergedTarget, externalRef = log.ExternalRef, networkCode = current.NetworkCode }, JsonOpts),
+            CreatedAtUtc: now
+        ), ct);
+
+        var updated = await GetEnrollmentByIdAsync(conn, id, ct);
+        return Results.Ok(new
+        {
+            enrollment = updated,
+            leadId = updatedLead.Id,
+            targetCrm = target,
+            externalRef = log.ExternalRef,
+            message = $"Đã đồng bộ {current.CompanyName} ({current.NetworkCode}) sang {target} ({log.ExternalRef})."
+        });
+    }
+
     private static async Task<IResult> TrackOpenAsync(
         int enrollmentId,
+        string? net,
         HttpContext httpContext,
         IConfiguration config,
         ILoggerFactory loggerFactory,
@@ -1319,6 +1523,9 @@ WHERE ""Id"" = @Id",
             var current = await GetEnrollmentByIdAsync(conn, enrollmentId, ct);
             if (current != null)
             {
+                var effectiveNet = !string.IsNullOrWhiteSpace(net)
+                    ? B2bLeadFinderService.ResolveNetwork(net, null).NetworkCode
+                    : current.NetworkCode;
                 var now = DateTime.UtcNow.ToString("O");
                 var nextOpens = current.OpenCount + 1;
                 await ExecuteNonQueryAsync(conn, @"
@@ -1341,10 +1548,10 @@ WHERE ""Id"" = @Id",
                     StepNumber: Math.Max(1, current.CurrentStep),
                     DeliveryMode: "TrackingPixel",
                     Actor: current.RecipientEmail,
-                    ActionLabel: $"Ghi nhận mở Email (lần #{nextOpens})",
-                    Note: "Pixel 1x1 được tải từ hộp thư người nhận.",
+                    ActionLabel: $"Ghi nhận mở Email (lần #{nextOpens} · {effectiveNet})",
+                    Note: $"Pixel 1x1 được tải từ hộp thư người nhận (Mạng lưới: {effectiveNet}).",
                     BeforeJson: JsonSerializer.Serialize(new { openCount = current.OpenCount }, JsonOpts),
-                    AfterJson: JsonSerializer.Serialize(new { openCount = nextOpens }, JsonOpts),
+                    AfterJson: JsonSerializer.Serialize(new { openCount = nextOpens, networkCode = effectiveNet }, JsonOpts),
                     CreatedAtUtc: now
                 ), ct);
             }
@@ -1360,6 +1567,7 @@ WHERE ""Id"" = @Id",
 
     private static async Task<IResult> TrackClickAsync(
         int enrollmentId,
+        string? net,
         IConfiguration config,
         ILoggerFactory loggerFactory,
         CancellationToken ct)
@@ -1381,6 +1589,9 @@ WHERE ""Id"" = @Id",
                     redirectUrl = current.AppLiveUrl;
                 }
 
+                var effectiveNet = !string.IsNullOrWhiteSpace(net)
+                    ? B2bLeadFinderService.ResolveNetwork(net, null).NetworkCode
+                    : current.NetworkCode;
                 var now = DateTime.UtcNow.ToString("O");
                 var nextClicks = current.ClickCount + 1;
                 var nextOpens = Math.Max(current.OpenCount, 1);
@@ -1408,10 +1619,10 @@ WHERE ""Id"" = @Id",
                     StepNumber: Math.Max(1, current.CurrentStep),
                     DeliveryMode: "ClickRedirect",
                     Actor: current.RecipientEmail,
-                    ActionLabel: $"Khách bấm link Live {current.AppCode} (lần #{nextClicks})",
-                    Note: $"Chuyển hướng an toàn tới {redirectUrl}",
+                    ActionLabel: $"Khách bấm link Live {current.AppCode} (lần #{nextClicks} · {effectiveNet})",
+                    Note: $"Chuyển hướng an toàn tới {redirectUrl} (Mạng lưới: {effectiveNet})",
                     BeforeJson: JsonSerializer.Serialize(new { clickCount = current.ClickCount }, JsonOpts),
-                    AfterJson: JsonSerializer.Serialize(new { clickCount = nextClicks, liveUrl = redirectUrl }, JsonOpts),
+                    AfterJson: JsonSerializer.Serialize(new { clickCount = nextClicks, liveUrl = redirectUrl, networkCode = effectiveNet, customerWebsite = current.CustomerWebsite }, JsonOpts),
                     CreatedAtUtc: now
                 ), ct);
             }
@@ -1498,8 +1709,9 @@ WHERE ""Id"" = @Id",
             + "\n\n" + B2bLeadFinderService.Nd13OptOutFooter;
 
         var baseOrigin = $"{httpContext.Request.Scheme}://{httpContext.Request.Host}";
-        var openPixelUrl = $"{baseOrigin}/api/v1/b2b-drip/track/open/{current.Id}";
-        var clickTrackUrl = $"{baseOrigin}/api/v1/b2b-drip/track/click/{current.Id}";
+        var netParam = Uri.EscapeDataString(string.IsNullOrWhiteSpace(current.NetworkCode) ? "VC-ALL" : current.NetworkCode);
+        var openPixelUrl = $"{baseOrigin}/api/v1/b2b-drip/track/open/{current.Id}?net={netParam}";
+        var clickTrackUrl = $"{baseOrigin}/api/v1/b2b-drip/track/click/{current.Id}?net={netParam}";
 
         var htmlBody = BuildTrackedHtmlEmail(current.CompanyName, seq.AppDisplayName, seq.AppLiveUrl, clickTrackUrl, openPixelUrl, bodyText);
 
@@ -1703,6 +1915,7 @@ WHERE ""Id"" = @Id";
         string? q,
         int? sequenceId,
         string? status,
+        string? network,
         CancellationToken ct)
     {
         var sql = new StringBuilder(@"
@@ -1710,7 +1923,8 @@ SELECT e.""Id"", e.""SequenceId"", s.""Name"", s.""AppCode"", s.""AppDisplayName
        e.""LeadId"", e.""CompanyName"", e.""TaxCode"", e.""ContactName"", e.""RecipientEmail"", e.""Industry"",
        e.""CurrentStep"", e.""Status"", e.""Replied"", e.""Unsubscribed"", e.""OpenCount"", e.""ClickCount"",
        e.""LastDeliveryMode"", e.""LastSubject"", e.""ReplyNote"",
-       e.""EnrolledAtUtc"", e.""LastSentAtUtc"", e.""NextSendAtUtc"", e.""LastOpenedAtUtc"", e.""LastClickedAtUtc"", e.""RepliedAtUtc"", e.""UpdatedAtUtc""
+       e.""EnrolledAtUtc"", e.""LastSentAtUtc"", e.""NextSendAtUtc"", e.""LastOpenedAtUtc"", e.""LastClickedAtUtc"", e.""RepliedAtUtc"", e.""UpdatedAtUtc"",
+       e.""CustomerWebsite"", e.""NetworkCode"", e.""NetworkName"", e.""SyncedCrmTarget""
 FROM ""B2bDripEnrollments"" e
 INNER JOIN ""B2bDripSequences"" s ON s.""Id"" = e.""SequenceId""
 WHERE 1=1");
@@ -1720,6 +1934,12 @@ WHERE 1=1");
         {
             sql.Append(@" AND e.""SequenceId"" = @SeqId");
             AddParam(cmd, "@SeqId", sequenceId.Value);
+        }
+
+        if (!string.IsNullOrWhiteSpace(network) && !network.Equals("all", StringComparison.OrdinalIgnoreCase) && network != "Tất cả")
+        {
+            sql.Append(@" AND UPPER(e.""NetworkCode"") = UPPER(@Network)");
+            AddParam(cmd, "@Network", network.Trim());
         }
 
         if (!string.IsNullOrWhiteSpace(status) && !status.Equals("all", StringComparison.OrdinalIgnoreCase) && status != "Tất cả")
@@ -1747,6 +1967,9 @@ WHERE 1=1");
                 LOWER(e.""RecipientEmail"") LIKE @Q OR
                 LOWER(e.""ContactName"") LIKE @Q OR
                 LOWER(e.""TaxCode"") LIKE @Q OR
+                LOWER(e.""CustomerWebsite"") LIKE @Q OR
+                LOWER(e.""NetworkCode"") LIKE @Q OR
+                LOWER(e.""NetworkName"") LIKE @Q OR
                 LOWER(s.""AppCode"") LIKE @Q OR
                 LOWER(s.""Name"") LIKE @Q
             )");
@@ -1773,7 +1996,8 @@ SELECT e.""Id"", e.""SequenceId"", s.""Name"", s.""AppCode"", s.""AppDisplayName
        e.""LeadId"", e.""CompanyName"", e.""TaxCode"", e.""ContactName"", e.""RecipientEmail"", e.""Industry"",
        e.""CurrentStep"", e.""Status"", e.""Replied"", e.""Unsubscribed"", e.""OpenCount"", e.""ClickCount"",
        e.""LastDeliveryMode"", e.""LastSubject"", e.""ReplyNote"",
-       e.""EnrolledAtUtc"", e.""LastSentAtUtc"", e.""NextSendAtUtc"", e.""LastOpenedAtUtc"", e.""LastClickedAtUtc"", e.""RepliedAtUtc"", e.""UpdatedAtUtc""
+       e.""EnrolledAtUtc"", e.""LastSentAtUtc"", e.""NextSendAtUtc"", e.""LastOpenedAtUtc"", e.""LastClickedAtUtc"", e.""RepliedAtUtc"", e.""UpdatedAtUtc"",
+       e.""CustomerWebsite"", e.""NetworkCode"", e.""NetworkName"", e.""SyncedCrmTarget""
 FROM ""B2bDripEnrollments"" e
 INNER JOIN ""B2bDripSequences"" s ON s.""Id"" = e.""SequenceId""
 WHERE e.""Id"" = @Id";
@@ -1783,37 +2007,164 @@ WHERE e.""Id"" = @Id";
         return await reader.ReadAsync(ct) ? ReadEnrollment(reader) : null;
     }
 
-    private static DripEnrollmentDto ReadEnrollment(DbDataReader r) => new(
-        Id: r.GetInt32(0),
-        SequenceId: r.GetInt32(1),
-        SequenceName: r.GetString(2),
-        AppCode: r.GetString(3),
-        AppDisplayName: r.GetString(4),
-        AppLiveUrl: r.GetString(5),
-        SequenceIsActive: ReadBool(r, 6),
-        LeadId: r.IsDBNull(7) ? null : r.GetInt32(7),
-        CompanyName: r.GetString(8),
-        TaxCode: r.GetString(9),
-        ContactName: r.GetString(10),
-        RecipientEmail: r.GetString(11),
-        Industry: r.GetString(12),
-        CurrentStep: r.GetInt32(13),
-        Status: r.GetString(14),
-        Replied: ReadBool(r, 15),
-        Unsubscribed: ReadBool(r, 16),
-        OpenCount: r.GetInt32(17),
-        ClickCount: r.GetInt32(18),
-        LastDeliveryMode: r.GetString(19),
-        LastSubject: r.GetString(20),
-        ReplyNote: r.GetString(21),
-        EnrolledAtUtc: r.GetString(22),
-        LastSentAtUtc: r.IsDBNull(23) ? null : r.GetString(23),
-        NextSendAtUtc: r.IsDBNull(24) ? null : r.GetString(24),
-        LastOpenedAtUtc: r.IsDBNull(25) ? null : r.GetString(25),
-        LastClickedAtUtc: r.IsDBNull(26) ? null : r.GetString(26),
-        RepliedAtUtc: r.IsDBNull(27) ? null : r.GetString(27),
-        UpdatedAtUtc: r.GetString(28)
-    );
+    private static DripEnrollmentDto ReadEnrollment(DbDataReader r)
+    {
+        var id = r.GetInt32(0);
+        var customerWebsite = r.FieldCount > 29 && !r.IsDBNull(29) ? r.GetString(29) : string.Empty;
+        var networkCode = r.FieldCount > 30 && !r.IsDBNull(30) ? r.GetString(30) : string.Empty;
+        var networkName = r.FieldCount > 31 && !r.IsDBNull(31) ? r.GetString(31) : string.Empty;
+        var syncedCrmTarget = r.FieldCount > 32 && !r.IsDBNull(32) ? r.GetString(32) : string.Empty;
+        var taxCode = r.GetString(9);
+        var email = r.GetString(11);
+
+        if (string.IsNullOrWhiteSpace(networkCode))
+        {
+            (networkCode, networkName) = B2bLeadFinderService.ResolveNetwork(null, null, null, taxCode);
+        }
+        else if (string.IsNullOrWhiteSpace(networkName))
+        {
+            (_, networkName) = B2bLeadFinderService.ResolveNetwork(networkCode, null, null, taxCode);
+        }
+
+        if (string.IsNullOrWhiteSpace(customerWebsite))
+        {
+            customerWebsite = B2bLeadFinderService.NormalizeCustomerWebsite(null, email);
+        }
+
+        var netParam = Uri.EscapeDataString(networkCode);
+        return new DripEnrollmentDto(
+            Id: id,
+            SequenceId: r.GetInt32(1),
+            SequenceName: r.GetString(2),
+            AppCode: r.GetString(3),
+            AppDisplayName: r.GetString(4),
+            AppLiveUrl: r.GetString(5),
+            SequenceIsActive: ReadBool(r, 6),
+            LeadId: r.IsDBNull(7) ? null : r.GetInt32(7),
+            CompanyName: r.GetString(8),
+            TaxCode: taxCode,
+            ContactName: r.GetString(10),
+            RecipientEmail: email,
+            Industry: r.GetString(12),
+            CurrentStep: r.GetInt32(13),
+            Status: r.GetString(14),
+            Replied: ReadBool(r, 15),
+            Unsubscribed: ReadBool(r, 16),
+            OpenCount: r.GetInt32(17),
+            ClickCount: r.GetInt32(18),
+            LastDeliveryMode: r.GetString(19),
+            LastSubject: r.GetString(20),
+            ReplyNote: r.GetString(21),
+            EnrolledAtUtc: r.GetString(22),
+            LastSentAtUtc: r.IsDBNull(23) ? null : r.GetString(23),
+            NextSendAtUtc: r.IsDBNull(24) ? null : r.GetString(24),
+            LastOpenedAtUtc: r.IsDBNull(25) ? null : r.GetString(25),
+            LastClickedAtUtc: r.IsDBNull(26) ? null : r.GetString(26),
+            RepliedAtUtc: r.IsDBNull(27) ? null : r.GetString(27),
+            UpdatedAtUtc: r.GetString(28),
+            CustomerWebsite: customerWebsite,
+            NetworkCode: networkCode,
+            NetworkName: networkName,
+            SyncedCrmTarget: syncedCrmTarget,
+            TrackingClickUrl: $"/api/v1/b2b-drip/track/click/{id}?net={netParam}",
+            TrackingOpenUrl: $"/api/v1/b2b-drip/track/open/{id}?net={netParam}"
+        );
+    }
+
+    private static async Task EnsureEnrollmentNetworkColumnsAsync(DbConnection conn, bool isPostgres, CancellationToken ct)
+    {
+        if (isPostgres)
+        {
+            await ExecuteNonQueryAsync(conn, @"
+ALTER TABLE ""B2bDripEnrollments"" ADD COLUMN IF NOT EXISTS ""CustomerWebsite"" VARCHAR(300) NOT NULL DEFAULT '';
+ALTER TABLE ""B2bDripEnrollments"" ADD COLUMN IF NOT EXISTS ""NetworkCode"" VARCHAR(64) NOT NULL DEFAULT 'VC-ALL';
+ALTER TABLE ""B2bDripEnrollments"" ADD COLUMN IF NOT EXISTS ""NetworkName"" VARCHAR(180) NOT NULL DEFAULT 'Mạng lưới VinaCore Toàn quốc';
+ALTER TABLE ""B2bDripEnrollments"" ADD COLUMN IF NOT EXISTS ""SyncedCrmTarget"" VARCHAR(120) NOT NULL DEFAULT '';
+CREATE INDEX IF NOT EXISTS ""IX_B2bDripEnrollments_NetworkCode"" ON ""B2bDripEnrollments"" (""NetworkCode"");",
+                new Dictionary<string, object?>(), ct);
+        }
+        else
+        {
+            var existingCols = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            await using (var pragmaCmd = conn.CreateCommand())
+            {
+                pragmaCmd.CommandText = @"PRAGMA table_info(""B2bDripEnrollments"");";
+                await using var reader = await pragmaCmd.ExecuteReaderAsync(ct);
+                while (await reader.ReadAsync(ct))
+                {
+                    if (!reader.IsDBNull(1))
+                    {
+                        existingCols.Add(reader.GetString(1));
+                    }
+                }
+            }
+
+            if (!existingCols.Contains("CustomerWebsite"))
+            {
+                await ExecuteNonQueryAsync(conn, @"ALTER TABLE ""B2bDripEnrollments"" ADD COLUMN ""CustomerWebsite"" TEXT NOT NULL DEFAULT '';", new(), ct);
+            }
+            if (!existingCols.Contains("NetworkCode"))
+            {
+                await ExecuteNonQueryAsync(conn, @"ALTER TABLE ""B2bDripEnrollments"" ADD COLUMN ""NetworkCode"" TEXT NOT NULL DEFAULT 'VC-ALL';", new(), ct);
+            }
+            if (!existingCols.Contains("NetworkName"))
+            {
+                await ExecuteNonQueryAsync(conn, @"ALTER TABLE ""B2bDripEnrollments"" ADD COLUMN ""NetworkName"" TEXT NOT NULL DEFAULT 'Mạng lưới VinaCore Toàn quốc';", new(), ct);
+            }
+            if (!existingCols.Contains("SyncedCrmTarget"))
+            {
+                await ExecuteNonQueryAsync(conn, @"ALTER TABLE ""B2bDripEnrollments"" ADD COLUMN ""SyncedCrmTarget"" TEXT NOT NULL DEFAULT '';", new(), ct);
+            }
+
+            await ExecuteNonQueryAsync(conn, @"CREATE INDEX IF NOT EXISTS ""IX_B2bDripEnrollments_NetworkCode"" ON ""B2bDripEnrollments"" (""NetworkCode"");", new(), ct);
+        }
+
+        // Backfill rows created before multi-network & customer website columns existed
+        var rowsToBackfill = new List<(int Id, string TaxCode, string Email, string CustomerWebsite, string NetworkCode, string NetworkName)>();
+        await using (var selCmd = conn.CreateCommand())
+        {
+            selCmd.CommandText = @"
+SELECT ""Id"", ""TaxCode"", ""RecipientEmail"", COALESCE(""CustomerWebsite"", ''), COALESCE(""NetworkCode"", ''), COALESCE(""NetworkName"", '')
+FROM ""B2bDripEnrollments""
+WHERE TRIM(COALESCE(""CustomerWebsite"", '')) = ''
+   OR TRIM(COALESCE(""NetworkCode"", '')) = ''
+   OR ""NetworkCode"" = 'VC-ALL'";
+            await using var r = await selCmd.ExecuteReaderAsync(ct);
+            while (await r.ReadAsync(ct))
+            {
+                rowsToBackfill.Add((r.GetInt32(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetString(5)));
+            }
+        }
+
+        foreach (var row in rowsToBackfill)
+        {
+            var nextSite = string.IsNullOrWhiteSpace(row.CustomerWebsite)
+                ? B2bLeadFinderService.NormalizeCustomerWebsite(null, row.Email)
+                : row.CustomerWebsite;
+            var (nextNetCode, nextNetName) = (string.IsNullOrWhiteSpace(row.NetworkCode) || row.NetworkCode == "VC-ALL")
+                ? B2bLeadFinderService.ResolveNetwork(null, null, null, row.TaxCode)
+                : B2bLeadFinderService.ResolveNetwork(row.NetworkCode, row.NetworkName, null, row.TaxCode);
+
+            if (!string.Equals(nextSite, row.CustomerWebsite, StringComparison.Ordinal) ||
+                !string.Equals(nextNetCode, row.NetworkCode, StringComparison.Ordinal) ||
+                !string.Equals(nextNetName, row.NetworkName, StringComparison.Ordinal))
+            {
+                await ExecuteNonQueryAsync(conn, @"
+UPDATE ""B2bDripEnrollments""
+SET ""CustomerWebsite"" = @CustomerWebsite,
+    ""NetworkCode"" = @NetworkCode,
+    ""NetworkName"" = @NetworkName
+WHERE ""Id"" = @Id",
+                    new Dictionary<string, object?>
+                    {
+                        ["@CustomerWebsite"] = nextSite,
+                        ["@NetworkCode"] = nextNetCode,
+                        ["@NetworkName"] = nextNetName,
+                        ["@Id"] = row.Id
+                    }, ct);
+            }
+        }
+    }
 
     private static async Task InsertEventAsync(DbConnection conn, bool isPostgres, DripEventInsert ev, CancellationToken ct)
     {
@@ -1975,7 +2326,13 @@ INSERT INTO ""B2bDripEvents"" (
         string? LastOpenedAtUtc,
         string? LastClickedAtUtc,
         string? RepliedAtUtc,
-        string UpdatedAtUtc);
+        string UpdatedAtUtc,
+        string CustomerWebsite,
+        string NetworkCode,
+        string NetworkName,
+        string SyncedCrmTarget,
+        string TrackingClickUrl,
+        string TrackingOpenUrl);
 
     private sealed record DripEventInsert(
         int EnrollmentId,
@@ -2025,7 +2382,10 @@ INSERT INTO ""B2bDripEvents"" (
         string? TaxCode = null,
         string? ContactName = null,
         string? RecipientEmail = null,
-        string? Industry = null);
+        string? Industry = null,
+        string? CustomerWebsite = null,
+        string? NetworkCode = null,
+        string? NetworkName = null);
 
     public sealed record MarkRepliedRequest(
         string? ReplyNote = null,

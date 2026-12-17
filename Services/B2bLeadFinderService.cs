@@ -267,6 +267,131 @@ public sealed class B2bLeadFinderService
 
     public static IReadOnlyList<VinaCoreAppPitchSpec> GetAppPitchCatalog() => CanonicalAppPitchCatalog;
 
+    private static readonly IReadOnlyList<VinaCoreNetworkSpec> CanonicalNetworkCatalog = new List<VinaCoreNetworkSpec>
+    {
+        new() { NetworkCode = "VC-HN", NetworkName = "Mạng lưới Hà Nội (Miền Bắc)", Region = "Hà Nội" },
+        new() { NetworkCode = "VC-HCM", NetworkName = "Mạng lưới TP.HCM (Miền Nam)", Region = "TP.HCM" },
+        new() { NetworkCode = "VC-DN", NetworkName = "Mạng lưới Đà Nẵng (Miền Trung)", Region = "Đà Nẵng" },
+        new() { NetworkCode = "VC-BD", NetworkName = "Mạng lưới KCN Bình Dương · Đồng Nai", Region = "Đông Nam Bộ" },
+        new() { NetworkCode = "VC-BN", NetworkName = "Mạng lưới KCN Bắc Ninh · Hải Phòng", Region = "Duyên hải & KCN Bắc" },
+        new() { NetworkCode = "VC-CT", NetworkName = "Mạng lưới Cần Thơ (ĐBSCL)", Region = "Cần Thơ" },
+        new() { NetworkCode = "VC-ALL", NetworkName = "Mạng lưới VinaCore Toàn quốc", Region = "Toàn quốc" }
+    };
+
+    private static readonly Dictionary<string, VinaCoreNetworkSpec> NetworkCatalogLookup =
+        CanonicalNetworkCatalog.ToDictionary(x => x.NetworkCode, StringComparer.OrdinalIgnoreCase);
+
+    private static readonly HashSet<string> FreeWebmailDomains = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "gmail.com", "yahoo.com", "yahoo.com.vn", "outlook.com", "hotmail.com",
+        "icloud.com", "live.com", "proton.me", "protonmail.com", "ymail.com"
+    };
+
+    public static IReadOnlyList<VinaCoreNetworkSpec> GetNetworkCatalog() => CanonicalNetworkCatalog;
+
+    public static (string NetworkCode, string NetworkName) ResolveNetwork(
+        string? networkCode,
+        string? networkName = null,
+        string? province = null,
+        string? taxCode = null)
+    {
+        if (!string.IsNullOrWhiteSpace(networkCode))
+        {
+            var cleaned = new string(networkCode.Trim().ToUpperInvariant()
+                .Where(c => (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_')
+                .Take(40)
+                .ToArray());
+
+            if (!string.IsNullOrWhiteSpace(cleaned))
+            {
+                if (NetworkCatalogLookup.TryGetValue(cleaned, out var known))
+                {
+                    return (known.NetworkCode, string.IsNullOrWhiteSpace(networkName) ? known.NetworkName : networkName.Trim());
+                }
+                return (cleaned, string.IsNullOrWhiteSpace(networkName) ? $"Mạng lưới {cleaned}" : networkName.Trim());
+            }
+        }
+
+        var prov = (province ?? string.Empty).Trim();
+        if (!string.IsNullOrWhiteSpace(prov))
+        {
+            if (prov.Contains("Hà Nội", StringComparison.OrdinalIgnoreCase))
+                return ("VC-HN", NetworkCatalogLookup["VC-HN"].NetworkName);
+            if (prov.Contains("HCM", StringComparison.OrdinalIgnoreCase) || prov.Contains("Hồ Chí Minh", StringComparison.OrdinalIgnoreCase))
+                return ("VC-HCM", NetworkCatalogLookup["VC-HCM"].NetworkName);
+            if (prov.Contains("Đà Nẵng", StringComparison.OrdinalIgnoreCase))
+                return ("VC-DN", NetworkCatalogLookup["VC-DN"].NetworkName);
+            if (prov.Contains("Bình Dương", StringComparison.OrdinalIgnoreCase) || prov.Contains("Đồng Nai", StringComparison.OrdinalIgnoreCase))
+                return ("VC-BD", NetworkCatalogLookup["VC-BD"].NetworkName);
+            if (prov.Contains("Bắc Ninh", StringComparison.OrdinalIgnoreCase) || prov.Contains("Hải Phòng", StringComparison.OrdinalIgnoreCase))
+                return ("VC-BN", NetworkCatalogLookup["VC-BN"].NetworkName);
+            if (prov.Contains("Cần Thơ", StringComparison.OrdinalIgnoreCase))
+                return ("VC-CT", NetworkCatalogLookup["VC-CT"].NetworkName);
+        }
+
+        var tax = (taxCode ?? string.Empty).Trim();
+        if (tax.Length >= 2)
+        {
+            if (tax.StartsWith("01", StringComparison.Ordinal))
+                return ("VC-HN", NetworkCatalogLookup["VC-HN"].NetworkName);
+            if (tax.StartsWith("03", StringComparison.Ordinal))
+                return ("VC-HCM", NetworkCatalogLookup["VC-HCM"].NetworkName);
+            if (tax.StartsWith("04", StringComparison.Ordinal))
+                return ("VC-DN", NetworkCatalogLookup["VC-DN"].NetworkName);
+            if (tax.StartsWith("36", StringComparison.Ordinal) || tax.StartsWith("37", StringComparison.Ordinal))
+                return ("VC-BD", NetworkCatalogLookup["VC-BD"].NetworkName);
+            if (tax.StartsWith("02", StringComparison.Ordinal) || tax.StartsWith("23", StringComparison.Ordinal))
+                return ("VC-BN", NetworkCatalogLookup["VC-BN"].NetworkName);
+            if (tax.StartsWith("18", StringComparison.Ordinal))
+                return ("VC-CT", NetworkCatalogLookup["VC-CT"].NetworkName);
+        }
+
+        var fallback = NetworkCatalogLookup["VC-ALL"];
+        return (fallback.NetworkCode, string.IsNullOrWhiteSpace(networkName) ? fallback.NetworkName : networkName.Trim());
+    }
+
+    public static string NormalizeCustomerWebsite(string? website, string? email = null)
+    {
+        var raw = (website ?? string.Empty).Trim();
+        if (!string.IsNullOrWhiteSpace(raw))
+        {
+            if (!raw.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
+                !raw.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            {
+                if (raw.Contains("://", StringComparison.Ordinal) || raw.StartsWith("javascript:", StringComparison.OrdinalIgnoreCase) || raw.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
+                {
+                    return string.Empty;
+                }
+                raw = "https://" + raw.TrimStart('/');
+            }
+
+            if (Uri.TryCreate(raw, UriKind.Absolute, out var uri) &&
+                (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps) &&
+                !string.IsNullOrWhiteSpace(uri.Host) &&
+                uri.Host.Contains('.'))
+            {
+                var builder = new UriBuilder(uri);
+                var cleaned = builder.Uri.ToString().TrimEnd('/');
+                return cleaned.Length > 280 ? cleaned[..280] : cleaned;
+            }
+        }
+
+        var mail = (email ?? string.Empty).Trim();
+        var atIdx = mail.IndexOf('@');
+        if (atIdx > 0 && atIdx < mail.Length - 1)
+        {
+            var domain = mail[(atIdx + 1)..].Trim().ToLowerInvariant();
+            if (domain.Contains('.') && !FreeWebmailDomains.Contains(domain) &&
+                Uri.TryCreate($"https://{domain}", UriKind.Absolute, out var mailUri) &&
+                !string.IsNullOrWhiteSpace(mailUri.Host))
+            {
+                return $"https://{mailUri.Host}";
+            }
+        }
+
+        return string.Empty;
+    }
+
     public static VinaCoreAppPitchSpec ResolvePrimaryApp(B2bLead lead, string? overrideAppCode = null)
     {
         var recommended = ParseStringList(lead.RecommendedAppsJson);

@@ -46,22 +46,29 @@ const TT78_SUBVIEWS = new Set(['pnl-ledger', 'orders']);
 const SSO_REGISTER_URL = 'https://minisso-pw2f.onrender.com/register';
 
 function parseLeadFinderSubView(pathname = '') {
-  const m = /^\/lead-finder(?:\/([^/?#]+))?/i.exec(pathname);
+  const m = /^\/lead-finder(?:\/([^/?#]+))?(?=$|\/|\?|#)/i.exec(pathname);
   if (!m) return null;
   const sub = (m[1] || 'scanner').toLowerCase();
   return ['scanner', 'leads', 'kanban', 'campaigns'].includes(sub) ? sub : 'scanner';
 }
 
 function parseB2bDripSubView(pathname = '') {
-  const m = /^\/b2b-drip(?:\/([^/?#]+))?/i.exec(pathname);
+  const m = /^\/b2b-drip(?:\/([^/?#]+))?(?=$|\/|\?|#)/i.exec(pathname);
   if (!m) return null;
   const sub = (m[1] || 'enrollments').toLowerCase();
   return sub === 'sequences' || sub === 'drip-sequences' ? 'drip-sequences' : 'drip-enrollments';
 }
 
+function parseEmailStudioSubView(pathname = '') {
+  const m = /^\/email-studio(?:\/([^/?#]+))?(?=$|\/|\?|#)/i.exec(pathname);
+  if (!m) return null;
+  const sub = (m[1] || 'email-campaigns').toLowerCase();
+  return sub === 'contacts' || sub === 'contacts-templates' ? 'contacts-templates' : 'email-campaigns';
+}
+
 function parseRadarRoute(pathname = '') {
-  if (/^\/cloud-infra(?:\/|$)/i.test(pathname)) return { tab: 'cloud-infra', sub: 'radar' };
-  if (/^\/hot-webapps(?:\/|$)/i.test(pathname)) return { tab: 'hot-webapps', sub: 'watchlist' };
+  if (/^\/cloud-infra(?=$|\/|\?|#)/i.test(pathname)) return { tab: 'cloud-infra', sub: 'radar' };
+  if (/^\/hot-webapps(?=$|\/|\?|#)/i.test(pathname)) return { tab: 'hot-webapps', sub: 'watchlist' };
   return null;
 }
 
@@ -83,6 +90,7 @@ function AppContent() {
     if (radar) return radar.tab;
     if (parseB2bDripSubView(pathname)) return 'b2b-drip';
     if (parseLeadFinderSubView(pathname)) return 'lead-finder';
+    if (parseEmailStudioSubView(pathname)) return 'parttime-email';
     const r = parseDetailRoute(pathname);
     if (r?.kind === 'workflow') return 'workflows';
     if (r?.kind === 'deal') return 'finance';
@@ -96,6 +104,8 @@ function AppContent() {
     if (dripSub) return dripSub;
     const lfSub = parseLeadFinderSubView(pathname);
     if (lfSub) return lfSub;
+    const emailSub = parseEmailStudioSubView(pathname);
+    if (emailSub) return emailSub;
     const r = parseDetailRoute(pathname);
     if (r?.kind === 'workflow') return 'studio';
     if (r?.kind === 'deal') return 'contract-pipeline';
@@ -286,6 +296,13 @@ function AppContent() {
         setSubView(dripSub);
         return;
       }
+      const emailSub = parseEmailStudioSubView(window.location.pathname);
+      if (emailSub) {
+        setDetailRoute(null);
+        setActiveTab('parttime-email');
+        setSubView(emailSub);
+        return;
+      }
       const next = parseDetailRoute(window.location.pathname);
       setDetailRoute(next);
       if (next?.kind === 'workflow') {
@@ -294,6 +311,9 @@ function AppContent() {
       } else if (next?.kind === 'deal') {
         setActiveTab('finance');
         setSubView('contract-pipeline');
+      } else if (window.location.pathname === '/' || window.location.pathname === '') {
+        setActiveTab('sourcing');
+        setSubView('suppliers');
       }
     }
     window.addEventListener('popstate', onPopState);
@@ -423,11 +443,13 @@ function AppContent() {
       ? (nextSub === 'scanner' ? '/lead-finder' : `/lead-finder/${nextSub}`)
       : tabId === 'b2b-drip'
         ? (nextSub === 'drip-sequences' ? '/b2b-drip/sequences' : '/b2b-drip')
-        : tabId === 'cloud-infra'
-          ? '/cloud-infra'
-          : tabId === 'hot-webapps'
-            ? '/hot-webapps'
-            : '/';
+        : tabId === 'parttime-email'
+          ? (nextSub === 'email-campaigns' ? '/email-studio' : nextSub === 'contacts-templates' ? '/email-studio/contacts' : '/')
+          : tabId === 'cloud-infra'
+            ? '/cloud-infra'
+            : tabId === 'hot-webapps'
+              ? '/hot-webapps'
+              : '/';
     if (typeof window !== 'undefined' && window.location.pathname !== nextPath) {
       window.history.pushState({}, '', nextPath);
     }
@@ -815,6 +837,7 @@ function AppContent() {
                   <LeadFinderPage
                     subView={subView}
                     onSelectSubView={(nextSub) => handleSelectTab('lead-finder', nextSub)}
+                    onOpenDrip={() => handleSelectTab('b2b-drip', 'drip-enrollments')}
                     notify={notify}
                     onAnyChange={() => refreshDashboard(true)}
                   />
@@ -823,6 +846,7 @@ function AppContent() {
                   <B2bDripPage
                     subView={subView}
                     onSelectSubView={(nextSub) => handleSelectTab('b2b-drip', nextSub)}
+                    onOpenLeadFinder={() => handleSelectTab('lead-finder', 'leads')}
                     notify={notify}
                     onAnyChange={() => refreshDashboard(true)}
                   />

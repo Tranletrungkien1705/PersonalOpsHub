@@ -124,7 +124,7 @@ function fmtMillions(vnd) {
   return fmtMoney(num);
 }
 
-export default function LeadFinderPage({ subView = 'scanner', onSelectSubView, notify, onAnyChange }) {
+export default function LeadFinderPage({ subView = 'scanner', onSelectSubView, onOpenDrip, notify, onAnyChange }) {
   const activeTab = ['scanner', 'leads', 'kanban', 'campaigns'].includes(subView) ? subView : 'scanner';
 
   const [summary, setSummary] = useState(null);
@@ -186,6 +186,7 @@ export default function LeadFinderPage({ subView = 'scanner', onSelectSubView, n
   const [selectedLead, setSelectedLead] = useState(null);
   const [drawerOutreach, setDrawerOutreach] = useState({ channel: 'BrevoEmail', appCode: '', liveUrl: '', subject: '', body: '', recipientEmail: '' });
   const [drawerBusy, setDrawerBusy] = useState('');
+  const [dripEnrolling, setDripEnrolling] = useState(false);
   const [editNotes, setEditNotes] = useState('');
 
   // Modals state
@@ -795,6 +796,36 @@ export default function LeadFinderPage({ subView = 'scanner', onSelectSubView, n
     }
   }
 
+  async function handleEnrollLeadsToDrip(targetLeads) {
+    if (!Array.isArray(targetLeads) || targetLeads.length === 0 || dripEnrolling) return;
+    setDripEnrolling(true);
+    try {
+      const seqs = await api.b2bDrip.sequences();
+      const list = Array.isArray(seqs) ? seqs : [];
+      if (list.length === 0) {
+        notify?.('Chưa có kịch bản Chuỗi Email B2B nào. Vui lòng tạo ở mục Chuỗi Email B2B.', 'err');
+        return;
+      }
+      const leadPrimaryApp = getLeadAppCode(targetLeads[0]);
+      const matchedSeq =
+        list.find((s) => s.isActive && String(s.appCode).toLowerCase() === String(leadPrimaryApp).toLowerCase()) ||
+        list.find((s) => String(s.appCode).toLowerCase() === String(leadPrimaryApp).toLowerCase()) ||
+        list.find((s) => s.isActive) ||
+        list[0];
+      const res = await api.b2bDrip.enroll({
+        sequenceId: matchedSeq.id,
+        leadIds: targetLeads.map((l) => l.id)
+      });
+      notify?.(res?.message || `Đã đưa ${targetLeads.length} khách vào chuỗi ${matchedSeq.appCode}.`, 'ok');
+      setSelectedLeadIds(new Set());
+      onAnyChange?.();
+    } catch (err) {
+      notify?.(err?.message || 'Không thể đưa khách vào Chuỗi Drip.', 'err');
+    } finally {
+      setDripEnrolling(false);
+    }
+  }
+
   async function handleSyncCrm(targetCrm) {
     if (!selectedLead) return;
     setDrawerBusy(`sync-${targetCrm}`);
@@ -1262,9 +1293,9 @@ export default function LeadFinderPage({ subView = 'scanner', onSelectSubView, n
                             data-testid="b2b-select-all-checkbox"
                           />
                         </th>
-                        <th>Doanh nghiệp &amp; MST</th>
+                        <th>Doanh nghiệp · Website · Mạng lưới</th>
                         <th>Ngành &amp; Tỉnh</th>
-                        <th className="center">Điểm AI</th>
+                        <th className="center">Điểm AI &amp; Tiêu chí</th>
                         <th>App chỉ định &amp; Link demo</th>
                         <th>Giai đoạn</th>
                         <th className="right">Thao tác</th>
@@ -1295,7 +1326,19 @@ export default function LeadFinderPage({ subView = 'scanner', onSelectSubView, n
                               />
                             </td>
                             <td>
-                              <div style={{ fontWeight: 700 }}>{l.companyName}</div>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                                <span style={{ fontWeight: 700 }}>{l.companyName}</span>
+                                {l.networkCode && (
+                                  <span
+                                    className="badge info"
+                                    style={{ fontSize: 10.5, padding: '1px 6px' }}
+                                    title={l.networkName || 'Mạng lưới VinaCore'}
+                                    data-testid="b2b-lead-network-badge"
+                                  >
+                                    {l.networkCode}
+                                  </span>
+                                )}
+                              </div>
                               <div className="muted" style={{ fontSize: 11.5 }}>
                                 <span className="mono">{l.taxCode || 'Chưa có MST'}</span> · {l.companySize}
                                 {l.syncedToCrm && (
@@ -1304,15 +1347,37 @@ export default function LeadFinderPage({ subView = 'scanner', onSelectSubView, n
                                   </span>
                                 )}
                               </div>
+                              {l.website ? (
+                                <div style={{ fontSize: 11.2, marginTop: 2 }} onClick={(e) => e.stopPropagation()}>
+                                  <span className="muted">Web: </span>
+                                  <a
+                                    href={l.website}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    style={{ color: '#0369a1', fontWeight: 600, textDecoration: 'underline', wordBreak: 'break-all' }}
+                                    data-testid="b2b-lead-website-link"
+                                  >
+                                    {shortHostLabel(l.website)}
+                                  </a>
+                                </div>
+                              ) : null}
                             </td>
                             <td>
                               <div style={{ fontWeight: 600 }}>{l.industry}</div>
                               <div className="muted" style={{ fontSize: 11.5 }}>{l.province}</div>
                             </td>
-                            <td className="center">
+                            <td className="center" title={(l.scoreBreakdown || []).join('\n')}>
                               <span className={`badge ${tMeta.cls} tnum`}>
                                 {l.aiScore}đ · {l.tier === 'Hot' ? 'Nóng' : l.tier === 'Warm' ? 'Ấm' : 'Lạnh'}
                               </span>
+                              {(l.scoreBreakdown || []).length > 0 && (
+                                <div
+                                  className="muted"
+                                  style={{ fontSize: 10.5, marginTop: 3, maxWidth: 160, marginInline: 'auto', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                                >
+                                  {l.scoreBreakdown[0]}
+                                </div>
+                              )}
                             </td>
                             <td onClick={(e) => e.stopPropagation()}>
                               <div className="b2b-single-app-stack">
@@ -1357,6 +1422,17 @@ export default function LeadFinderPage({ subView = 'scanner', onSelectSubView, n
                                   style={{ whiteSpace: 'nowrap' }}
                                 >
                                   <span>✉ Gửi mail</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn ghost xs"
+                                  disabled={dripEnrolling}
+                                  onClick={() => handleEnrollLeadsToDrip([l])}
+                                  data-testid="b2b-row-drip-btn"
+                                  title={`Đưa ${l.companyName} vào Chuỗi Email Drip (${assignedSpec.appCode})`}
+                                  style={{ whiteSpace: 'nowrap' }}
+                                >
+                                  <span>+ Drip</span>
                                 </button>
                                 <button
                                   type="button"
@@ -1413,6 +1489,13 @@ export default function LeadFinderPage({ subView = 'scanner', onSelectSubView, n
                       label: `✉ Gửi mail giới thiệu (${selectedLeadIds.size} khách)`,
                       variant: 'primary',
                       onClick: openBatchOutreachModal
+                    },
+                    {
+                      key: 'batch-drip',
+                      label: `Đưa vào Chuỗi Drip (${selectedLeadIds.size})`,
+                      variant: 'secondary',
+                      loading: dripEnrolling,
+                      onClick: () => handleEnrollLeadsToDrip(leads.filter((x) => selectedLeadIds.has(x.id)))
                     }
                   ]}
                 />
@@ -1785,7 +1868,20 @@ export default function LeadFinderPage({ subView = 'scanner', onSelectSubView, n
                 </div>
                 <div>
                   <div className="muted">Website</div>
-                  <div style={{ wordBreak: 'break-all' }}>{selectedLead.website || 'Chưa có'}</div>
+                  <div style={{ wordBreak: 'break-all' }}>
+                    {selectedLead.website ? (
+                      <a href={selectedLead.website} target="_blank" rel="noopener noreferrer" style={{ color: '#0369a1', fontWeight: 600 }}>
+                        {selectedLead.website}
+                      </a>
+                    ) : 'Chưa có'}
+                  </div>
+                </div>
+                <div>
+                  <div className="muted">Mạng lưới VinaCore</div>
+                  <div>
+                    <span className="badge info">{selectedLead.networkCode || 'VC-ALL'}</span>{' '}
+                    <span style={{ fontSize: 12 }}>{selectedLead.networkName || ''}</span>
+                  </div>
                 </div>
                 <div>
                   <div className="muted">Giá trị cơ hội dự kiến</div>
@@ -1796,6 +1892,17 @@ export default function LeadFinderPage({ subView = 'scanner', onSelectSubView, n
                 <div style={{ marginTop: 8 }}>
                   <span className="muted">Địa chỉ: </span>
                   <span>{selectedLead.address}</span>
+                </div>
+              )}
+
+              {(selectedLead.scoreBreakdown || []).length > 0 && (
+                <div style={{ marginTop: 10 }}>
+                  <div className="muted" style={{ fontSize: 11.5, fontWeight: 700, marginBottom: 4 }}>Chi tiết chấm điểm AI ({selectedLead.aiScore}/100):</div>
+                  <div className="b2b-gap-list">
+                    {selectedLead.scoreBreakdown.map((item, i) => (
+                      <span key={i} className="badge secondary" style={{ fontSize: 11 }}>{item}</span>
+                    ))}
+                  </div>
                 </div>
               )}
 
@@ -1837,7 +1944,29 @@ export default function LeadFinderPage({ subView = 'scanner', onSelectSubView, n
                   </select>
                 </div>
 
-                <div className="row">
+                <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
+                  <button
+                    type="button"
+                    className="btn sm"
+                    disabled={dripEnrolling}
+                    onClick={() => handleEnrollLeadsToDrip([selectedLead])}
+                    data-testid="b2b-drawer-enroll-drip-btn"
+                  >
+                    <Icon name="mail" size={14} />
+                    <span>{dripEnrolling ? 'Đang đưa...' : 'Đưa vào Chuỗi Drip'}</span>
+                  </button>
+                  {onOpenDrip && (
+                    <button
+                      type="button"
+                      className="btn ghost sm"
+                      onClick={() => {
+                        setSelectedLead(null);
+                        onOpenDrip();
+                      }}
+                    >
+                      <span>Mở Chuỗi Drip</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="btn ghost sm"
