@@ -13,10 +13,15 @@ public static class InfraRadarSeeder
     {
         var now = DateTime.UtcNow;
 
-        if (!await db.CloudInfraProviders.AnyAsync())
+        var existingProviders = await db.CloudInfraProviders.ToListAsync();
+        var canonicalNamesToSync = new HashSet<string>(StringComparer.Ordinal)
         {
-            var providers = new List<CloudInfraProvider>
-            {
+            "Render", "Neon PostgreSQL", "Fly.io", "Koyeb", "Zeabur",
+            "Turso LibSQL", "Upstash Redis", "Val Town"
+        };
+
+        var providers = new List<CloudInfraProvider>
+        {
                 new()
                 {
                     Name = "Vercel",
@@ -51,7 +56,7 @@ public static class InfraRadarSeeder
                     Rating = 5,
                     IsPinned = true,
                     IsNewLaunch = false,
-                    Notes = "Dùng 5 tài khoản Render chia tải 40 app + kết hợp IMemoryCache RAM-first để tiết kiệm CPU tối đa.",
+                    Notes = "Chia đều 4 tài khoản Render khả dụng (~750h/workspace/tháng; acc-1 gần chạm ngưỡng) + đẩy FE/Hot Auth lên Vercel & Cloudflare Workers.",
                     CreatedAt = now.AddDays(-30),
                     UpdatedAt = now.AddDays(-1)
                 },
@@ -118,7 +123,7 @@ public static class InfraRadarSeeder
                     Category = "Database",
                     WebsiteUrl = "https://neon.tech",
                     PricingTier = "Free 100%",
-                    FreeQuotaSummary = "0.5GB storage, 190 compute hours/tháng, branching DB theo PR, PgBouncer pooler tích hợp sẵn",
+                    FreeQuotaSummary = "1 GB/project (tối đa 20 GB / 100 project), 100 CU-hours/tháng mỗi project (~400h ở 0.25 CU), autoscale tới 2 CU & branching",
                     RamCpuLimit = "0.25–1 vCPU autoscale · 1GB RAM",
                     SleepColdStart = "Serverless 0ms",
                     RequiresCard = false,
@@ -156,7 +161,7 @@ public static class InfraRadarSeeder
                     Category = "Backend/Container",
                     WebsiteUrl = "https://fly.io",
                     PricingTier = "Freemium",
-                    FreeQuotaSummary = "Miễn phí hóa đơn dưới $5/tháng (đủ chạy 1–2 micro VM 256MB–512MB đặt tại Singapore `sin`)",
+                    FreeQuotaSummary = "Cần gắn thẻ Visa để nhận $5 credit miễn phí mỗi tháng (tối đa 3 Machine nhỏ tại Singapore `sin`; không thẻ chỉ được $1/7 ngày & tự tắt sau 5 phút)",
                     RamCpuLimit = "256MB–512MB RAM · Shared 1 vCPU · Anycast IP",
                     SleepColdStart = "Không ngủ",
                     RequiresCard = true,
@@ -197,13 +202,13 @@ public static class InfraRadarSeeder
                     FreeQuotaSummary = "1 Web Service Free vĩnh viễn (512MB RAM, 0.1 vCPU, 2GB SSD) deploy trực tiếp Docker/GitHub",
                     RamCpuLimit = "512MB RAM · 0.1 vCPU · Auto HTTPS",
                     SleepColdStart = "Ngủ sau 15 phút",
-                    RequiresCard = false,
+                    RequiresCard = true,
                     BestForStack = ".NET 8 Container, FastAPI, Node.js, Worker API",
                     MonthlyCostUsd = 0m,
                     Rating = 4,
                     IsPinned = false,
                     IsNewLaunch = true,
-                    Notes = "Phương án dự phòng lý tưởng cạnh Render Free — hỗ trợ region Singapore & Frankfurt, không cần thẻ tín dụng.",
+                    Notes = "Lưu ý kiểm chứng: bắt buộc gắn thẻ tín dụng chống lạm dụng (tạm giữ pre-auth $29 rồi hủy); bản Free dùng được region Frankfurt / Washington (0.1 vCPU, ngủ sau 1h).",
                     CreatedAt = now.AddDays(-18),
                     UpdatedAt = now.AddDays(-2)
                 },
@@ -212,17 +217,17 @@ public static class InfraRadarSeeder
                     Name = "Zeabur",
                     Category = "Backend/Container",
                     WebsiteUrl = "https://zeabur.com",
-                    PricingTier = "Mới ra mắt",
-                    FreeQuotaSummary = "Gói Free trải nghiệm deploy 1-click Docker/Node/Python/Go với region Tokyo & Hồng Kông sát Việt Nam",
-                    RamCpuLimit = "512MB–1GB RAM · Shared vCPU",
-                    SleepColdStart = "Không ngủ",
+                    PricingTier = "Freemium",
+                    FreeQuotaSummary = "CẢNH BÁO NGỪNG HOẠT ĐỘNG: Zeabur thông báo đóng cửa vĩnh viễn toàn bộ dịch vụ từ 31/12/2026 — chỉ dùng để tham khảo chuyển đổi sang Coolify / Zeabur OSS.",
+                    RamCpuLimit = "Ngừng dịch vụ Cloud từ 31/12/2026",
+                    SleepColdStart = "Sắp ngừng hoạt động",
                     RequiresCard = false,
-                    BestForStack = "Fullstack SPA + API, n8n, Dify, Microservices châu Á",
+                    BestForStack = "Không khuyến nghị mở dự án mới (migrate sang Coolify/Hetzner hoặc Render)",
                     MonthlyCostUsd = 0m,
-                    Rating = 4,
+                    Rating = 1,
                     IsPinned = false,
-                    IsNewLaunch = true,
-                    Notes = "Nền tảng PaaS mới nổi cực mạnh ở châu Á, tự nhận diện Dockerfile & cấp domain `.zeabur.app` trong 60 giây.",
+                    IsNewLaunch = false,
+                    Notes = "Đã kiểm chứng 12/2026: Zeabur công bố đóng cửa vĩnh viễn vào 31/12/2026. Người dùng cũ cần sao lưu dữ liệu ngay.",
                     CreatedAt = now.AddDays(-15),
                     UpdatedAt = now.AddDays(-1)
                 },
@@ -289,7 +294,7 @@ public static class InfraRadarSeeder
                     Category = "Database",
                     WebsiteUrl = "https://turso.tech",
                     PricingTier = "Free 100%",
-                    FreeQuotaSummary = "500 database SQLite/LibSQL miễn phí, 9GB lưu trữ tổng, 1 tỷ dòng đọc & 25 triệu dòng ghi/tháng",
+                    FreeQuotaSummary = "100 database SQLite/LibSQL miễn phí, 5 GB lưu trữ tổng, 500 triệu dòng đọc & 10 triệu dòng ghi/tháng (bản 9GB thuộc gói Developer $4.99/tháng)",
                     RamCpuLimit = "Embedded Replica đọc ngay trong RAM/SSD app (0ms latency)",
                     SleepColdStart = "Serverless 0ms",
                     RequiresCard = false,
@@ -308,8 +313,8 @@ public static class InfraRadarSeeder
                     Category = "Database",
                     WebsiteUrl = "https://upstash.com",
                     PricingTier = "Free 100%",
-                    FreeQuotaSummary = "500.000 commands/tháng, 256MB RAM Redis + QStash HTTP Queue miễn phí qua REST API",
-                    RamCpuLimit = "256MB In-Memory · HTTP REST & TLS Redis",
+                    FreeQuotaSummary = "500.000 commands/tháng, 250 MB dung lượng lưu trữ & 10 GB băng thông/tháng miễn phí (không cần thẻ)",
+                    RamCpuLimit = "250 MB Storage · HTTP REST & TLS Redis",
                     SleepColdStart = "Serverless 0ms",
                     RequiresCard = false,
                     BestForStack = "Distributed Cache, Rate Limiting, Session Token, Webhook Queue",
@@ -497,17 +502,17 @@ public static class InfraRadarSeeder
                     Name = "Val Town",
                     Category = "Frontend/Edge",
                     WebsiteUrl = "https://www.val.town",
-                    PricingTier = "Mới ra mắt",
-                    FreeQuotaSummary = "Chạy HTTP endpoints, Cron jobs, Email trigger & SQLite mini miễn phí ngay trên trình duyệt bằng TypeScript",
-                    RamCpuLimit = "Deno Sandbox · 0ms cold start · Free Cron & Email",
-                    SleepColdStart = "Serverless 0ms",
+                    PricingTier = "Freemium",
+                    FreeQuotaSummary = "CẢNH BÁO NGỪNG HOẠT ĐỘNG: Val Town thông báo đóng cửa vĩnh viễn ngày 10/01/2027 — chuyển cron/webhook sang Cloudflare Workers hoặc Deno Deploy.",
+                    RamCpuLimit = "Sắp ngừng hoạt động (10/01/2027)",
+                    SleepColdStart = "Ngừng nhận mới",
                     RequiresCard = false,
-                    BestForStack = "Micro-webhook, Keep-alive ping, Bot Telegram/Zalo, RSS Scraper",
+                    BestForStack = "Chỉ bảo trì cũ — khuyến nghị dùng Deno Deploy / Cloudflare Workers Cron",
                     MonthlyCostUsd = 0m,
-                    Rating = 4,
+                    Rating = 2,
                     IsPinned = false,
-                    IsNewLaunch = true,
-                    Notes = "Cực tiện viết nhanh các hàm cron đánh thức Render hoặc gom webhook mà không phải tạo repo riêng.",
+                    IsNewLaunch = false,
+                    Notes = "Đã kiểm chứng 12/2026: Val Town công bố wind-down & đóng cửa 10/01/2027. Dùng Deno Deploy hoặc Cloudflare Workers thay thế.",
                     CreatedAt = now.AddDays(-12),
                     UpdatedAt = now.AddDays(-1)
                 },
@@ -551,8 +556,43 @@ public static class InfraRadarSeeder
                 }
             };
 
+        if (existingProviders.Count == 0)
+        {
             db.CloudInfraProviders.AddRange(providers);
             await db.SaveChangesAsync();
+        }
+        else
+        {
+            var byName = providers.ToDictionary(p => p.Name, StringComparer.OrdinalIgnoreCase);
+            var changed = false;
+            foreach (var cur in existingProviders)
+            {
+                if (canonicalNamesToSync.Contains(cur.Name) && byName.TryGetValue(cur.Name, out var target))
+                {
+                    if (cur.FreeQuotaSummary != target.FreeQuotaSummary ||
+                        cur.Notes != target.Notes ||
+                        cur.PricingTier != target.PricingTier ||
+                        cur.RequiresCard != target.RequiresCard ||
+                        cur.Rating != target.Rating)
+                    {
+                        cur.PricingTier = target.PricingTier;
+                        cur.FreeQuotaSummary = target.FreeQuotaSummary;
+                        cur.RamCpuLimit = target.RamCpuLimit;
+                        cur.SleepColdStart = target.SleepColdStart;
+                        cur.RequiresCard = target.RequiresCard;
+                        cur.BestForStack = target.BestForStack;
+                        cur.Rating = target.Rating;
+                        cur.IsNewLaunch = target.IsNewLaunch;
+                        cur.Notes = target.Notes;
+                        cur.UpdatedAt = now;
+                        changed = true;
+                    }
+                }
+            }
+            if (changed)
+            {
+                await db.SaveChangesAsync();
+            }
         }
 
         if (!await db.HotWebAppItems.AnyAsync())
@@ -817,7 +857,7 @@ public static class InfraRadarSeeder
                 new()
                 {
                     Name = "Dify AI App Platform",
-                    RepoFullName = "dify-ai/dify",
+                    RepoFullName = "langgenius/dify",
                     LiveUrl = "https://dify.ai",
                     Category = "AI & Copilot",
                     Stars = 88000,
@@ -869,6 +909,16 @@ public static class InfraRadarSeeder
 
             db.HotWebAppItems.AddRange(webApps);
             await db.SaveChangesAsync();
+        }
+        else
+        {
+            var brokenDify = await db.HotWebAppItems.FirstOrDefaultAsync(x => x.RepoFullName == "dify-ai/dify");
+            if (brokenDify != null)
+            {
+                brokenDify.RepoFullName = "langgenius/dify";
+                brokenDify.UpdatedAt = now;
+                await db.SaveChangesAsync();
+            }
         }
     }
 }

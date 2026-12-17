@@ -257,13 +257,13 @@ public class InfraAndWebRadarController : ControllerBase
                     title = "Combo AI Video, OCR & Cron Miễn phí ($0/tháng)",
                     monthlyCostUsd = 0m,
                     badge = "AI & Automation · $0/tháng",
-                    architecture = "Modal ($30 GPU credit/tháng) + Hugging Face Spaces (16GB RAM) + Val Town / Deno Deploy (Cron & Webhook) + Upstash Redis",
+                    architecture = "Modal ($30 GPU credit/tháng) + Hugging Face Spaces (16GB RAM) + Cloudflare Workers / Deno Deploy (Cron & Webhook) + Upstash Redis",
                     layers = new[]
                     {
-                        new { role = "GPU Serverless", provider = "Modal ($30/tháng free)", benefit = "Chạy Whisper, OCR hóa đơn, render clip AI theo giây, không chạy = $0" },
-                        new { role = "Worker RAM lớn", provider = "Hugging Face Spaces (16GB RAM)", benefit = "Docker miễn phí 2 vCPU/16GB RAM xử lý file lớn" },
-                        new { role = "Edge Cron/Webhook", provider = "Val Town / Deno Deploy", benefit = "Đánh thức Render đúng khung giờ hành chính, lọc webhook siêu nhẹ" },
-                        new { role = "Edge SQLite/KV", provider = "Turso LibSQL + Upstash Redis", benefit = "Đọc cấu hình & rate-limit ở tầng Edge trước khi chạm Backend" }
+                        new { role = "GPU Serverless", provider = "Modal ($30/tháng free)", benefit = "Chạy Whisper, OCR hóa đơn, render clip AI theo giây, không chạy = $0 (Model API tính riêng)" },
+                        new { role = "Worker RAM lớn", provider = "Hugging Face Spaces (16GB RAM)", benefit = "Docker SDK (port 7860, repo public) miễn phí 2 vCPU/16GB RAM" },
+                        new { role = "Edge Cron/Webhook", provider = "Cloudflare Workers / Deno Deploy", benefit = "Lọc webhook, cache edge và điều phối nhẹ (Val Town sắp đóng cửa 01/2027)" },
+                        new { role = "Edge SQLite/KV", provider = "Turso LibSQL (5GB Free) + Upstash Redis (250MB)", benefit = "Đọc cấu hình & cache/rate-limit ở tầng Edge trước khi chạm Backend" }
                     },
                     ramFirstTips = new[]
                     {
