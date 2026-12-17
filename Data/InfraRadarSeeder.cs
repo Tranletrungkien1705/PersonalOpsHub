@@ -421,19 +421,19 @@ public static class InfraRadarSeeder
                     Name = "Hugging Face Spaces",
                     Category = "AI/GPU",
                     WebsiteUrl = "https://huggingface.co/spaces",
-                    PricingTier = "Free 100%",
-                    FreeQuotaSummary = "Docker Space miễn phí 2 vCPU + 16GB RAM + 50GB disk, hỗ trợ ZeroGPU cộng đồng cho model AI",
-                    RamCpuLimit = "16GB RAM · 2 vCPU (Free CPU Basic)",
-                    SleepColdStart = "Ngủ sau 15 phút",
+                    PricingTier = "Miễn phí giới hạn (Public/CPU)",
+                    FreeQuotaSummary = "CPU Basic (2 vCPU + 16GB RAM + 50GB disk, $0/giờ) bắt buộc Repo Public; ZeroGPU (@spaces.GPU) trên Gradio bị giới hạn phút/ngày (bản PRO $9/tháng mới mở 8x quota)",
+                    RamCpuLimit = "16GB RAM · 2 vCPU (CPU Basic $0/h · ZeroGPU PRO $9/mo)",
+                    SleepColdStart = "Ngủ sau 48 giờ",
                     RequiresCard = false,
-                    BestForStack = "AI Inference, OCR hóa đơn/CV, Text-to-Speech, Video Studio AI",
+                    BestForStack = "Docker SDK (port 7860, public demo), AI Inference, OCR hóa đơn/CV",
                     MonthlyCostUsd = 0m,
-                    Rating = 5,
+                    Rating = 4,
                     IsPinned = false,
                     IsNewLaunch = false,
-                    Notes = "16GB RAM free cực hào phóng cho các tác vụ AI nặng hoặc Docker worker xử lý ảnh/video/OCR.",
+                    Notes = "Lưu ý kiểm chứng thực tế: muốn chạy .NET/Node cần chọn SDK = Docker (port 7860, KHÔNG chọn Gradio mặc định) và chỉ dùng cho bản public không chứa secret nhạy cảm.",
                     CreatedAt = now.AddDays(-21),
-                    UpdatedAt = now.AddDays(-2)
+                    UpdatedAt = now.AddDays(-1)
                 },
                 new()
                 {
