@@ -1593,7 +1593,7 @@ export default function LeadFinderPage({ subView = 'scanner', onSelectSubView, o
                               <span className={`badge ${stMeta.tone}`}>{stMeta.label}</span>
                             </td>
                             <td className="right" onClick={(e) => e.stopPropagation()}>
-                              <div className="row" style={{ justifyContent: 'flex-end', gap: 5, flexWrap: 'nowrap' }}>
+                              <div className="row" style={{ justifyContent: 'flex-end', gap: 4, flexWrap: 'wrap' }}>
                                 <button
                                   type="button"
                                   className="btn xs"
