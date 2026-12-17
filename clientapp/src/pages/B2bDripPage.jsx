@@ -521,8 +521,9 @@ export default function B2bDripPage({ subView = 'drip-enrollments', onSelectSubV
       try {
         const res = await api.leadFinder.leads();
         if (Array.isArray(res)) setB2bLeads(res);
-      } catch {
-        // Ignore optional preload failure
+      } catch (err) {
+        console.warn('Không tải trước được danh sách B2B leads:', err);
+        notify?.(err?.message || 'Không thể tải danh sách doanh nghiệp B2B để chọn.', 'err');
       }
     }
   };

@@ -222,7 +222,14 @@ public sealed class AiFreeTokenRouterService
             }
             else if (!string.IsNullOrWhiteSpace(entity.ProtectedApiKey))
             {
-                try { runtimeKey = _protector.Unprotect(entity.ProtectedApiKey); } catch { }
+                try
+                {
+                    runtimeKey = _protector.Unprotect(entity.ProtectedApiKey);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Không giải mã được API key đã lưu cho provider {ProviderId}; cần nhập lại key nếu chưa cấu hình biến môi trường.", pid);
+                }
             }
 
             runtimeEntries[pid] = new FreeProviderRuntimeEntry

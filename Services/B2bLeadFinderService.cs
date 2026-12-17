@@ -1525,6 +1525,7 @@ public sealed class B2bLeadFinderService
         }
 
         var rows = await query
+            .AsNoTracking()
             .OrderByDescending(x => x.AiScore)
             .ThenByDescending(x => x.UpdatedAt)
             .ToListAsync(ct);

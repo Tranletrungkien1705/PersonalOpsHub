@@ -483,7 +483,11 @@ export default function PartTimeEmailPage({ subView, notify, onAnyChange }) {
                     value={campaignForm.templateCode}
                     onChange={(e) => setCampaignForm({ ...campaignForm, templateCode: e.target.value })}
                   >
-                    {templates.map((t) => <option key={t.code} value={t.code}>{t.name}</option>)}
+                    {templates.length === 0 ? (
+                      <option value="">Chưa có mẫu email khả dụng</option>
+                    ) : (
+                      templates.map((t) => <option key={t.code} value={t.code}>{t.name}</option>)
+                    )}
                   </select>
                 </div>
                 <div>
