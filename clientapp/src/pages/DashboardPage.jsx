@@ -410,6 +410,11 @@ export default function DashboardPage({ subView, data, onRefresh, onNavigate, no
       role: 'Quản lý',
       countLabel: 'Chọn NCC',
       status: 'ok',
+      _defaultRoute: '/sourcing/arbitrage',
+      passLabel: 'Đặt hàng & Nhập kho TQ–VN',
+      passRoute: '/sourcing/pnl-ledger',
+      failLabel: 'Quay lại So sánh 1688',
+      failRoute: '/sourcing/suppliers',
       action: () => onNavigate('sourcing', 'arbitrage')
     },
     {
@@ -422,6 +427,11 @@ export default function DashboardPage({ subView, data, onRefresh, onNavigate, no
       count: kpis.lowStockCount ?? 0,
       countLabel: 'tồn thấp',
       status: Number(kpis.lowStockCount || 0) > 0 ? 'warn' : 'ok',
+      _defaultRoute: '/sourcing/pnl-ledger',
+      passLabel: 'Vận hành Bán hàng & COD',
+      passRoute: '/workflows/orders',
+      failLabel: 'Cảnh báo Tồn kho & Rủi ro',
+      failRoute: '/finance/alert-rules',
       action: () => onNavigate('sourcing', 'pnl-ledger')
     },
     {
@@ -434,6 +444,11 @@ export default function DashboardPage({ subView, data, onRefresh, onNavigate, no
       count: kpis.pendingOrders ?? 0,
       countLabel: 'đơn chờ',
       status: Number(kpis.pendingOrders || 0) > 0 ? 'warn' : 'ok',
+      _defaultRoute: '/workflows/orders',
+      passLabel: 'Hóa đơn TT78/Hilo & Thuế',
+      passRoute: '/sourcing/pnl-ledger',
+      failLabel: 'Kiểm soát Lãi SKU & Hoàn COD',
+      failRoute: '/workflows/sku-profit',
       action: () => onNavigate('workflows', 'orders')
     },
     {
@@ -445,6 +460,11 @@ export default function DashboardPage({ subView, data, onRefresh, onNavigate, no
       role: 'Kế toán',
       countLabel: 'TT78/Hilo',
       status: 'ok',
+      _defaultRoute: '/sourcing/pnl-ledger',
+      passLabel: 'Đối soát 6 Hũ Dòng tiền',
+      passRoute: '/finance/cashflow-bi',
+      failLabel: 'Nhật ký Luồng & Xử lý lỗi',
+      failRoute: '/workflows/wf-logs',
       action: () => onNavigate('sourcing', 'pnl-ledger')
     },
     {
@@ -480,7 +500,16 @@ export default function DashboardPage({ subView, data, onRefresh, onNavigate, no
         subtitle="Từ So sánh Giá vốn → Lọc Bẫy Đỏ → Nhập kho TQ–VN → Đơn COD → Hóa đơn TT78/Hilo → Đối soát 6 Hũ → Báo cáo Biên ròng."
         steps={adminSteps}
         activeStepId="po-b7-risk"
-        onSelectStep={(step) => step?.action?.()}
+        onSelectStep={(step) => {
+          if (step?.route && step.route !== step._defaultRoute) {
+            const [tab, sub] = String(step.route).replace(/^\//, '').split('/');
+            if (tab) {
+              onNavigate(tab, sub);
+              return;
+            }
+          }
+          step?.action?.();
+        }}
       />
 
       <div className="view-header">

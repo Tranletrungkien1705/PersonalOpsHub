@@ -1693,6 +1693,11 @@ export default function SuppliersSourcingPage({
       count: summary?.winnerCount ?? 0,
       countLabel: 'NÊN LÀM',
       status: Number(summary?.trapCount || 0) > 0 ? 'warn' : 'ok',
+      _defaultRoute: '/sourcing/arbitrage',
+      passLabel: 'Đặt hàng & Nhập kho TQ–VN',
+      passRoute: '/sourcing/pnl-ledger',
+      failLabel: 'So sánh lại NCC 1688',
+      failRoute: '/sourcing/suppliers',
       action: () => onSelectSubView?.('arbitrage')
     },
     {
@@ -1704,6 +1709,11 @@ export default function SuppliersSourcingPage({
       role: 'Kho vận',
       countLabel: 'TQ–VN',
       status: 'ok',
+      _defaultRoute: '/sourcing/pnl-ledger',
+      passLabel: 'Quét Thị trường & Đơn COD',
+      passRoute: '/sourcing/market-ops',
+      failLabel: 'Rà soát Bẫy giá & Chi phí',
+      failRoute: '/sourcing/arbitrage',
       action: () => onSelectSubView?.('pnl-ledger')
     },
     {
@@ -1715,6 +1725,11 @@ export default function SuppliersSourcingPage({
       role: 'Bán hàng',
       countLabel: 'COD',
       status: 'ok',
+      _defaultRoute: '/sourcing/market-ops',
+      passLabel: 'Kế hoạch Test 14 Ngày',
+      passRoute: '/sourcing/validation-14d',
+      failLabel: 'Đối soát Lãi/Lỗ Lô hàng',
+      failRoute: '/sourcing/pnl-ledger',
       action: () => {
         if (isAdmin && onNavigateTab) onNavigateTab('workflows', 'orders');
         else onSelectSubView?.('market-ops');
@@ -1729,6 +1744,11 @@ export default function SuppliersSourcingPage({
       role: 'Kế toán',
       countLabel: 'TT78',
       status: 'ok',
+      _defaultRoute: '/sourcing/playbooks',
+      passLabel: 'Đối soát 6 Hũ & P&L',
+      passRoute: '/sourcing/pnl-ledger',
+      failLabel: 'Kiểm tra Playbook Thuế 2026',
+      failRoute: '/sourcing/playbooks',
       action: () => setTt78ModalOpen(true)
     },
     {
@@ -1775,7 +1795,24 @@ export default function SuppliersSourcingPage({
         subtitle="Từ So sánh Giá vốn → Lọc Bẫy Đỏ → Nhập kho TQ–VN → Đơn COD → Hóa đơn TT78/Hilo → Đối soát 6 Hũ → Báo cáo Biên ròng."
         steps={workflowSteps}
         activeStepId={activeWorkflowStep}
-        onSelectStep={(step) => step?.action?.()}
+        onSelectStep={(step) => {
+          if (step?.route && step.route !== step._defaultRoute) {
+            const [tab, sub] = String(step.route).replace(/^\//, '').split('/');
+            if (tab === 'sourcing' && sub) {
+              onSelectSubView?.(sub);
+              return;
+            }
+            if (isAdmin && onNavigateTab && tab) {
+              onNavigateTab(tab, sub);
+              return;
+            }
+            if (sub) {
+              onSelectSubView?.(sub);
+              return;
+            }
+          }
+          step?.action?.();
+        }}
       />
 
       {subView === 'pnl-ledger' ? (
