@@ -69,7 +69,7 @@ public class ScheduledJobBackgroundService : BackgroundService
                 _logger.LogWarning(ex, "Chu kỳ kiểm tra ScheduledJobBackgroundService gặp lỗi tạm thời.");
             }
 
-            await Task.Delay(TimeSpan.FromMinutes(5), stoppingToken);
+            await Task.Delay(TimeSpan.FromMinutes(1), stoppingToken);
         }
     }
 }

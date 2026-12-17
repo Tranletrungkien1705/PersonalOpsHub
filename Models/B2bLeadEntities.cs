@@ -356,10 +356,72 @@ public sealed class B2bBatchOutreachItemResult
 public sealed class B2bBatchOutreachResponse
 {
     public int Total { get; set; }
+    public int MatchedTotal { get; set; }
+    public int SkippedCount { get; set; }
     public int Sent { get; set; }
     public int Simulated { get; set; }
     public int Failed { get; set; }
     public List<B2bBatchOutreachItemResult> Results { get; set; } = new();
+}
+
+public sealed class B2bSendAllOutreachRequest
+{
+    [MaxLength(160)]
+    public string? FilterQ { get; set; }
+
+    [MaxLength(32)]
+    public string? FilterTier { get; set; }
+
+    [MaxLength(100)]
+    public string? FilterIndustry { get; set; }
+
+    [MaxLength(32)]
+    public string? FilterStage { get; set; }
+
+    [MaxLength(60)]
+    public string? FilterApp { get; set; }
+
+    public bool ExcludeAlreadyContacted { get; set; } = true;
+
+    [MaxLength(60)]
+    public string? OverrideAppCode { get; set; }
+
+    [MaxLength(500)]
+    public string? CustomNote { get; set; }
+
+    [MaxLength(40)]
+    public string Channel { get; set; } = "BrevoEmail";
+
+    [Range(1, 200)]
+    public int MaxBatch { get; set; } = 200;
+}
+
+public sealed class SaveB2bAutoScheduleRequest
+{
+    public bool IsEnabled { get; set; }
+
+    [Range(0, 43200)]
+    public int IntervalMinutes { get; set; } = 1440;
+
+    [Range(1, 200)]
+    public int MaxPerRun { get; set; } = 20;
+
+    public bool OnlyUncontacted { get; set; } = true;
+
+    [MaxLength(32)]
+    public string? TierFilter { get; set; } = "Tất cả";
+
+    [MaxLength(100)]
+    public string? IndustryFilter { get; set; } = "Tất cả";
+
+    [MaxLength(60)]
+    public string? OverrideAppCode { get; set; } = "AUTO";
+
+    [MaxLength(40)]
+    public string Channel { get; set; } = "BrevoEmail";
+
+    [MaxLength(500)]
+    public string? CustomNote { get; set; }
 }
 
 public sealed class B2bSyncCrmRequest

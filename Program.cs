@@ -60,6 +60,7 @@ builder.Services.AddScoped<OpsExportService>();
 builder.Services.AddScoped<CashflowBiService>();
 builder.Services.AddSingleton<Tt78HiloXmlService>();
 builder.Services.AddSingleton<ConsentStoreService>();
+builder.Services.AddSingleton<AiFreeTokenRouterService>();
 
 builder.Services.AddSingleton<IVinaCopilotTool, GetCashflowAndRunwaySummaryTool>();
 builder.Services.AddSingleton<IVinaCopilotTool, CheckHkd1BillionTaxThresholdTool>();
@@ -345,6 +346,8 @@ static async Task InitializeDatabaseAsync(IServiceProvider services, ILogger log
     var calc = scope.ServiceProvider.GetRequiredService<IProfitCalculatorService>();
     await DbUtil.EnsureDatabaseReadyAsync(db, logger);
     await PersonalOpsSeeder.SeedAsync(db, calc);
+    var aiRouter = scope.ServiceProvider.GetRequiredService<AiFreeTokenRouterService>();
+    await aiRouter.EnsureHydratedAsync(db);
     readyState.MarkReady();
     logger.LogInformation("Khởi tạo cơ sở dữ liệu PersonalOpsHub hoàn tất.");
 }

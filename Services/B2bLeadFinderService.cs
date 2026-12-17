@@ -1386,6 +1386,9 @@ public sealed class B2bLeadFinderService
     /// <summary>
     /// Gửi hàng loạt email giới thiệu CHỈ ĐỊNH 1 app phù hợp nhất (kèm link demo) cho từng khách hàng được chọn.
     /// </summary>
+    public const string AutoScheduleJobCode = "JOB_B2B_LEAD_AUTO_EMAIL";
+    public const string AutoScheduleJobType = "B2bLeadOutreachAuto";
+
     public async Task<B2bBatchOutreachResponse> SendBatchOutreachAsync(
         AppDbContext db,
         B2bBatchOutreachRequest req,
@@ -1394,7 +1397,7 @@ public sealed class B2bLeadFinderService
         var distinctIds = (req.LeadIds ?? new List<int>())
             .Where(id => id > 0)
             .Distinct()
-            .Take(100)
+            .Take(200)
             .ToList();
 
         var leadsById = distinctIds.Count == 0
@@ -1471,6 +1474,242 @@ public sealed class B2bLeadFinderService
         }
 
         return response;
+    }
+
+    /// <summary>
+    /// Gửi email giới thiệu cá nhân hóa 1 app cho TOÀN BỘ khách hàng khớp bộ lọc hiện tại (tối đa MaxBatch &lt;= 200/lần).
+    /// </summary>
+    public async Task<B2bBatchOutreachResponse> SendAllOutreachAsync(
+        AppDbContext db,
+        B2bSendAllOutreachRequest req,
+        CancellationToken ct = default)
+    {
+        var query = db.B2bLeads.AsNoTracking().AsQueryable();
+
+        if (!string.IsNullOrWhiteSpace(req.FilterIndustry) && req.FilterIndustry != "Tất cả")
+        {
+            var ind = req.FilterIndustry.Trim();
+            query = query.Where(x => x.Industry == ind);
+        }
+
+        if (!string.IsNullOrWhiteSpace(req.FilterStage) && req.FilterStage != "Tất cả")
+        {
+            var st = req.FilterStage.Trim().ToLowerInvariant();
+            query = query.Where(x => x.Stage == st);
+        }
+
+        if (!string.IsNullOrWhiteSpace(req.FilterTier) && req.FilterTier != "Tất cả")
+        {
+            var tr = req.FilterTier.Trim();
+            query = query.Where(x => x.Tier == tr);
+        }
+
+        if (!string.IsNullOrWhiteSpace(req.FilterQ))
+        {
+            var pattern = $"%{req.FilterQ.Trim()}%";
+            query = db.Database.IsNpgsql()
+                ? query.Where(x =>
+                    EF.Functions.ILike(x.CompanyName, pattern) ||
+                    EF.Functions.ILike(x.TaxCode, pattern) ||
+                    EF.Functions.ILike(x.PublicEmail, pattern) ||
+                    EF.Functions.ILike(x.Province, pattern) ||
+                    EF.Functions.ILike(x.Industry, pattern) ||
+                    EF.Functions.ILike(x.RecommendedAppsJson, pattern))
+                : query.Where(x =>
+                    EF.Functions.Like(x.CompanyName, pattern) ||
+                    EF.Functions.Like(x.TaxCode, pattern) ||
+                    EF.Functions.Like(x.PublicEmail, pattern) ||
+                    EF.Functions.Like(x.Province, pattern) ||
+                    EF.Functions.Like(x.Industry, pattern) ||
+                    EF.Functions.Like(x.RecommendedAppsJson, pattern));
+        }
+
+        var rows = await query
+            .OrderByDescending(x => x.AiScore)
+            .ThenByDescending(x => x.UpdatedAt)
+            .ToListAsync(ct);
+
+        if (!string.IsNullOrWhiteSpace(req.FilterApp) && req.FilterApp != "Tất cả")
+        {
+            var targetApp = req.FilterApp.Trim();
+            rows = rows
+                .Where(r => ParseStringList(r.RecommendedAppsJson)
+                    .Any(a => a.Equals(targetApp, StringComparison.OrdinalIgnoreCase)))
+                .ToList();
+        }
+
+        var matchedTotal = rows.Count;
+        var skipped = 0;
+
+        if (req.ExcludeAlreadyContacted)
+        {
+            var eligible = rows.Where(l =>
+                    !l.LastContactedAt.HasValue &&
+                    !string.Equals(l.Stage, "won", StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(l.Stage, "lost", StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            skipped = matchedTotal - eligible.Count;
+            rows = eligible;
+        }
+        else if (string.IsNullOrWhiteSpace(req.FilterStage) || req.FilterStage == "Tất cả")
+        {
+            var eligible = rows.Where(l => !string.Equals(l.Stage, "lost", StringComparison.OrdinalIgnoreCase)).ToList();
+            skipped = matchedTotal - eligible.Count;
+            rows = eligible;
+        }
+
+        var safeCap = Math.Clamp(req.MaxBatch, 1, 200);
+        var selectedIds = rows.Take(safeCap).Select(x => x.Id).ToList();
+
+        if (selectedIds.Count == 0)
+        {
+            return new B2bBatchOutreachResponse
+            {
+                Total = 0,
+                MatchedTotal = matchedTotal,
+                SkippedCount = skipped
+            };
+        }
+
+        var batchResult = await SendBatchOutreachAsync(
+            db,
+            new B2bBatchOutreachRequest
+            {
+                LeadIds = selectedIds,
+                OverrideAppCode = req.OverrideAppCode,
+                CustomNote = req.CustomNote,
+                Channel = string.IsNullOrWhiteSpace(req.Channel) ? "BrevoEmail" : req.Channel.Trim()
+            },
+            ct);
+
+        batchResult.MatchedTotal = matchedTotal;
+        batchResult.SkippedCount = skipped;
+        return batchResult;
+    }
+
+    public async Task<(int ProcessedCount, string Summary, string Status, object Details)> RunAutoScheduleOutreachAsync(
+        AppDbContext db,
+        string configJson,
+        CancellationToken ct = default)
+    {
+        var cfg = ParseAutoScheduleConfig(configJson);
+        var res = await SendAllOutreachAsync(
+            db,
+            new B2bSendAllOutreachRequest
+            {
+                FilterTier = cfg.TierFilter,
+                FilterIndustry = cfg.IndustryFilter,
+                ExcludeAlreadyContacted = cfg.OnlyUncontacted,
+                OverrideAppCode = cfg.OverrideAppCode,
+                CustomNote = cfg.CustomNote,
+                Channel = cfg.Channel,
+                MaxBatch = cfg.MaxPerRun
+            },
+            ct);
+
+        if (res.Total == 0)
+        {
+            return (
+                0,
+                $"Không có khách hàng phù hợp cần gửi (khớp bộ lọc: {res.MatchedTotal}, bỏ qua đã gửi/tạm dừng: {res.SkippedCount}).",
+                "Success",
+                new { matchedTotal = res.MatchedTotal, skippedCount = res.SkippedCount, maxPerRun = cfg.MaxPerRun, cfg.OnlyUncontacted, cfg.TierFilter, cfg.IndustryFilter }
+            );
+        }
+
+        var status = res.Failed > 0 && res.Sent == 0 && res.Simulated == 0
+            ? "Failed"
+            : (res.Failed > 0 ? "Warning" : "Success");
+
+        var summary = $"Tự động gửi outreach cho {res.Total}/{res.MatchedTotal} khách (Gửi thật: {res.Sent} · Mô phỏng: {res.Simulated} · Lỗi: {res.Failed}).";
+        return (
+            res.Total,
+            summary,
+            status,
+            new
+            {
+                total = res.Total,
+                matchedTotal = res.MatchedTotal,
+                skippedCount = res.SkippedCount,
+                sent = res.Sent,
+                simulated = res.Simulated,
+                failed = res.Failed,
+                sample = res.Results.Take(10).Select(r => new { r.LeadId, r.CompanyName, r.AppCode, r.Status, r.ExternalRef })
+            }
+        );
+    }
+
+    public static SaveB2bAutoScheduleRequest ParseAutoScheduleConfig(string? configJson)
+    {
+        var fallback = new SaveB2bAutoScheduleRequest();
+        if (string.IsNullOrWhiteSpace(configJson)) return fallback;
+        try
+        {
+            using var doc = JsonDocument.Parse(configJson);
+            var root = doc.RootElement;
+            return new SaveB2bAutoScheduleRequest
+            {
+                MaxPerRun = root.TryGetProperty("maxPerRun", out var m) && m.TryGetInt32(out var mv) ? Math.Clamp(mv, 1, 200) : 20,
+                OnlyUncontacted = !root.TryGetProperty("onlyUncontacted", out var u) || u.ValueKind != JsonValueKind.False,
+                TierFilter = root.TryGetProperty("tierFilter", out var tf) && tf.ValueKind == JsonValueKind.String ? (tf.GetString() ?? "Tất cả") : "Tất cả",
+                IndustryFilter = root.TryGetProperty("industryFilter", out var ind) && ind.ValueKind == JsonValueKind.String ? (ind.GetString() ?? "Tất cả") : "Tất cả",
+                OverrideAppCode = root.TryGetProperty("overrideAppCode", out var oa) && oa.ValueKind == JsonValueKind.String ? (oa.GetString() ?? "AUTO") : "AUTO",
+                Channel = root.TryGetProperty("channel", out var ch) && ch.ValueKind == JsonValueKind.String ? (ch.GetString() ?? "BrevoEmail") : "BrevoEmail",
+                CustomNote = root.TryGetProperty("customNote", out var cn) && cn.ValueKind == JsonValueKind.String ? cn.GetString() : null
+            };
+        }
+        catch
+        {
+            return fallback;
+        }
+    }
+
+    public static string FormatAutoScheduleCron(int intervalMinutes) => intervalMinutes switch
+    {
+        <= 0 => "Chỉ chạy thủ công",
+        15 => "Mỗi 15 phút",
+        60 => "Mỗi 1 giờ",
+        360 => "Mỗi 6 giờ",
+        720 => "Mỗi 12 giờ",
+        1440 => "Hàng ngày (24h)",
+        _ => intervalMinutes % 60 == 0 ? $"Mỗi {intervalMinutes / 60} giờ" : $"Mỗi {intervalMinutes} phút"
+    };
+
+    public static async Task<ScheduledJob> EnsureAutoScheduleJobAsync(AppDbContext db, CancellationToken ct = default)
+    {
+        var job = await db.ScheduledJobs.FirstOrDefaultAsync(j => j.Code == AutoScheduleJobCode, ct);
+        if (job != null) return job;
+
+        var defaultCfg = new
+        {
+            maxPerRun = 20,
+            onlyUncontacted = true,
+            tierFilter = "Tất cả",
+            industryFilter = "Tất cả",
+            overrideAppCode = "AUTO",
+            channel = "BrevoEmail",
+            customNote = ""
+        };
+
+        job = new ScheduledJob
+        {
+            Code = AutoScheduleJobCode,
+            Name = "Tự động gửi Email B2B giới thiệu App VinaCore",
+            JobType = AutoScheduleJobType,
+            Category = "Săn khách B2B",
+            ScheduleCron = "Hàng ngày (24h)",
+            IntervalMinutes = 1440,
+            IsEnabled = false,
+            ConfigJson = JsonSerializer.Serialize(defaultCfg, JsonOpts),
+            LastStatus = "Pending",
+            LastSummary = "Chưa kích hoạt lịch tự động gửi mail B2B.",
+            TotalRuns = 0,
+            CreatedAt = DateTime.UtcNow
+        };
+
+        db.ScheduledJobs.Add(job);
+        await db.SaveChangesAsync(ct);
+        return job;
     }
 
     /// <summary>

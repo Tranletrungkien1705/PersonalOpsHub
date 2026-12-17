@@ -39,6 +39,7 @@ public class AppDbContext : DbContext
     public DbSet<B2bOutreachLog> B2bOutreachLogs => Set<B2bOutreachLog>();
     public DbSet<CloudInfraProvider> CloudInfraProviders => Set<CloudInfraProvider>();
     public DbSet<HotWebAppItem> HotWebAppItems => Set<HotWebAppItem>();
+    public DbSet<FreeAiProviderConfig> FreeAiProviderConfigs => Set<FreeAiProviderConfig>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {
@@ -245,6 +246,13 @@ public class AppDbContext : DbContext
             e.HasIndex(x => x.Status);
             e.HasIndex(x => x.IsBookmarked);
             e.HasIndex(x => x.Stars);
+        });
+
+        modelBuilder.Entity<FreeAiProviderConfig>(e =>
+        {
+            e.ToTable("FreeAiProviderConfigs");
+            e.HasIndex(x => x.ProviderId).IsUnique();
+            e.HasIndex(x => x.Priority);
         });
     }
 }

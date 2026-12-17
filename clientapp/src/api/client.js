@@ -427,8 +427,19 @@ export const api = {
     pitchPreview: (id, params = {}) => request(`/api/v1/lead-finder/leads/${id}/pitch-preview${buildQueryString(params)}`),
     outreach: (id, body) => request(`/api/v1/lead-finder/leads/${id}/outreach`, { method: 'POST', body: JSON.stringify(body) }),
     batchOutreach: (body) => request('/api/v1/lead-finder/outreach/batch', { method: 'POST', body: JSON.stringify(body) }),
+    sendAllOutreach: (body) => request('/api/v1/lead-finder/outreach/send-all', { method: 'POST', body: JSON.stringify(body) }),
+    getAutoSchedule: () => request('/api/v1/lead-finder/auto-schedule'),
+    saveAutoSchedule: (body) => request('/api/v1/lead-finder/auto-schedule', { method: 'PUT', body: JSON.stringify(body) }),
+    runAutoScheduleNow: () => request('/api/v1/lead-finder/auto-schedule/run-now', { method: 'POST', body: '{}' }),
     syncCrm: (id, body) => request(`/api/v1/lead-finder/leads/${id}/sync-crm`, { method: 'POST', body: JSON.stringify(body) }),
     logs: (params = {}) => request(`/api/v1/lead-finder/logs${buildQueryString(params)}`)
+  },
+
+  // Free AI Token Multi-Provider Cascade Router (/free-apis)
+  aiFreeRouter: {
+    status: () => request('/api/v1/ai-free-router/status'),
+    saveConfig: (body) => request('/api/v1/ai-free-router/config', { method: 'POST', body: JSON.stringify(body) }),
+    test: (body = {}) => request('/api/v1/ai-free-router/test', { method: 'POST', body: JSON.stringify(body) })
   },
 
   // B2B Single-App Drip Sequences (Open/Click Tracking + Auto-Stop on Reply)

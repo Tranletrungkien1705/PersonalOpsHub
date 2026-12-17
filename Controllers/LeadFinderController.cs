@@ -1,7 +1,10 @@
+using System.Text.Encodings.Web;
+using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using PersonalOpsHub.Data;
+using PersonalOpsHub.Interfaces;
 using PersonalOpsHub.Models;
 using PersonalOpsHub.Services;
 
@@ -19,15 +22,18 @@ public class LeadFinderController : ControllerBase
     private readonly AppDbContext _db;
     private readonly B2bLeadFinderService _service;
     private readonly DatabaseReadyState _readyState;
+    private readonly IJobRunnerService _jobRunner;
 
     public LeadFinderController(
         AppDbContext db,
         B2bLeadFinderService service,
-        DatabaseReadyState readyState)
+        DatabaseReadyState readyState,
+        IJobRunnerService jobRunner)
     {
         _db = db;
         _service = service;
         _readyState = readyState;
+        _jobRunner = jobRunner;
     }
 
     [HttpGet("summary")]
@@ -482,6 +488,130 @@ public class LeadFinderController : ControllerBase
             results = result.Results,
             message = $"Đã xử lý gửi email chỉ định 1 app cho {result.Total} khách hàng (Gửi thật: {result.Sent} · Mô phỏng: {result.Simulated} · Lỗi: {result.Failed})."
         });
+    }
+
+    [HttpPost("outreach/send-all")]
+    public async Task<IActionResult> SendAllOutreach([FromBody] B2bSendAllOutreachRequest? req, CancellationToken ct)
+    {
+        var result = await _service.SendAllOutreachAsync(_db, req ?? new B2bSendAllOutreachRequest(), ct);
+        return Ok(new
+        {
+            total = result.Total,
+            matchedTotal = result.MatchedTotal,
+            skippedCount = result.SkippedCount,
+            sent = result.Sent,
+            simulated = result.Simulated,
+            failed = result.Failed,
+            results = result.Results,
+            message = result.Total == 0
+                ? $"Không có khách hàng mới nào cần gửi (khớp bộ lọc: {result.MatchedTotal}, đã bỏ qua {result.SkippedCount} khách đã liên hệ/tạm dừng)."
+                : $"Đã gửi email cá nhân hóa 1 app cho {result.Total}/{result.MatchedTotal} khách hàng (Gửi thật: {result.Sent} · Mô phỏng: {result.Simulated} · Lỗi: {result.Failed})."
+        });
+    }
+
+    [HttpGet("auto-schedule")]
+    public async Task<IActionResult> GetAutoSchedule(CancellationToken ct)
+    {
+        var job = await B2bLeadFinderService.EnsureAutoScheduleJobAsync(_db, ct);
+        return Ok(await BuildAutoScheduleResponseAsync(job, ct));
+    }
+
+    [HttpPut("auto-schedule")]
+    public async Task<IActionResult> SaveAutoSchedule([FromBody] SaveB2bAutoScheduleRequest req, CancellationToken ct)
+    {
+        if (!ModelState.IsValid) return ValidationProblem(ModelState);
+
+        var job = await B2bLeadFinderService.EnsureAutoScheduleJobAsync(_db, ct);
+        var interval = Math.Clamp(req.IntervalMinutes, 0, 43200);
+        if (req.IsEnabled && interval <= 0)
+        {
+            interval = 60;
+        }
+
+        job.IsEnabled = req.IsEnabled;
+        job.IntervalMinutes = interval;
+        job.ScheduleCron = B2bLeadFinderService.FormatAutoScheduleCron(interval);
+        job.ConfigJson = JsonSerializer.Serialize(
+            new
+            {
+                maxPerRun = Math.Clamp(req.MaxPerRun, 1, 200),
+                onlyUncontacted = req.OnlyUncontacted,
+                tierFilter = string.IsNullOrWhiteSpace(req.TierFilter) ? "Tất cả" : req.TierFilter.Trim(),
+                industryFilter = string.IsNullOrWhiteSpace(req.IndustryFilter) ? "Tất cả" : req.IndustryFilter.Trim(),
+                overrideAppCode = string.IsNullOrWhiteSpace(req.OverrideAppCode) ? "AUTO" : req.OverrideAppCode.Trim(),
+                channel = string.IsNullOrWhiteSpace(req.Channel) ? "BrevoEmail" : req.Channel.Trim(),
+                customNote = req.CustomNote?.Trim() ?? string.Empty
+            },
+            new JsonSerializerOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
+
+        await _db.SaveChangesAsync(ct);
+
+        var payload = await BuildAutoScheduleResponseAsync(job, ct);
+        return Ok(new
+        {
+            message = job.IsEnabled
+                ? $"Đã bật lịch tự động gửi mail B2B ({job.ScheduleCron}, tối đa {Math.Clamp(req.MaxPerRun, 1, 200)} khách/lần)."
+                : "Đã lưu cấu hình lịch gửi mail B2B (đang tạm tắt chạy tự động).",
+            schedule = payload
+        });
+    }
+
+    [HttpPost("auto-schedule/run-now")]
+    public async Task<IActionResult> RunAutoScheduleNow(CancellationToken ct)
+    {
+        var job = await B2bLeadFinderService.EnsureAutoScheduleJobAsync(_db, ct);
+        var execLog = await _jobRunner.RunJobAsync(job.Id, "Chạy thử từ /lead-finder/leads", ct);
+        var refreshed = await B2bLeadFinderService.EnsureAutoScheduleJobAsync(_db, ct);
+        var payload = await BuildAutoScheduleResponseAsync(refreshed, ct);
+
+        return Ok(new
+        {
+            execution = execLog,
+            schedule = payload,
+            message = execLog.Summary
+        });
+    }
+
+    private async Task<object> BuildAutoScheduleResponseAsync(ScheduledJob job, CancellationToken ct)
+    {
+        var cfg = B2bLeadFinderService.ParseAutoScheduleConfig(job.ConfigJson);
+        var recentLogs = await _db.JobExecutionLogs
+            .AsNoTracking()
+            .Where(l => l.JobId == job.Id)
+            .OrderByDescending(l => l.StartedAt)
+            .Take(6)
+            .ToListAsync(ct);
+
+        DateTime? nextRunAtUtc = null;
+        if (job.IsEnabled && job.IntervalMinutes > 0)
+        {
+            nextRunAtUtc = job.LastRunAt.HasValue
+                ? job.LastRunAt.Value.AddMinutes(job.IntervalMinutes)
+                : DateTime.UtcNow.AddMinutes(1);
+        }
+
+        return new
+        {
+            jobId = job.Id,
+            jobCode = job.Code,
+            jobName = job.Name,
+            isEnabled = job.IsEnabled,
+            intervalMinutes = job.IntervalMinutes,
+            scheduleCron = job.ScheduleCron,
+            maxPerRun = cfg.MaxPerRun,
+            onlyUncontacted = cfg.OnlyUncontacted,
+            tierFilter = cfg.TierFilter,
+            industryFilter = cfg.IndustryFilter,
+            overrideAppCode = cfg.OverrideAppCode,
+            channel = cfg.Channel,
+            customNote = cfg.CustomNote ?? string.Empty,
+            lastRunAt = job.LastRunAt,
+            lastStatus = job.LastStatus,
+            lastSummary = job.LastSummary,
+            totalRuns = job.TotalRuns,
+            nextRunAtUtc,
+            recentLogs
+        };
     }
 
     [HttpPost("leads/{id:int}/sync-crm")]

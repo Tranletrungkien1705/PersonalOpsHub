@@ -3373,4 +3373,175 @@ VALUES (1, 'Legacy Auto HN', '0109123456', 'sales@legacyautohn.vn', '2026-01-01T
             }
         }
     }
+
+    [Fact]
+    public async Task VinaGeminiOpenAiClient_FreeCascade_FailsOver429And402_AndTracksTelemetry()
+    {
+        var calls = new List<string>();
+        var handler = new StubHttpMessageHandler(req =>
+        {
+            var host = req.RequestUri?.Host ?? "";
+            calls.Add(host);
+            if (host.Contains("groq.com", StringComparison.OrdinalIgnoreCase))
+            {
+                return new HttpResponseMessage((HttpStatusCode)429)
+                {
+                    Content = new StringContent("{\"error\":\"rate limit\"}", Encoding.UTF8, "application/json")
+                };
+            }
+            if (host.Contains("generativelanguage.googleapis.com", StringComparison.OrdinalIgnoreCase))
+            {
+                return new HttpResponseMessage((HttpStatusCode)402)
+                {
+                    Content = new StringContent("{\"error\":\"quota\"}", Encoding.UTF8, "application/json")
+                };
+            }
+            if (host.Contains("openrouter.ai", StringComparison.OrdinalIgnoreCase))
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(
+                        "{\"choices\":[{\"message\":{\"content\":\"Xin chào từ OpenRouter Free\"}}],\"usage\":{\"prompt_tokens\":12,\"completion_tokens\":8,\"total_tokens\":20}}",
+                        Encoding.UTF8,
+                        "application/json")
+                };
+            }
+            return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+        });
+
+        using var http = new HttpClient(handler);
+        var prevGroq = Environment.GetEnvironmentVariable("GROQ_API_KEY");
+        var prevGem = Environment.GetEnvironmentVariable("GEMINI_API_KEY");
+        var prevOr = Environment.GetEnvironmentVariable("OPENROUTER_API_KEY");
+        try
+        {
+            VinaCore.Core.Copilot.VinaGeminiOpenAiClient.ConfigureRuntime("auto", new Dictionary<string, VinaCore.Core.Copilot.FreeProviderRuntimeEntry>
+            {
+                ["cloudflare"] = new() { Enabled = false, Priority = 1 },
+                ["groq"] = new() { Enabled = true, Priority = 2, ApiKey = "gsk_test_1234567890abcd" },
+                ["gemini"] = new() { Enabled = true, Priority = 3, ApiKey = "AIzaTestKey1234567890" },
+                ["openrouter"] = new() { Enabled = true, Priority = 4, ApiKey = "sk-or-v1-test99998888" }
+            });
+
+            var client = new VinaCore.Core.Copilot.VinaGeminiOpenAiClient(http, new VinaCore.Core.Copilot.VinaCopilotOptions
+            {
+                SystemCode = "PersonalOpsHub"
+            });
+
+            var ping = await client.TestProviderAsync("auto", "Ping test");
+            Assert.True(ping.Ok);
+            Assert.Equal("openrouter", ping.ProviderUsed);
+            Assert.Equal(20, ping.TotalTokens);
+            Assert.Contains("OpenRouter Free", ping.ReplyPreview);
+            Assert.Contains("api.groq.com", calls);
+            Assert.Contains("generativelanguage.googleapis.com", calls);
+            Assert.Contains("openrouter.ai", calls);
+
+            var snap = client.GetProviderCascadeSnapshot();
+            var groq = snap.Providers.First(p => p.ProviderId == "groq");
+            Assert.True(groq.IsInCooldown);
+            Assert.Equal("gsk_...abcd", groq.MaskedKey);
+            var orProv = snap.Providers.First(p => p.ProviderId == "openrouter");
+            Assert.True(orProv.TotalTokens >= 20);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("GROQ_API_KEY", prevGroq);
+            Environment.SetEnvironmentVariable("GEMINI_API_KEY", prevGem);
+            Environment.SetEnvironmentVariable("OPENROUTER_API_KEY", prevOr);
+            VinaCore.Core.Copilot.VinaGeminiOpenAiClient.ClearRuntimeProviderKey("groq");
+            VinaCore.Core.Copilot.VinaGeminiOpenAiClient.ClearRuntimeProviderKey("gemini");
+            VinaCore.Core.Copilot.VinaGeminiOpenAiClient.ClearRuntimeProviderKey("openrouter");
+            VinaCore.Core.Copilot.VinaGeminiOpenAiClient.ConfigureRuntime(null, new Dictionary<string, VinaCore.Core.Copilot.FreeProviderRuntimeEntry>
+            {
+                ["cloudflare"] = new() { Enabled = true, Priority = 1 }
+            });
+        }
+    }
+
+    [Fact]
+    public async Task AiFreeRouter_And_LeadFinder_SendAll_And_AutoSchedule_WorkEndToEnd()
+    {
+        var testDbPath = Path.Combine(Path.GetTempPath(), $"personalops_router_sched_{Guid.NewGuid():N}.db");
+        try
+        {
+            await using var factory = CreateTestFactory(testDbPath);
+            using var admin = await CreateAuthenticatedClientAsync(factory);
+
+            // 1. AI Free Router GET status + POST config masks BYOK key (never leaks raw key)
+            var statusInit = await admin.GetFromJsonAsync<JsonElement>("/api/v1/ai-free-router/status");
+            Assert.Equal(6, statusInit.GetProperty("providers").GetArrayLength());
+
+            var saveRouterResp = await admin.PostAsJsonAsync("/api/v1/ai-free-router/config", new
+            {
+                mode = "auto",
+                providers = new[]
+                {
+                    new { providerId = "groq", enabled = true, priority = 1, model = "llama-3.3-70b-versatile", apiKey = "gsk_demo_secret_key_9876", clearKey = false }
+                }
+            });
+            Assert.Equal(HttpStatusCode.OK, saveRouterResp.StatusCode);
+            var savedRouterText = await saveRouterResp.Content.ReadAsStringAsync();
+            Assert.DoesNotContain("gsk_demo_secret_key_9876", savedRouterText);
+            Assert.Contains("gsk_...9876", savedRouterText);
+
+            // Clear runtime key cleanly after asserting persistence
+            var clearResp = await admin.PostAsJsonAsync("/api/v1/ai-free-router/config", new
+            {
+                mode = "auto",
+                providers = new[]
+                {
+                    new { providerId = "groq", enabled = true, priority = 2, model = "llama-3.3-70b-versatile", apiKey = (string?)null, clearKey = true }
+                }
+            });
+            Assert.Equal(HttpStatusCode.OK, clearResp.StatusCode);
+
+            // 2. LeadFinder Auto-Schedule GET + PUT + Run-Now
+            var schedInit = await admin.GetFromJsonAsync<JsonElement>("/api/v1/lead-finder/auto-schedule");
+            Assert.Equal("JOB_B2B_LEAD_AUTO_EMAIL", schedInit.GetProperty("jobCode").GetString());
+            Assert.False(schedInit.GetProperty("isEnabled").GetBoolean());
+
+            var schedSaveResp = await admin.PutAsJsonAsync("/api/v1/lead-finder/auto-schedule", new
+            {
+                isEnabled = true,
+                intervalMinutes = 60,
+                maxPerRun = 3,
+                onlyUncontacted = true,
+                tierFilter = "Tất cả",
+                industryFilter = "Tất cả",
+                overrideAppCode = "AUTO",
+                channel = "BrevoEmail",
+                customNote = "Auto test note"
+            });
+            Assert.Equal(HttpStatusCode.OK, schedSaveResp.StatusCode);
+            var schedSavedJson = await schedSaveResp.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.True(schedSavedJson.GetProperty("schedule").GetProperty("isEnabled").GetBoolean());
+            Assert.Equal(60, schedSavedJson.GetProperty("schedule").GetProperty("intervalMinutes").GetInt32());
+
+            var runNowResp = await admin.PostAsJsonAsync("/api/v1/lead-finder/auto-schedule/run-now", new { });
+            Assert.Equal(HttpStatusCode.OK, runNowResp.StatusCode);
+            var runNowJson = await runNowResp.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("Success", runNowJson.GetProperty("execution").GetProperty("status").GetString());
+            Assert.True(runNowJson.GetProperty("execution").GetProperty("itemsProcessed").GetInt32() >= 1);
+
+            // 3. LeadFinder Send-All with filter + excludeAlreadyContacted
+            var sendAllResp = await admin.PostAsJsonAsync("/api/v1/lead-finder/outreach/send-all", new
+            {
+                filterTier = "Warm",
+                excludeAlreadyContacted = true,
+                maxBatch = 5,
+                channel = "BrevoEmail",
+                customNote = "Send-All batch test"
+            });
+            Assert.Equal(HttpStatusCode.OK, sendAllResp.StatusCode);
+            var sendAllJson = await sendAllResp.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.True(sendAllJson.GetProperty("matchedTotal").GetInt32() >= 1);
+            Assert.True(sendAllJson.GetProperty("total").GetInt32() <= 5);
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (File.Exists(testDbPath)) File.Delete(testDbPath);
+        }
+    }
 }

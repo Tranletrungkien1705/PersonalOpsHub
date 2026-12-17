@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import Icon from '../components/Icons';
+import AiFreeTokenRouterPanel from '../components/AiFreeTokenRouterPanel';
 import { api, fmtDate } from '../api/client';
 import { safeHttpUrl } from '../utils/safety';
 import { useVinaPageExport } from '../vinacore-ui';
@@ -119,13 +120,15 @@ export default function UtilitiesPage({ subView, notify }) {
                 <span>Kho API &amp; Dịch vụ Miễn phí $0/tháng ({apis.length})</span>
               </h1>
               <p className="view-subtitle">
-                Danh mục tài nguyên miễn phí (Bản đồ, Việc làm, Vĩ mô, CloudAMQP, Cloudflare, Brevo/Resend, Neon). Copy nhanh endpoint hoặc mở tài liệu.
+                Cấu hình bộ định tuyến Token AI Miễn phí đa nhà cung cấp + danh mục tài nguyên miễn phí (Bản đồ, Việc làm, Vĩ mô, CloudAMQP, Cloudflare, Brevo/Resend, Neon).
               </p>
             </div>
             <div className="row">
               <span className="badge success">Curated Free-Tier Stack</span>
             </div>
           </div>
+
+          <AiFreeTokenRouterPanel notify={notify} />
 
           <div className="card">
             <div className="pill-tabs" role="tablist" aria-label="Nhóm API miễn phí">

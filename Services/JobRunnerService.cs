@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 using PersonalOpsHub.Data;
 using PersonalOpsHub.Interfaces;
 using PersonalOpsHub.Models;
@@ -21,19 +22,22 @@ public class JobRunnerService : IJobRunnerService
     private readonly IEmailCampaignService _emailCampaignService;
     private readonly IUrlSafetyValidator _urlSafetyValidator;
     private readonly ILogger<JobRunnerService> _logger;
+    private readonly B2bLeadFinderService _b2bLeadFinderService;
 
     public JobRunnerService(
         AppDbContext db,
         IHttpClientFactory httpClientFactory,
         IEmailCampaignService emailCampaignService,
         IUrlSafetyValidator urlSafetyValidator,
-        ILogger<JobRunnerService> logger)
+        ILogger<JobRunnerService> logger,
+        B2bLeadFinderService? b2bLeadFinderService = null)
     {
         _db = db;
         _httpClientFactory = httpClientFactory;
         _emailCampaignService = emailCampaignService;
         _urlSafetyValidator = urlSafetyValidator;
         _logger = logger;
+        _b2bLeadFinderService = b2bLeadFinderService ?? new B2bLeadFinderService(httpClientFactory, NullLogger<B2bLeadFinderService>.Instance);
     }
 
     public async Task<JobExecutionLog> RunJobAsync(int jobId, string trigger = "Thủ công", CancellationToken ct = default)
@@ -94,6 +98,16 @@ public class JobRunnerService : IJobRunnerService
                         summary = webhookSummary;
                         status = webhookStatus;
                         detailObj = new { targetUrl = HttpReadHelper.StripQueryString(targetUrl), httpStatus = code, latencyMs = latency };
+                        break;
+                    }
+                    case B2bLeadFinderService.AutoScheduleJobType:
+                    {
+                        var (processedCount, outreachSummary, outreachStatus, outreachDetails) =
+                            await _b2bLeadFinderService.RunAutoScheduleOutreachAsync(_db, job.ConfigJson, ct);
+                        itemsProcessed = processedCount;
+                        summary = outreachSummary;
+                        status = outreachStatus;
+                        detailObj = outreachDetails;
                         break;
                     }
                     default:

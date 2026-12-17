@@ -69,6 +69,7 @@ function parseEmailStudioSubView(pathname = '') {
 function parseRadarRoute(pathname = '') {
   if (/^\/cloud-infra(?=$|\/|\?|#)/i.test(pathname)) return { tab: 'cloud-infra', sub: 'radar' };
   if (/^\/hot-webapps(?=$|\/|\?|#)/i.test(pathname)) return { tab: 'hot-webapps', sub: 'watchlist' };
+  if (/^\/free-apis(?=$|\/|\?|#)/i.test(pathname)) return { tab: 'utilities', sub: 'free-apis' };
   return null;
 }
 
@@ -449,7 +450,9 @@ function AppContent() {
             ? '/cloud-infra'
             : tabId === 'hot-webapps'
               ? '/hot-webapps'
-              : '/';
+              : tabId === 'utilities' && nextSub === 'free-apis'
+                ? '/free-apis'
+                : '/';
     if (typeof window !== 'undefined' && window.location.pathname !== nextPath) {
       window.history.pushState({}, '', nextPath);
     }
@@ -838,6 +841,7 @@ function AppContent() {
                     subView={subView}
                     onSelectSubView={(nextSub) => handleSelectTab('lead-finder', nextSub)}
                     onOpenDrip={() => handleSelectTab('b2b-drip', 'drip-enrollments')}
+                    onOpenAiFreeRouter={() => handleSelectTab('utilities', 'free-apis')}
                     notify={notify}
                     onAnyChange={() => refreshDashboard(true)}
                   />

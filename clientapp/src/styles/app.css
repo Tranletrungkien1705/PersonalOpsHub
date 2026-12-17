@@ -1221,3 +1221,65 @@ tr.b2b-row-selected td {
     font-size: 16px !important;
   }
 }
+
+/* B2B Outreach Toolbar (Send All + Auto-Schedule + Free AI Router link) */
+.b2b-outreach-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  margin-bottom: 12px;
+  border-radius: 11px;
+  background: linear-gradient(135deg, #f0fdf4 0%, #eff6ff 100%);
+  border: 1px solid #bbf7d0;
+}
+.b2b-outreach-toolbar-info {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+/* Free AI Token Multi-Provider Router (/free-apis) */
+.ai-router-card {
+  border-color: #bbf7d0;
+}
+.ai-router-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+}
+.ai-provider-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.ai-provider-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 11px;
+  border: 1px solid var(--border);
+  background: #ffffff;
+  min-width: 0;
+}
+.ai-provider-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+@media (max-width: 1120px) {
+  .ai-provider-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 768px) {
+  .ai-provider-grid {
+    grid-template-columns: 1fr;
+  }
+  .b2b-outreach-toolbar {
+    padding: 10px 11px;
+  }
+}

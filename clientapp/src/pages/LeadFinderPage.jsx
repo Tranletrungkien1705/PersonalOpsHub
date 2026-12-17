@@ -124,7 +124,7 @@ function fmtMillions(vnd) {
   return fmtMoney(num);
 }
 
-export default function LeadFinderPage({ subView = 'scanner', onSelectSubView, onOpenDrip, notify, onAnyChange }) {
+export default function LeadFinderPage({ subView = 'scanner', onSelectSubView, onOpenDrip, onOpenAiFreeRouter, notify, onAnyChange }) {
   const activeTab = ['scanner', 'leads', 'kanban', 'campaigns'].includes(subView) ? subView : 'scanner';
 
   const [summary, setSummary] = useState(null);
@@ -149,6 +149,33 @@ export default function LeadFinderPage({ subView = 'scanner', onSelectSubView, o
   const [batchCustomNote, setBatchCustomNote] = useState('');
   const [batchSending, setBatchSending] = useState(false);
   const [batchReport, setBatchReport] = useState(null);
+
+  // Send All Filtered Leads Modal state
+  const [sendAllModalOpen, setSendAllModalOpen] = useState(false);
+  const [sendAllExcludeContacted, setSendAllExcludeContacted] = useState(true);
+  const [sendAllOverrideApp, setSendAllOverrideApp] = useState('AUTO');
+  const [sendAllMaxBatch, setSendAllMaxBatch] = useState(200);
+  const [sendAllCustomNote, setSendAllCustomNote] = useState('');
+  const [sendAllSending, setSendAllSending] = useState(false);
+  const [sendAllReport, setSendAllReport] = useState(null);
+
+  // Auto-Schedule Outreach state
+  const [autoSchedule, setAutoSchedule] = useState(null);
+  const [autoScheduleModalOpen, setAutoScheduleModalOpen] = useState(false);
+  const [autoScheduleDraft, setAutoScheduleDraft] = useState({
+    isEnabled: false,
+    intervalMinutes: 1440,
+    maxPerRun: 20,
+    onlyUncontacted: true,
+    tierFilter: 'Tất cả',
+    industryFilter: 'Tất cả',
+    overrideAppCode: 'AUTO',
+    channel: 'BrevoEmail',
+    customNote: ''
+  });
+  const [autoScheduleSaving, setAutoScheduleSaving] = useState(false);
+  const [autoScheduleRunning, setAutoScheduleRunning] = useState(false);
+  const [aiRouterStatus, setAiRouterStatus] = useState(null);
 
   // Scanner state
   const [scanForm, setScanForm] = useState({
@@ -206,12 +233,14 @@ export default function LeadFinderPage({ subView = 'scanner', onSelectSubView, o
   const loadAll = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
     try {
-      const [sumRes, leadsRes, logsRes, tplRes, catalogRes] = await Promise.all([
+      const [sumRes, leadsRes, logsRes, tplRes, catalogRes, schedRes, routerRes] = await Promise.all([
         api.leadFinder.summary(),
         api.leadFinder.leads(),
         api.leadFinder.logs({ limit: 100 }),
         api.leadFinder.templates(),
-        api.leadFinder.appCatalog().catch(() => [])
+        api.leadFinder.appCatalog().catch(() => []),
+        api.leadFinder.getAutoSchedule().catch(() => null),
+        api.aiFreeRouter.status().catch(() => null)
       ]);
       setSummary(sumRes);
       const nextLeads = Array.isArray(leadsRes) ? leadsRes : [];
@@ -220,6 +249,12 @@ export default function LeadFinderPage({ subView = 'scanner', onSelectSubView, o
       setTemplatesData(tplRes);
       if (Array.isArray(catalogRes) && catalogRes.length > 0) {
         setAppCatalog(catalogRes);
+      }
+      if (schedRes) {
+        setAutoSchedule(schedRes);
+      }
+      if (routerRes) {
+        setAiRouterStatus(routerRes);
       }
       setSelectedLeadIds((prev) => {
         if (prev.size === 0) return prev;
@@ -601,6 +636,101 @@ export default function LeadFinderPage({ subView = 'scanner', onSelectSubView, o
     () => leads.filter((l) => selectedLeadIds.has(l.id)),
     [leads, selectedLeadIds]
   );
+
+  const uncontactedFilteredCount = useMemo(
+    () => filteredLeads.filter((l) => !l.lastContactedAt && l.stage !== 'won' && l.stage !== 'lost').length,
+    [filteredLeads]
+  );
+
+  function openSendAllModal() {
+    setSendAllExcludeContacted(true);
+    setSendAllOverrideApp('AUTO');
+    setSendAllMaxBatch(200);
+    setSendAllCustomNote('');
+    setSendAllReport(null);
+    setSendAllModalOpen(true);
+  }
+
+  async function handleConfirmSendAll(e) {
+    e.preventDefault();
+    if (sendAllSending) return;
+    setSendAllSending(true);
+    try {
+      const res = await api.leadFinder.sendAllOutreach({
+        filterQ: filterQ.trim() || null,
+        filterTier,
+        filterIndustry,
+        filterStage,
+        filterApp,
+        excludeAlreadyContacted: Boolean(sendAllExcludeContacted),
+        overrideAppCode: sendAllOverrideApp === 'AUTO' ? null : sendAllOverrideApp,
+        customNote: sendAllCustomNote.trim() || null,
+        channel: 'BrevoEmail',
+        maxBatch: Math.max(1, Math.min(200, Number(sendAllMaxBatch || 200)))
+      });
+      setSendAllReport(res);
+      notify?.(res.message || `Đã xử lý gửi email cho ${res.total} khách hàng.`, res.total > 0 ? 'ok' : 'err');
+      await loadAll(true);
+      onAnyChange?.();
+    } catch (err) {
+      notify?.(err?.message || 'Gửi tất cả email thất bại.', 'err');
+    } finally {
+      setSendAllSending(false);
+    }
+  }
+
+  function openAutoScheduleModal() {
+    if (autoSchedule) {
+      setAutoScheduleDraft({
+        isEnabled: Boolean(autoSchedule.isEnabled),
+        intervalMinutes: Number(autoSchedule.intervalMinutes || 1440),
+        maxPerRun: Number(autoSchedule.maxPerRun || 20),
+        onlyUncontacted: autoSchedule.onlyUncontacted !== false,
+        tierFilter: autoSchedule.tierFilter || 'Tất cả',
+        industryFilter: autoSchedule.industryFilter || 'Tất cả',
+        overrideAppCode: autoSchedule.overrideAppCode || 'AUTO',
+        channel: autoSchedule.channel || 'BrevoEmail',
+        customNote: autoSchedule.customNote || ''
+      });
+    }
+    setAutoScheduleModalOpen(true);
+  }
+
+  async function handleSaveAutoSchedule(e) {
+    e?.preventDefault();
+    if (autoScheduleSaving) return;
+    setAutoScheduleSaving(true);
+    try {
+      const res = await api.leadFinder.saveAutoSchedule({
+        ...autoScheduleDraft,
+        intervalMinutes: Number(autoScheduleDraft.intervalMinutes || 60),
+        maxPerRun: Math.max(1, Math.min(200, Number(autoScheduleDraft.maxPerRun || 20)))
+      });
+      if (res?.schedule) setAutoSchedule(res.schedule);
+      notify?.(res?.message || 'Đã lưu lịch tự động gửi mail B2B.', 'ok');
+      onAnyChange?.();
+    } catch (err) {
+      notify?.(err?.message || 'Lưu lịch tự động gửi mail thất bại.', 'err');
+    } finally {
+      setAutoScheduleSaving(false);
+    }
+  }
+
+  async function handleRunAutoScheduleNow() {
+    if (autoScheduleRunning) return;
+    setAutoScheduleRunning(true);
+    try {
+      const res = await api.leadFinder.runAutoScheduleNow();
+      if (res?.schedule) setAutoSchedule(res.schedule);
+      notify?.(res?.message || 'Đã chạy thử lịch gửi mail tự động.', 'ok');
+      await loadAll(true);
+      onAnyChange?.();
+    } catch (err) {
+      notify?.(err?.message || 'Chạy thử lịch tự động thất bại.', 'err');
+    } finally {
+      setAutoScheduleRunning(false);
+    }
+  }
 
   function openBatchOutreachModal() {
     if (selectedLeadsList.length === 0) return;
@@ -1226,6 +1356,57 @@ export default function LeadFinderPage({ subView = 'scanner', onSelectSubView, o
           </div>
 
           <div className="card">
+            <div className="b2b-outreach-toolbar" data-testid="b2b-leads-outreach-toolbar">
+              <div className="b2b-outreach-toolbar-info">
+                <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                  <strong style={{ fontSize: 13.2 }}>Tự động hóa Gửi Email Chào bán B2B</strong>
+                  <span className={`badge ${autoSchedule?.isEnabled ? 'success' : 'secondary'}`} data-testid="b2b-auto-schedule-status-badge">
+                    {autoSchedule?.isEnabled
+                      ? `Tự động: BẬT · ${autoSchedule.scheduleCron} (tối đa ${autoSchedule.maxPerRun}/lần)`
+                      : 'Tự động: TẮT'}
+                  </span>
+                </div>
+                <div className="muted" style={{ fontSize: 11.8, marginTop: 3 }}>
+                  {autoSchedule?.lastRunAt
+                    ? `Lần chạy gần nhất (${fmtDate(autoSchedule.lastRunAt)} · ${autoSchedule.lastStatus}): ${autoSchedule.lastSummary}`
+                    : (autoSchedule?.lastSummary || 'Chưa chạy tự động. Dùng "Gửi tất cả" hoặc thiết lập lịch chạy định kỳ.')}
+                </div>
+              </div>
+              <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn sm"
+                  onClick={openSendAllModal}
+                  disabled={filteredLeads.length === 0}
+                  data-testid="b2b-send-all-btn"
+                >
+                  <Icon name="send" size={14} />
+                  <span>✉ Gửi tất cả ({filteredLeads.length} khách)</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn ghost sm"
+                  onClick={openAutoScheduleModal}
+                  data-testid="b2b-auto-schedule-btn"
+                >
+                  <Icon name="clock" size={14} />
+                  <span>⏰ Lập lịch tự gửi mail</span>
+                </button>
+                {onOpenAiFreeRouter && (
+                  <button
+                    type="button"
+                    className="btn gray sm"
+                    onClick={onOpenAiFreeRouter}
+                    data-testid="b2b-open-ai-free-router-btn"
+                    title="Mở cấu hình Multi-Provider Free AI Token Router (/free-apis)"
+                  >
+                    <Icon name="zap" size={14} />
+                    <span>⚡ Token AI Free ({aiRouterStatus?.activeProvider || 'auto'})</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
             <div className="filter-bar">
               <div className="f-item" style={{ flex: 2 }}>
                 <label htmlFor="b2b-filter-q">Tìm tên công ty, MST, email, app</label>
@@ -2588,6 +2769,384 @@ export default function LeadFinderPage({ subView = 'scanner', onSelectSubView, o
                 <button type="submit" className="btn sm" disabled={leadFormBusy}>
                   {leadFormBusy ? 'Đang lưu...' : 'Lưu & Chấm điểm AI'}
                 </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ── MODAL GỬI TẤT CẢ KHÁCH HÀNG KHỚP BỘ LỌC ──────────────────────── */}
+      {sendAllModalOpen && (
+        <div
+          className="vc-modal-backdrop"
+          role="presentation"
+          onClick={() => { if (!sendAllSending) setSendAllModalOpen(false); }}
+        >
+          <div
+            className="vc-modal b2b-pitch-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Xác nhận gửi tất cả email B2B"
+            data-testid="b2b-send-all-modal"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="row" style={{ justifyContent: 'space-between', marginBottom: 10 }}>
+              <div style={{ minWidth: 0 }}>
+                <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800 }}>
+                  ✉ Gửi tất cả ({filteredLeads.length} khách khớp bộ lọc)
+                </h3>
+                <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
+                  Mỗi doanh nghiệp nhận 1 email cá nhân hóa giới thiệu đúng 1 app VinaCore kèm link demo Vercel &amp; chân trang NĐ 13/2023.
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn gray xs"
+                disabled={sendAllSending}
+                onClick={() => setSendAllModalOpen(false)}
+                aria-label="Đóng cửa sổ gửi tất cả"
+              >
+                <Icon name="x" size={14} />
+              </button>
+            </div>
+
+            {sendAllReport ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div className="b2b-app-summary-strip" data-testid="b2b-send-all-report">
+                  <strong>
+                    Đã xử lý {sendAllReport.total}/{sendAllReport.matchedTotal} khách · Bỏ qua: {sendAllReport.skippedCount} · Gửi thật: {sendAllReport.sent} · Mô phỏng: {sendAllReport.simulated} · Lỗi: {sendAllReport.failed}
+                  </strong>
+                </div>
+                {sendAllReport.results?.length > 0 && (
+                  <div className="b2b-batch-list">
+                    {sendAllReport.results.map((item) => {
+                      const st = STATUS_META[item.status] || { label: item.status, cls: 'secondary' };
+                      return (
+                        <div key={item.leadId} className="b2b-batch-item">
+                          <div className="b2b-batch-item-info">
+                            <div style={{ fontWeight: 700, fontSize: 13 }}>{item.companyName}</div>
+                            <div className="muted" style={{ fontSize: 11.5 }}>
+                              {item.recipientEmail || 'Chưa có email'} · <span className="mono">{item.externalRef || item.error || '—'}</span>
+                            </div>
+                          </div>
+                          <div className="b2b-batch-item-controls">
+                            <span className="b2b-app-chip">{item.appCode}</span>
+                            <span className={`badge ${st.cls}`}>{st.label}</span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+                <div className="row" style={{ justifyContent: 'flex-end' }}>
+                  <button type="button" className="btn sm" onClick={() => setSendAllModalOpen(false)}>Xong</button>
+                </div>
+              </div>
+            ) : (
+              <form onSubmit={handleConfirmSendAll} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div className="b2b-app-summary-strip">
+                  <div>
+                    <div style={{ fontWeight: 700, fontSize: 13 }}>
+                      Bộ lọc hiện tại: {filteredLeads.length} khách (trong đó {uncontactedFilteredCount} khách chưa liên hệ)
+                    </div>
+                    <div className="muted" style={{ fontSize: 11.5, marginTop: 2 }}>
+                      Hạng: {filterTier} · Ngành: {filterIndustry} · Giai đoạn: {filterStage} · App: {filterApp}
+                      {filterQ.trim() ? ` · Từ khóa: "${filterQ.trim()}"` : ''}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="row" style={{ gap: 8 }}>
+                  <input
+                    id="b2b-sendall-exclude"
+                    type="checkbox"
+                    className="b2b-checkbox"
+                    checked={sendAllExcludeContacted}
+                    onChange={(e) => setSendAllExcludeContacted(e.target.checked)}
+                    disabled={sendAllSending}
+                  />
+                  <label htmlFor="b2b-sendall-exclude" style={{ margin: 0, cursor: 'pointer', fontWeight: 600 }}>
+                    Chỉ gửi khách chưa liên hệ ({uncontactedFilteredCount} khách đủ điều kiện)
+                  </label>
+                </div>
+
+                <div className="angle-grid-2">
+                  <div>
+                    <label htmlFor="b2b-sendall-app">Chế độ chỉ định App</label>
+                    <select
+                      id="b2b-sendall-app"
+                      value={sendAllOverrideApp}
+                      onChange={(e) => setSendAllOverrideApp(e.target.value)}
+                      disabled={sendAllSending}
+                    >
+                      <option value="AUTO">AI tự chọn 1 app khớp nhất cho từng DN (Khuyên dùng)</option>
+                      {catalogOptions.map((opt) => (
+                        <option key={opt.appCode} value={opt.appCode}>Ghi đè tất cả: {opt.appCode}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="b2b-sendall-max">Giới hạn tối đa mỗi đợt</label>
+                    <select
+                      id="b2b-sendall-max"
+                      value={sendAllMaxBatch}
+                      onChange={(e) => setSendAllMaxBatch(Number(e.target.value))}
+                      disabled={sendAllSending}
+                    >
+                      <option value={20}>Tối đa 20 khách / đợt</option>
+                      <option value={50}>Tối đa 50 khách / đợt</option>
+                      <option value={100}>Tối đa 100 khách / đợt</option>
+                      <option value={200}>Tối đa 200 khách / đợt (An toàn tối đa)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label htmlFor="b2b-sendall-note">Ghi chú ưu đãi đính kèm (tùy chọn · 1 dòng)</label>
+                  <input
+                    id="b2b-sendall-note"
+                    type="text"
+                    value={sendAllCustomNote}
+                    onChange={(e) => setSendAllCustomNote(e.target.value)}
+                    placeholder="VD: Miễn phí thiết lập dữ liệu mẫu 14 ngày trong tháng này"
+                    disabled={sendAllSending}
+                  />
+                </div>
+
+                <div className="b2b-nd13-box">
+                  Hệ thống tự động đính kèm chân trang hủy đăng ký chuẩn <strong>NĐ 13/2023/NĐ-CP</strong>, ghi nhận <code>B2bOutreachLog</code> và chuyển trạng thái <em>Mới quét → Đã tiếp cận</em>.
+                </div>
+
+                <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
+                  <button type="button" className="btn gray sm" disabled={sendAllSending} onClick={() => setSendAllModalOpen(false)}>
+                    Hủy
+                  </button>
+                  <button
+                    type="submit"
+                    className="btn sm"
+                    disabled={sendAllSending || (sendAllExcludeContacted ? uncontactedFilteredCount === 0 : filteredLeads.length === 0)}
+                    data-testid="b2b-send-all-confirm-btn"
+                  >
+                    <Icon name="send" size={14} />
+                    <span>
+                      {sendAllSending
+                        ? 'Đang gửi hàng loạt...'
+                        : `Xác nhận gửi (${Math.min(sendAllMaxBatch, sendAllExcludeContacted ? uncontactedFilteredCount : filteredLeads.length)} khách)`}
+                    </span>
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ── MODAL LẬP LỊCH TỰ ĐỘNG GỬI MAIL B2B ───────────────────────────── */}
+      {autoScheduleModalOpen && (
+        <div
+          className="vc-modal-backdrop"
+          role="presentation"
+          onClick={() => { if (!autoScheduleSaving && !autoScheduleRunning) setAutoScheduleModalOpen(false); }}
+        >
+          <div
+            className="vc-modal b2b-pitch-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Lập lịch tự động gửi email B2B"
+            data-testid="b2b-auto-schedule-modal"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="row" style={{ justifyContent: 'space-between', marginBottom: 10 }}>
+              <div style={{ minWidth: 0 }}>
+                <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800 }}>
+                  ⏰ Lập lịch Tự động Gửi Email B2B
+                </h3>
+                <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
+                  Dịch vụ nền tự động lọc khách hàng đủ điều kiện, cá nhân hóa 1 app phù hợp và gửi định kỳ qua Brevo.
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn gray xs"
+                disabled={autoScheduleSaving || autoScheduleRunning}
+                onClick={() => setAutoScheduleModalOpen(false)}
+                aria-label="Đóng cửa sổ lập lịch"
+              >
+                <Icon name="x" size={14} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveAutoSchedule} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div className="b2b-app-summary-strip">
+                <div className="row" style={{ gap: 8 }}>
+                  <input
+                    id="b2b-sched-enabled"
+                    type="checkbox"
+                    className="b2b-checkbox"
+                    checked={autoScheduleDraft.isEnabled}
+                    onChange={(e) => setAutoScheduleDraft((p) => ({ ...p, isEnabled: e.target.checked }))}
+                    data-testid="b2b-auto-schedule-enable-checkbox"
+                  />
+                  <label htmlFor="b2b-sched-enabled" style={{ margin: 0, fontWeight: 800, cursor: 'pointer' }}>
+                    {autoScheduleDraft.isEnabled ? 'Đang BẬT tự động gửi mail theo lịch' : 'Đang TẮT (chỉ chạy khi bấm Chạy thử ngay)'}
+                  </label>
+                </div>
+                <span className="badge info tnum">Tổng số lần đã chạy: {autoSchedule?.totalRuns ?? 0}</span>
+              </div>
+
+              <div className="angle-grid-2">
+                <div>
+                  <label htmlFor="b2b-sched-interval">Chu kỳ gửi tự động</label>
+                  <select
+                    id="b2b-sched-interval"
+                    value={autoScheduleDraft.intervalMinutes}
+                    onChange={(e) => setAutoScheduleDraft((p) => ({ ...p, intervalMinutes: Number(e.target.value) }))}
+                    data-testid="b2b-auto-schedule-interval-select"
+                  >
+                    <option value={15}>Mỗi 15 phút</option>
+                    <option value={60}>Mỗi 1 giờ</option>
+                    <option value={360}>Mỗi 6 giờ</option>
+                    <option value={720}>Mỗi 12 giờ</option>
+                    <option value={1440}>Hàng ngày (24 giờ)</option>
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="b2b-sched-max">Số khách tối đa / lần chạy</label>
+                  <input
+                    id="b2b-sched-max"
+                    type="number"
+                    min={1}
+                    max={200}
+                    value={autoScheduleDraft.maxPerRun}
+                    onChange={(e) => setAutoScheduleDraft((p) => ({ ...p, maxPerRun: Number(e.target.value || 20) }))}
+                    data-testid="b2b-auto-schedule-max-input"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="b2b-sched-tier">Lọc theo Hạng tiềm năng</label>
+                  <select
+                    id="b2b-sched-tier"
+                    value={autoScheduleDraft.tierFilter}
+                    onChange={(e) => setAutoScheduleDraft((p) => ({ ...p, tierFilter: e.target.value }))}
+                  >
+                    <option value="Tất cả">Tất cả hạng</option>
+                    <option value="Hot">Chỉ khách Nóng (Hot)</option>
+                    <option value="Warm">Chỉ khách Ấm (Warm)</option>
+                    <option value="Cold">Chỉ khách Lạnh (Cold)</option>
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="b2b-sched-industry">Lọc theo Ngành nghề</label>
+                  <select
+                    id="b2b-sched-industry"
+                    value={autoScheduleDraft.industryFilter}
+                    onChange={(e) => setAutoScheduleDraft((p) => ({ ...p, industryFilter: e.target.value }))}
+                  >
+                    <option value="Tất cả">Tất cả 6 ngành B2B</option>
+                    {INDUSTRIES.map((ind) => (
+                      <option key={ind} value={ind}>{ind}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="angle-grid-2">
+                <div>
+                  <label htmlFor="b2b-sched-app">Chỉ định App trong email</label>
+                  <select
+                    id="b2b-sched-app"
+                    value={autoScheduleDraft.overrideAppCode}
+                    onChange={(e) => setAutoScheduleDraft((p) => ({ ...p, overrideAppCode: e.target.value }))}
+                  >
+                    <option value="AUTO">Theo 1 app AI gợi ý cho từng DN</option>
+                    {catalogOptions.map((opt) => (
+                      <option key={opt.appCode} value={opt.appCode}>Ghi đè: {opt.appCode}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="b2b-sched-note">Ghi chú ngắn (tùy chọn)</label>
+                  <input
+                    id="b2b-sched-note"
+                    type="text"
+                    value={autoScheduleDraft.customNote}
+                    onChange={(e) => setAutoScheduleDraft((p) => ({ ...p, customNote: e.target.value }))}
+                    placeholder="VD: Gửi kèm link dùng thử 14 ngày"
+                  />
+                </div>
+              </div>
+
+              <div className="row" style={{ gap: 8 }}>
+                <input
+                  id="b2b-sched-uncontacted"
+                  type="checkbox"
+                  className="b2b-checkbox"
+                  checked={autoScheduleDraft.onlyUncontacted}
+                  onChange={(e) => setAutoScheduleDraft((p) => ({ ...p, onlyUncontacted: e.target.checked }))}
+                />
+                <label htmlFor="b2b-sched-uncontacted" style={{ margin: 0, cursor: 'pointer', fontWeight: 600 }}>
+                  Chỉ gửi khách chưa gửi trước đó (tránh gửi lặp)
+                </label>
+              </div>
+
+              {autoSchedule && (
+                <div className="b2b-nd13-box">
+                  <div>
+                    <strong>Trạng thái lần chạy gần nhất:</strong>{' '}
+                    <span className="badge info">{autoSchedule.lastStatus}</span>{' '}
+                    {autoSchedule.lastRunAt ? `lúc ${fmtDate(autoSchedule.lastRunAt)}` : 'Chưa từng chạy'}
+                  </div>
+                  <div style={{ marginTop: 4 }}>{autoSchedule.lastSummary}</div>
+                  {autoSchedule.nextRunAtUtc && autoSchedule.isEnabled && (
+                    <div className="muted" style={{ marginTop: 3, fontSize: 11.5 }}>
+                      Dự kiến lần chạy tiếp theo: {fmtDate(autoSchedule.nextRunAtUtc)}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginTop: 4 }}>
+                <div className="row" style={{ gap: 8 }}>
+                  <button
+                    type="button"
+                    className="btn ghost sm"
+                    disabled={autoScheduleRunning || autoScheduleSaving}
+                    onClick={handleRunAutoScheduleNow}
+                    data-testid="b2b-auto-schedule-run-now-btn"
+                  >
+                    <Icon name="play" size={14} />
+                    <span>{autoScheduleRunning ? 'Đang chạy thử...' : 'Chạy thử ngay'}</span>
+                  </button>
+                  {onOpenAiFreeRouter && (
+                    <button
+                      type="button"
+                      className="btn gray sm"
+                      onClick={() => { setAutoScheduleModalOpen(false); onOpenAiFreeRouter(); }}
+                    >
+                      <Icon name="zap" size={14} />
+                      <span>Cấu hình Token AI Free</span>
+                    </button>
+                  )}
+                </div>
+                <div className="row" style={{ gap: 8 }}>
+                  <button
+                    type="button"
+                    className="btn gray sm"
+                    disabled={autoScheduleSaving || autoScheduleRunning}
+                    onClick={() => setAutoScheduleModalOpen(false)}
+                  >
+                    Đóng
+                  </button>
+                  <button
+                    type="submit"
+                    className="btn sm"
+                    disabled={autoScheduleSaving || autoScheduleRunning}
+                    data-testid="b2b-auto-schedule-save-btn"
+                  >
+                    <Icon name="checkCircle" size={14} />
+                    <span>{autoScheduleSaving ? 'Đang lưu...' : 'Lưu lịch tự động'}</span>
+                  </button>
+                </div>
               </div>
             </form>
           </div>
