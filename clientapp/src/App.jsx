@@ -13,6 +13,7 @@ import SuppliersSourcingPage from './pages/SuppliersSourcingPage';
 import UtilitiesPage from './pages/UtilitiesPage';
 import FinancePipelinePage from './pages/FinancePipelinePage';
 import LeadFinderPage from './pages/LeadFinderPage';
+import B2bDripPage from './pages/B2bDripPage';
 import CloudInfraPage from './pages/CloudInfraPage';
 import HotWebAppsPage from './pages/HotWebAppsPage';
 import { WorkflowDetailPage, FinanceDealDetailPage } from './pages/OpsDetailPages';
@@ -38,6 +39,7 @@ const EXPORT_SUBVIEWS = new Set([
   'job-radar', 'email-campaigns', 'contacts-templates',
   'orders', 'wf-logs', 'sku-profit', 'studio',
   'leads', 'campaigns',
+  'drip-enrollments', 'drip-sequences',
   'radar', 'watchlist'
 ]);
 const TT78_SUBVIEWS = new Set(['pnl-ledger', 'orders']);
@@ -48,6 +50,13 @@ function parseLeadFinderSubView(pathname = '') {
   if (!m) return null;
   const sub = (m[1] || 'scanner').toLowerCase();
   return ['scanner', 'leads', 'kanban', 'campaigns'].includes(sub) ? sub : 'scanner';
+}
+
+function parseB2bDripSubView(pathname = '') {
+  const m = /^\/b2b-drip(?:\/([^/?#]+))?/i.exec(pathname);
+  if (!m) return null;
+  const sub = (m[1] || 'enrollments').toLowerCase();
+  return sub === 'sequences' || sub === 'drip-sequences' ? 'drip-sequences' : 'drip-enrollments';
 }
 
 function parseRadarRoute(pathname = '') {
@@ -72,6 +81,7 @@ function AppContent() {
     const pathname = typeof window !== 'undefined' ? window.location.pathname : '';
     const radar = parseRadarRoute(pathname);
     if (radar) return radar.tab;
+    if (parseB2bDripSubView(pathname)) return 'b2b-drip';
     if (parseLeadFinderSubView(pathname)) return 'lead-finder';
     const r = parseDetailRoute(pathname);
     if (r?.kind === 'workflow') return 'workflows';
@@ -82,6 +92,8 @@ function AppContent() {
     const pathname = typeof window !== 'undefined' ? window.location.pathname : '';
     const radar = parseRadarRoute(pathname);
     if (radar) return radar.sub;
+    const dripSub = parseB2bDripSubView(pathname);
+    if (dripSub) return dripSub;
     const lfSub = parseLeadFinderSubView(pathname);
     if (lfSub) return lfSub;
     const r = parseDetailRoute(pathname);
@@ -267,6 +279,13 @@ function AppContent() {
         setSubView(lfSub);
         return;
       }
+      const dripSub = parseB2bDripSubView(window.location.pathname);
+      if (dripSub) {
+        setDetailRoute(null);
+        setActiveTab('b2b-drip');
+        setSubView(dripSub);
+        return;
+      }
       const next = parseDetailRoute(window.location.pathname);
       setDetailRoute(next);
       if (next?.kind === 'workflow') {
@@ -303,6 +322,13 @@ function AppContent() {
         { id: 'leads', label: 'Danh sách Khách hàng Tiềm năng', iconName: 'users', count: kpis.b2bLeadsCount },
         { id: 'kanban', label: 'Phễu Bán phần mềm (Kanban)', iconName: 'layers' },
         { id: 'campaigns', label: 'Chiến dịch & Nhật ký Tiếp cận', iconName: 'mail', count: kpis.b2bOutreachCount }
+      ]
+    },
+    'b2b-drip': {
+      title: 'Chuỗi Email B2B · 1-App Drip',
+      items: [
+        { id: 'drip-enrollments', label: 'Khách hàng đang nuôi dưỡng (Open/Click/Reply)', iconName: 'users' },
+        { id: 'drip-sequences', label: 'Kịch bản Chuỗi Nhỏ giọt theo từng App', iconName: 'mail' }
       ]
     },
     finance: {
@@ -395,11 +421,13 @@ function AppContent() {
     const nextSub = targetSub || defaultSub;
     const nextPath = tabId === 'lead-finder'
       ? (nextSub === 'scanner' ? '/lead-finder' : `/lead-finder/${nextSub}`)
-      : tabId === 'cloud-infra'
-        ? '/cloud-infra'
-        : tabId === 'hot-webapps'
-          ? '/hot-webapps'
-          : '/';
+      : tabId === 'b2b-drip'
+        ? (nextSub === 'drip-sequences' ? '/b2b-drip/sequences' : '/b2b-drip')
+        : tabId === 'cloud-infra'
+          ? '/cloud-infra'
+          : tabId === 'hot-webapps'
+            ? '/hot-webapps'
+            : '/';
     if (typeof window !== 'undefined' && window.location.pathname !== nextPath) {
       window.history.pushState({}, '', nextPath);
     }
@@ -465,6 +493,8 @@ function AppContent() {
       { id: 'cmd-b2b-leads', label: 'Danh sách Khách hàng Tiềm năng B2B', hint: 'Săn khách B2B', iconName: 'users', action: () => handleSelectTab('lead-finder', 'leads') },
       { id: 'cmd-b2b-kanban', label: 'Phễu Bán phần mềm VinaCore (Kanban)', hint: 'Săn khách B2B', iconName: 'layers', action: () => handleSelectTab('lead-finder', 'kanban') },
       { id: 'cmd-b2b-camp', label: 'Chiến dịch Email Brevo & Nhật ký CRM', hint: 'Săn khách B2B', iconName: 'mail', action: () => handleSelectTab('lead-finder', 'campaigns') },
+      { id: 'cmd-b2b-drip-enrollments', label: 'Chuỗi Email B2B · Khách hàng đang nuôi dưỡng (/b2b-drip)', hint: 'Chuỗi Email B2B', iconName: 'mail', action: () => handleSelectTab('b2b-drip', 'drip-enrollments') },
+      { id: 'cmd-b2b-drip-sequences', label: 'Chuỗi Email B2B · Kịch bản 1-App (Ngày 0/+3/+7)', hint: 'Chuỗi Email B2B', iconName: 'layers', action: () => handleSelectTab('b2b-drip', 'drip-sequences') },
       { id: 'cmd-cashflow', label: 'Thu Chi Đa nguồn & Runway BI', hint: 'Tài chính & Pipeline', iconName: 'wallet', action: () => handleSelectTab('finance', 'cashflow-bi') },
       { id: 'cmd-pipeline', label: 'Pipeline Hợp đồng Freelance (Lead → Paid)', hint: 'Tài chính & Pipeline', iconName: 'briefcase', action: () => handleSelectTab('finance', 'contract-pipeline') },
       { id: 'cmd-alerts', label: 'Quy tắc Cảnh báo Ngưỡng & SLA Job', hint: 'Tài chính & Pipeline', iconName: 'alertTriangle', action: () => handleSelectTab('finance', 'alert-rules') },
@@ -785,6 +815,14 @@ function AppContent() {
                   <LeadFinderPage
                     subView={subView}
                     onSelectSubView={(nextSub) => handleSelectTab('lead-finder', nextSub)}
+                    notify={notify}
+                    onAnyChange={() => refreshDashboard(true)}
+                  />
+                )}
+                {isAdmin && activeTab === 'b2b-drip' && (
+                  <B2bDripPage
+                    subView={subView}
+                    onSelectSubView={(nextSub) => handleSelectTab('b2b-drip', nextSub)}
                     notify={notify}
                     onAnyChange={() => refreshDashboard(true)}
                   />

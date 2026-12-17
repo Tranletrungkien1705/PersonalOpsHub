@@ -35,6 +35,7 @@ public class ScheduledJobBackgroundService : BackgroundService
 
                 var now = DateTime.UtcNow;
                 var candidateJobs = await db.ScheduledJobs
+                    .AsNoTracking()
                     .Where(j => j.IsEnabled && j.IntervalMinutes > 0)
                     .ToListAsync(stoppingToken);
 

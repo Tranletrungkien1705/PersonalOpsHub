@@ -431,6 +431,21 @@ export const api = {
     logs: (params = {}) => request(`/api/v1/lead-finder/logs${buildQueryString(params)}`)
   },
 
+  // B2B Single-App Drip Sequences (Open/Click Tracking + Auto-Stop on Reply)
+  b2bDrip: {
+    summary: () => request('/api/v1/b2b-drip/summary'),
+    sequences: () => request('/api/v1/b2b-drip/sequences'),
+    createSequence: (body) => request('/api/v1/b2b-drip/sequences', { method: 'POST', body: JSON.stringify(body) }),
+    toggleSequence: (id) => request(`/api/v1/b2b-drip/sequences/${id}/toggle`, { method: 'PATCH' }),
+    enrollments: (params = {}) => request(`/api/v1/b2b-drip/enrollments${buildQueryString(params)}`),
+    enrollmentEvents: (id) => request(`/api/v1/b2b-drip/enrollments/${id}/events`),
+    enroll: (body) => request('/api/v1/b2b-drip/enrollments', { method: 'POST', body: JSON.stringify(body) }),
+    advanceStep: (id) => request(`/api/v1/b2b-drip/enrollments/${id}/advance-step`, { method: 'POST' }),
+    markReplied: (id, body = {}) => request(`/api/v1/b2b-drip/enrollments/${id}/mark-replied`, { method: 'POST', body: JSON.stringify(body) }),
+    unsubscribe: (id, body = {}) => request(`/api/v1/b2b-drip/enrollments/${id}/unsubscribe`, { method: 'POST', body: JSON.stringify(body) }),
+    batchAdvance: (enrollmentIds) => request('/api/v1/b2b-drip/enrollments/batch-advance', { method: 'POST', body: JSON.stringify({ enrollmentIds }) })
+  },
+
   // Cloud Infrastructure Radar & RAM Cache Optimization (/cloud-infra)
   cloudInfra: {
     list: (params = {}, opts = {}) =>

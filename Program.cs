@@ -15,6 +15,7 @@ using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using PersonalOpsHub.Data;
+using PersonalOpsHub.Endpoints;
 using PersonalOpsHub.Interfaces;
 using PersonalOpsHub.Services;
 using VinaCore.Core;
@@ -415,6 +416,7 @@ app.MapVinaSsoAuthEndpoints(o =>
 });
 
 app.MapControllers();
+app.MapB2bDripSequenceEndpoints();
 app.MapVinaCopilotEndpoints("/api/v1/copilot", PersonalOpsCopilotHelper.ResolveActor);
 app.MapGet("/healthz", async (AppDbContext db, DatabaseReadyState ready, ILogger<Program> logger, CancellationToken ct) =>
 {

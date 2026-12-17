@@ -111,7 +111,7 @@ public class SourcingController : ControllerBase
                     EF.Functions.Like(x.SearchKeywordCn, pattern));
         }
 
-        var rows = await query.ToListAsync(ct);
+        var rows = await query.AsNoTracking().ToListAsync(ct);
         var evaluated = rows.Select(r => _calc.Evaluate(r, options)).ToList();
 
         if (!string.IsNullOrWhiteSpace(verdict) && verdict != "Tất cả")

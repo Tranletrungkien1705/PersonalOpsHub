@@ -165,6 +165,7 @@ public class WorkflowEngineService : IWorkflowEngineService
             if (tpl != null)
             {
                 var contacts = await _db.CustomerContacts
+                    .AsNoTracking()
                     .Where(c => c.Segment == "Giỏ hàng bỏ quên" && c.IsSubscribed)
                     .OrderBy(c => c.Id)
                     .Take(5)
@@ -218,6 +219,7 @@ public class WorkflowEngineService : IWorkflowEngineService
         if (code.Contains("STOCK"))
         {
             var lowStockSkus = await _db.EcommerceProducts
+                .AsNoTracking()
                 .Where(p => p.StockQty <= p.ReorderPoint)
                 .ToListAsync(ct);
 

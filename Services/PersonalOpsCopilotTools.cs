@@ -249,6 +249,7 @@ public sealed class ListFreelanceDealPipelineTool(IServiceScopeFactory scopeFact
         }
 
         var deals = await dealsQuery
+            .AsNoTracking()
             .OrderByDescending(d => d.UpdatedAtUtc)
             .ThenByDescending(d => d.Id)
             .Take(12)

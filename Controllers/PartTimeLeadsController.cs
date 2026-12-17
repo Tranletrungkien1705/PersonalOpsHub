@@ -42,6 +42,7 @@ public class PartTimeLeadsController : ControllerBase
         }
 
         var items = await query
+            .AsNoTracking()
             .OrderByDescending(l => l.MatchScore)
             .ThenByDescending(l => l.DiscoveredAt)
             .ToListAsync(ct);

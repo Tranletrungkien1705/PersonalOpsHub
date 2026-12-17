@@ -51,13 +51,13 @@ public class DashboardController : ControllerBase
         var activeWorkflows = await _db.EcommerceWorkflows.CountAsync(w => w.IsEnabled, ct);
         var totalWorkflowRuns = await _db.EcommerceWorkflows.SumAsync(w => w.TotalRuns, ct);
 
-        var orders = await _db.EcommerceOrders.ToListAsync(ct);
+        var orders = await _db.EcommerceOrders.AsNoTracking().ToListAsync(ct);
         var validOrders = orders.Where(o => o.Status != "Hoàn/Hủy").ToList();
         var totalRevenue = validOrders.Sum(o => o.UnitPrice * o.Quantity);
         var totalNetProfit = validOrders.Sum(o => o.NetProfit);
         var pendingOrders = orders.Count(o => o.Status == "Mới" || o.Status == "Đang đóng gói");
 
-        var products = await _db.EcommerceProducts.ToListAsync(ct);
+        var products = await _db.EcommerceProducts.AsNoTracking().ToListAsync(ct);
         var lowStockCount = products.Count(p => p.StockQty <= p.ReorderPoint);
         var avgMargin = products.Count > 0 ? Math.Round(products.Average(p => p.MarginPercent), 1) : 0m;
 
@@ -74,16 +74,19 @@ public class DashboardController : ControllerBase
             .ToList();
 
         var recentJobLogs = await _db.JobExecutionLogs
+            .AsNoTracking()
             .OrderByDescending(x => x.StartedAt)
             .Take(6)
             .ToListAsync(ct);
 
         var recentWorkflowLogs = await _db.WorkflowRunLogs
+            .AsNoTracking()
             .OrderByDescending(x => x.StartedAt)
             .Take(6)
             .ToListAsync(ct);
 
         var topLeads = await _db.PartTimeJobLeads
+            .AsNoTracking()
             .Where(l => l.Status != "Bỏ qua")
             .OrderByDescending(l => l.MatchScore)
             .ThenByDescending(l => l.DiscoveredAt)
@@ -91,23 +94,27 @@ public class DashboardController : ControllerBase
             .ToListAsync(ct);
 
         var macroSnapshots = await _db.MacroSnapshots
+            .AsNoTracking()
             .OrderByDescending(m => m.CapturedAt)
             .Take(4)
             .ToListAsync(ct);
 
         var pinnedNotes = await _db.QuickNotes
+            .AsNoTracking()
             .OrderByDescending(n => n.IsPinned)
             .ThenByDescending(n => n.UpdatedAt)
             .Take(4)
             .ToListAsync(ct);
 
         var jobsQuickListRaw = await _db.ScheduledJobs
+            .AsNoTracking()
             .OrderByDescending(j => j.IsEnabled)
             .ThenBy(j => j.Id)
             .ToListAsync(ct);
         var jobsQuickList = jobsQuickListRaw.Select(ConfigJsonRedactor.ToSafeJobDto).ToList();
 
         var workflowsQuickList = await _db.EcommerceWorkflows
+            .AsNoTracking()
             .OrderBy(w => w.Id)
             .ToListAsync(ct);
 

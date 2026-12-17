@@ -34,7 +34,7 @@ public class WorkflowsController : ControllerBase
                 : query.Where(w => EF.Functions.Like(w.Name, pattern) || EF.Functions.Like(w.Channel, pattern) || EF.Functions.Like(w.Code, pattern));
         }
 
-        var items = await query.OrderBy(w => w.Id).ToListAsync(ct);
+        var items = await query.AsNoTracking().OrderBy(w => w.Id).ToListAsync(ct);
         return Ok(items);
     }
 
@@ -48,6 +48,7 @@ public class WorkflowsController : ControllerBase
         }
 
         var items = await query
+            .AsNoTracking()
             .OrderByDescending(l => l.StartedAt)
             .Take(Math.Clamp(limit, 1, 100))
             .ToListAsync(ct);

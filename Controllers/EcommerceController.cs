@@ -40,7 +40,7 @@ public class EcommerceController : ControllerBase
                 : query.Where(p => EF.Functions.Like(p.Name, pattern) || EF.Functions.Like(p.Sku, pattern) || EF.Functions.Like(p.Category, pattern));
         }
 
-        var items = (await query.ToListAsync(ct)).OrderByDescending(p => p.NetProfit).ToList();
+        var items = (await query.AsNoTracking().ToListAsync(ct)).OrderByDescending(p => p.NetProfit).ToList();
         return Ok(items);
     }
 
@@ -132,7 +132,7 @@ public class EcommerceController : ControllerBase
                 : query.Where(o => EF.Functions.Like(o.OrderCode, pattern) || EF.Functions.Like(o.CustomerName, pattern) || EF.Functions.Like(o.ProductSku, pattern));
         }
 
-        var items = await query.OrderByDescending(o => o.CreatedAt).ToListAsync(ct);
+        var items = await query.AsNoTracking().OrderByDescending(o => o.CreatedAt).ToListAsync(ct);
         return Ok(items);
     }
 

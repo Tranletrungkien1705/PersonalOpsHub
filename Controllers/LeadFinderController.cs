@@ -228,6 +228,7 @@ public class LeadFinderController : ControllerBase
         }
 
         var rows = await query
+            .AsNoTracking()
             .OrderByDescending(x => x.AiScore)
             .ThenByDescending(x => x.UpdatedAt)
             .ToListAsync(ct);
@@ -521,6 +522,7 @@ public class LeadFinderController : ControllerBase
         }
 
         var logs = await query
+            .AsNoTracking()
             .OrderByDescending(x => x.CreatedAt)
             .Take(safeLimit)
             .ToListAsync(ct);

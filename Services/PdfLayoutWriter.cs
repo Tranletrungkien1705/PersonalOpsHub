@@ -141,9 +141,10 @@ public sealed class PdfLayoutWriter : IDisposable
                 // and throws InvalidOperationException on subsequent assignment. Assign directly inside try/catch.
                 GlobalFontSettings.FontResolver = new PersonalOpsPdfFontResolver();
             }
-            catch (InvalidOperationException)
+            catch (InvalidOperationException ex)
             {
                 // Keep existing locked font resolver.
+                Console.Error.WriteLine($"[PdfLayoutWriter] GlobalFontSettings.FontResolver already set: {ex.Message}");
             }
             _fontResolverInitialized = true;
         }

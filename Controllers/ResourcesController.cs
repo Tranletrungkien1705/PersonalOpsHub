@@ -37,7 +37,7 @@ public class ResourcesController : ControllerBase
                 : query.Where(r => EF.Functions.Like(r.Name, pattern) || EF.Functions.Like(r.Notes, pattern) || EF.Functions.Like(r.Category, pattern));
         }
 
-        var items = await query.OrderByDescending(r => r.IsFavorite).ThenBy(r => r.Category).ThenBy(r => r.Name).ToListAsync(ct);
+        var items = await query.AsNoTracking().OrderByDescending(r => r.IsFavorite).ThenBy(r => r.Category).ThenBy(r => r.Name).ToListAsync(ct);
         return Ok(items);
     }
 
@@ -65,7 +65,7 @@ public class ResourcesController : ControllerBase
                 : query.Where(n => EF.Functions.Like(n.Title, pattern) || EF.Functions.Like(n.Content, pattern));
         }
 
-        var items = await query.OrderByDescending(n => n.IsPinned).ThenByDescending(n => n.UpdatedAt).ToListAsync(ct);
+        var items = await query.AsNoTracking().OrderByDescending(n => n.IsPinned).ThenByDescending(n => n.UpdatedAt).ToListAsync(ct);
         return Ok(items);
     }
 
@@ -114,7 +114,7 @@ public class ResourcesController : ControllerBase
     [HttpGet("macro-snapshots")]
     public async Task<IActionResult> GetMacroSnapshots(CancellationToken ct)
     {
-        var items = await _db.MacroSnapshots.OrderByDescending(m => m.CapturedAt).Take(20).ToListAsync(ct);
+        var items = await _db.MacroSnapshots.AsNoTracking().OrderByDescending(m => m.CapturedAt).Take(20).ToListAsync(ct);
         return Ok(items);
     }
 }

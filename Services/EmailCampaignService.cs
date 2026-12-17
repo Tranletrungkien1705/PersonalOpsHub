@@ -53,7 +53,7 @@ public class EmailCampaignService : IEmailCampaignService
                 : query.Where(c => EF.Functions.Like(c.Segment, segPattern));
         }
 
-        var recipients = (await query.ToListAsync(ct))
+        var recipients = (await query.AsNoTracking().ToListAsync(ct))
             .OrderByDescending(c => c.TotalSpent)
             .Take(25)
             .ToList();

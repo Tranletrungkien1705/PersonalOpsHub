@@ -455,9 +455,10 @@ public class JobRunnerService : IJobRunnerService
                 if (!string.IsNullOrWhiteSpace(str)) return str;
             }
         }
-        catch (JsonException)
+        catch (JsonException ex)
         {
             // Dùng giá trị mặc định nếu JSON cấu hình không hợp lệ
+            Console.Error.WriteLine($"[JobRunnerService] Invalid JSON config for key '{key}': {ex.Message}");
         }
         return fallback;
     }

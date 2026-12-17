@@ -43,7 +43,7 @@ public class JobsController : ControllerBase
                 : query.Where(j => EF.Functions.Like(j.Name, pattern) || EF.Functions.Like(j.Code, pattern) || EF.Functions.Like(j.Category, pattern));
         }
 
-        var items = await query.OrderByDescending(j => j.IsEnabled).ThenBy(j => j.Id).ToListAsync(ct);
+        var items = await query.AsNoTracking().OrderByDescending(j => j.IsEnabled).ThenBy(j => j.Id).ToListAsync(ct);
         return Ok(items.Select(ConfigJsonRedactor.ToSafeJobDto));
     }
 
@@ -57,6 +57,7 @@ public class JobsController : ControllerBase
         }
 
         var items = await query
+            .AsNoTracking()
             .OrderByDescending(l => l.StartedAt)
             .Take(Math.Clamp(limit, 1, 100))
             .ToListAsync(ct);

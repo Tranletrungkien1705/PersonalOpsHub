@@ -40,7 +40,7 @@ public class EmailStudioController : ControllerBase
                 : query.Where(c => EF.Functions.Like(c.FullName, pattern) || EF.Functions.Like(c.Email, pattern) || EF.Functions.Like(c.Tags, pattern));
         }
 
-        var items = (await query.ToListAsync(ct)).OrderByDescending(c => c.TotalSpent).ToList();
+        var items = (await query.AsNoTracking().ToListAsync(ct)).OrderByDescending(c => c.TotalSpent).ToList();
         return Ok(items);
     }
 
@@ -107,7 +107,7 @@ public class EmailStudioController : ControllerBase
     [HttpGet("templates")]
     public async Task<IActionResult> GetTemplates(CancellationToken ct)
     {
-        var items = await _db.EmailTemplates.OrderBy(t => t.Id).ToListAsync(ct);
+        var items = await _db.EmailTemplates.AsNoTracking().OrderBy(t => t.Id).ToListAsync(ct);
         return Ok(items);
     }
 
@@ -159,6 +159,7 @@ public class EmailStudioController : ControllerBase
     public async Task<IActionResult> GetLogs([FromQuery] int limit = 30, CancellationToken ct = default)
     {
         var items = await _db.EmailDeliveryLogs
+            .AsNoTracking()
             .OrderByDescending(l => l.SentAt)
             .Take(Math.Clamp(limit, 1, 100))
             .ToListAsync(ct);

@@ -175,6 +175,7 @@ public class ShipmentLedgerService : IShipmentLedgerService
         }
 
         var batches = await query
+            .AsNoTracking()
             .OrderByDescending(x => x.UpdatedAtUtc)
             .ThenBy(x => x.BatchCode)
             .ToListAsync(ct);

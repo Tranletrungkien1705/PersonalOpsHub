@@ -59,7 +59,7 @@ public class FinancePipelineController : ControllerBase
                 : query.Where(x => EF.Functions.Like(x.Title, pattern) || EF.Functions.Like(x.Counterparty, pattern) || EF.Functions.Like(x.EntryCode, pattern));
         }
 
-        var allFiltered = await query.OrderByDescending(x => x.OccurredDate).ThenByDescending(x => x.Id).ToListAsync(ct);
+        var allFiltered = await query.AsNoTracking().OrderByDescending(x => x.OccurredDate).ThenByDescending(x => x.Id).ToListAsync(ct);
 
         if (!string.IsNullOrWhiteSpace(month) && month != "Tất cả")
         {
@@ -197,7 +197,7 @@ public class FinancePipelineController : ControllerBase
                 : query.Where(x => EF.Functions.Like(x.ProjectTitle, pattern) || EF.Functions.Like(x.ClientName, pattern) || EF.Functions.Like(x.DealCode, pattern));
         }
 
-        var all = await query.OrderByDescending(x => x.UpdatedAtUtc).ThenByDescending(x => x.Id).ToListAsync(ct);
+        var all = await query.AsNoTracking().OrderByDescending(x => x.UpdatedAtUtc).ThenByDescending(x => x.Id).ToListAsync(ct);
 
         var safeSize = pageSize is 15 or 25 or 50 ? pageSize : 15;
         var total = all.Count;
@@ -391,7 +391,7 @@ public class FinancePipelineController : ControllerBase
                 : query.Where(r => EF.Functions.Like(r.RuleName, pattern) || EF.Functions.Like(r.RuleCode, pattern) || EF.Functions.Like(r.MetricScope, pattern));
         }
 
-        var all = await query.OrderByDescending(r => r.IsEnabled).ThenBy(r => r.Id).ToListAsync(ct);
+        var all = await query.AsNoTracking().OrderByDescending(r => r.IsEnabled).ThenBy(r => r.Id).ToListAsync(ct);
         var safeSize = pageSize is 15 or 25 or 50 ? pageSize : 15;
         var total = all.Count;
         var totalPages = Math.Max(1, (int)Math.Ceiling(total / (double)safeSize));
