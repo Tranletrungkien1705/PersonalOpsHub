@@ -15,24 +15,28 @@
   ],
   "rewrites": [
     {
+      "source": "/api/auth/:path*",
+      "destination": "https://personalopshub.onrender.com/api/auth/:path*?vcOrigin=https%3A%2F%2Fvinacore-personalopshub.vercel.app"
+    },
+    {
       "source": "/api/:path*",
       "destination": "https://personalopshub.onrender.com/api/:path*"
     },
     {
       "source": "/sso-signin",
-      "destination": "https://personalopshub.onrender.com/sso-signin"
+      "destination": "https://personalopshub.onrender.com/sso-signin?vcOrigin=https%3A%2F%2Fvinacore-personalopshub.vercel.app"
     },
     {
       "source": "/sso-handoff",
-      "destination": "https://personalopshub.onrender.com/sso-handoff"
+      "destination": "https://personalopshub.onrender.com/sso-handoff?vcOrigin=https%3A%2F%2Fvinacore-personalopshub.vercel.app"
     },
     {
       "source": "/auth/:path*",
-      "destination": "https://personalopshub.onrender.com/auth/:path*"
+      "destination": "https://personalopshub.onrender.com/auth/:path*?vcOrigin=https%3A%2F%2Fvinacore-personalopshub.vercel.app"
     },
     {
       "source": "/oauth/:path*",
-      "destination": "https://personalopshub.onrender.com/oauth/:path*"
+      "destination": "https://personalopshub.onrender.com/oauth/:path*?vcOrigin=https%3A%2F%2Fvinacore-personalopshub.vercel.app"
     },
     {
       "source": "/connect/:path*",
