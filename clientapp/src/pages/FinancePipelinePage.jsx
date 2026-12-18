@@ -2,6 +2,11 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../components/Icons';
 import KpiCard from '../components/KpiCard';
 import PaginationBar from '../components/PaginationBar';
+import SubscribePulseModal from '../components/bi/SubscribePulseModal';
+import DrilldownDrawer from '../components/bi/DrilldownDrawer';
+import ShareSnapshotModal from '../components/bi/ShareSnapshotModal';
+import CrossFilterBreadcrumb from '../components/bi/CrossFilterBreadcrumb';
+import SaveViewPopover from '../components/bi/SaveViewPopover';
 import { api, fmtDate, fmtMoney } from '../api/client';
 import { useVinaPageExport } from '../vinacore-ui';
 
@@ -70,7 +75,7 @@ const EMPTY_RULE_FORM = {
   description: ''
 };
 
-function MonthlyCashflowSvgChart({ series = [] }) {
+function MonthlyCashflowSvgChart({ series = [], activeMonth = '', onSelectMonth }) {
   if (!series || series.length === 0) {
     return <div className="muted">Chưa có chuỗi dữ liệu dòng tiền theo tháng.</div>;
   }
@@ -136,8 +141,15 @@ function MonthlyCashflowSvgChart({ series = [] }) {
           const burnY = yAt(burnVal);
           const burnH = Math.max(2, padT + innerH - burnY);
           return (
-            <g key={m.monthKey}>
-              <title>{`${m.monthLabel}: Thu ${fmtMoney(m.totalIncomeVnd)} | Chi+Thuế ${fmtMoney(burnVal)} | Tiết kiệm ròng ${fmtMoney(m.netSavingsVnd)}`}</title>
+            <g
+              key={m.monthKey}
+              style={{ cursor: onSelectMonth ? 'pointer' : 'default' }}
+              onClick={() => onSelectMonth?.(m.monthKey)}
+            >
+              <title>{`${m.monthLabel}: Thu ${fmtMoney(m.totalIncomeVnd)} | Chi+Thuế ${fmtMoney(burnVal)} | Tiết kiệm ròng ${fmtMoney(m.netSavingsVnd)} (Nhấn để Drilldown)`}</title>
+              {activeMonth === m.monthKey && (
+                <rect x={cx - barW - 6} y={padT} width={barW * 2 + 12} height={innerH} rx={4} fill="#0f766e" opacity="0.12" />
+              )}
               <rect x={cx - barW - 2} y={incY} width={barW} height={incH} rx={3} fill="#0f766e" opacity="0.9" />
               <rect x={cx + 2} y={burnY} width={barW} height={burnH} rx={3} fill="#f59e0b" opacity="0.88" />
               <text x={cx} y={h - 8} textAnchor="middle" fontSize="10.5" fill="#475569" fontWeight="600">
@@ -183,6 +195,10 @@ export default function FinancePipelinePage({ subView, notify, onAnyChange, onOp
   const [jobLogPage, setJobLogPage] = useState(1);
   const [jobLogPageSize, setJobLogPageSize] = useState(15);
   const [jobLogStatus, setJobLogStatus] = useState('Tất cả');
+  const [pulseModalOpen, setPulseModalOpen] = useState(false);
+  const [snapshotModalOpen, setSnapshotModalOpen] = useState(false);
+  const [drilldownState, setDrilldownState] = useState({ open: false, metric: 'cashflow', dimension: 'month', value: '' });
+  const [crossFilter, setCrossFilter] = useState(null);
   const cfBackdropDown = useRef(false);
   const dealBackdropDown = useRef(false);
   const ruleBackdropDown = useRef(false);
@@ -430,7 +446,21 @@ export default function FinancePipelinePage({ subView, notify, onAnyChange, onOp
                 Tổng hợp thu nhập Part-time/Freelance + lãi ròng Dropship + dự phòng thuế 2026 để đo tiết kiệm ròng hàng tháng và Runway cá nhân.
               </p>
             </div>
-            <div className="row">
+            <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+              <SaveViewPopover
+                screenKey="cashflow-bi"
+                currentFilters={cfFilters}
+                onApplyView={(f) => setCfFilters({ ...cfFilters, ...(f || {}), page: 1 })}
+                notify={notify}
+              />
+              <button type="button" className="btn ghost" onClick={() => setPulseModalOpen(true)}>
+                <Icon name="mail" size={14} />
+                <span>Đăng ký Pulse</span>
+              </button>
+              <button type="button" className="btn ghost" onClick={() => setSnapshotModalOpen(true)}>
+                <Icon name="lock" size={14} />
+                <span>Chia sẻ Snapshot</span>
+              </button>
               <button
                 type="button"
                 className="btn"
@@ -445,6 +475,15 @@ export default function FinancePipelinePage({ subView, notify, onAnyChange, onOp
               </button>
             </div>
           </div>
+
+          <CrossFilterBreadcrumb
+            crossFilter={crossFilter}
+            onClear={() => {
+              setCrossFilter(null);
+              setCfFilters((prev) => ({ ...prev, month: undefined, sourceCategory: 'Tất cả', page: 1 }));
+            }}
+            onOpenDrilldown={(cf) => setDrilldownState({ open: true, metric: cf.metric, dimension: cf.dimension, value: cf.value })}
+          />
 
           {biReport && (
             <>
@@ -491,7 +530,11 @@ export default function FinancePipelinePage({ subView, notify, onAnyChange, onOp
                       <span>Thu nhập Đa nguồn vs Chi tiêu &amp; Tiết kiệm ròng Theo Tháng</span>
                     </h2>
                   </div>
-                  <MonthlyCashflowSvgChart series={biReport.monthlySeries} />
+                  <MonthlyCashflowSvgChart
+                    series={biReport.monthlySeries}
+                    activeMonth={crossFilter?.dimension === 'month' ? crossFilter.value : ''}
+                    onSelectMonth={(monthKey) => setDrilldownState({ open: true, metric: 'cashflow', dimension: 'month', value: monthKey })}
+                  />
                 </div>
 
                 <div className="card" style={{ marginBottom: 0 }}>
@@ -669,7 +712,17 @@ export default function FinancePipelinePage({ subView, notify, onAnyChange, onOp
                 Lead → Applied → Interview → ActiveContract → Invoiced → Paid (tự động đồng bộ tiền thực thu &amp; quỹ thuế 7% sang Cashflow).
               </p>
             </div>
-            <div className="row">
+            <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+              <SaveViewPopover
+                screenKey="contract-pipeline"
+                currentFilters={dealFilters}
+                onApplyView={(f) => setDealFilters({ ...dealFilters, ...(f || {}), page: 1 })}
+                notify={notify}
+              />
+              <button type="button" className="btn ghost" onClick={() => setSnapshotModalOpen(true)}>
+                <Icon name="lock" size={14} />
+                <span>Chia sẻ Snapshot</span>
+              </button>
               <button
                 type="button"
                 className="btn"
@@ -1307,6 +1360,41 @@ export default function FinancePipelinePage({ subView, notify, onAnyChange, onOp
           </form>
         </div>
       )}
+
+      <SubscribePulseModal
+        open={pulseModalOpen}
+        onClose={() => setPulseModalOpen(false)}
+        defaultScope="CashflowBi"
+        notify={notify}
+        onSaved={() => onAnyChange?.()}
+      />
+
+      <ShareSnapshotModal
+        open={snapshotModalOpen}
+        onClose={() => setSnapshotModalOpen(false)}
+        defaultTitle="Ảnh chụp BI Dòng tiền & Pipeline 2026"
+        scope="finance"
+        filters={subView === 'contract-pipeline' ? dealFilters : cfFilters}
+        payload={{ biReport, stageSummary: dealsData.stageSummary }}
+        notify={notify}
+      />
+
+      <DrilldownDrawer
+        open={drilldownState.open}
+        onClose={() => setDrilldownState((s) => ({ ...s, open: false }))}
+        metric={drilldownState.metric}
+        dimension={drilldownState.dimension}
+        value={drilldownState.value}
+        onSelectCrossFilter={(cf) => {
+          setCrossFilter(cf);
+          if (cf.dimension === 'month') {
+            setCfFilters((prev) => ({ ...prev, month: cf.value, page: 1 }));
+          } else if (cf.dimension === 'sourceCategory') {
+            setCfFilters((prev) => ({ ...prev, sourceCategory: cf.value, page: 1 }));
+          }
+        }}
+        notify={notify}
+      />
     </div>
   );
 }

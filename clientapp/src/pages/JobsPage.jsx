@@ -2,6 +2,10 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../components/Icons';
 import DetailDrawer from '../components/DetailDrawer';
 import PaginationBar from '../components/PaginationBar';
+import DrilldownDrawer from '../components/bi/DrilldownDrawer';
+import ShareSnapshotModal from '../components/bi/ShareSnapshotModal';
+import CrossFilterBreadcrumb from '../components/bi/CrossFilterBreadcrumb';
+import SaveViewPopover from '../components/bi/SaveViewPopover';
 import { api, fmtDate } from '../api/client';
 import { formatJsonPretty } from '../utils/safety';
 import { useVinaPageExport } from '../vinacore-ui';
@@ -49,6 +53,9 @@ export default function JobsPage({ subView, notify, onAnyChange }) {
   const [logsPageSize, setLogsPageSize] = useState(15);
   const [macroPage, setMacroPage] = useState(1);
   const [macroPageSize, setMacroPageSize] = useState(15);
+  const [snapshotModalOpen, setSnapshotModalOpen] = useState(false);
+  const [drilldownState, setDrilldownState] = useState({ open: false, metric: 'jobRuns', dimension: 'jobStatus', value: '' });
+  const [crossFilter, setCrossFilter] = useState(null);
   const modalBackdropDown = useRef(false);
 
   const filteredLogsPreview = useMemo(() =>
@@ -233,12 +240,38 @@ export default function JobsPage({ subView, notify, onAnyChange }) {
               </p>
             </div>
             <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+              <SaveViewPopover
+                screenKey="jobs-scheduler"
+                currentFilters={{ q, typeFilter }}
+                onApplyView={(f) => {
+                  if (f?.q !== undefined) setQ(f.q);
+                  if (f?.typeFilter !== undefined) setTypeFilter(f.typeFilter);
+                }}
+                notify={notify}
+              />
+              <button type="button" className="btn ghost" onClick={() => setDrilldownState({ open: true, metric: 'jobRuns', dimension: 'jobStatus', value: '' })}>
+                <Icon name="barChart" size={15} />
+                <span>Phân rã lượt chạy</span>
+              </button>
+              <button type="button" className="btn ghost" onClick={() => setSnapshotModalOpen(true)}>
+                <Icon name="lock" size={15} />
+                <span>Chia sẻ Snapshot</span>
+              </button>
               <button type="button" className="btn" onClick={openCreate}>
                 <Icon name="plus" size={15} />
                 <span>Tạo Job mới</span>
               </button>
             </div>
           </div>
+
+          <CrossFilterBreadcrumb
+            crossFilter={crossFilter}
+            onClear={() => {
+              setCrossFilter(null);
+              setLogStatusFilter('Tất cả');
+            }}
+            onOpenDrilldown={(cf) => setDrilldownState({ open: true, metric: cf.metric, dimension: cf.dimension, value: cf.value })}
+          />
 
           <div className="card">
             <div className="filter-bar">
@@ -811,6 +844,29 @@ export default function JobsPage({ subView, notify, onAnyChange }) {
           </form>
         </div>
       )}
+
+      <ShareSnapshotModal
+        open={snapshotModalOpen}
+        onClose={() => setSnapshotModalOpen(false)}
+        defaultTitle="Ảnh chụp Hiệu suất Scheduled Jobs"
+        scope="jobs"
+        filters={{ q, typeFilter, logStatusFilter }}
+        payload={{ totalJobs: jobs.length, enabledJobs: jobs.filter((j) => j.isEnabled).length, totalLogs: logs.length }}
+        notify={notify}
+      />
+
+      <DrilldownDrawer
+        open={drilldownState.open}
+        onClose={() => setDrilldownState((s) => ({ ...s, open: false }))}
+        metric={drilldownState.metric}
+        dimension={drilldownState.dimension}
+        value={drilldownState.value}
+        onSelectCrossFilter={(cf) => {
+          setCrossFilter(cf);
+          if (cf.value) setLogStatusFilter(cf.value);
+        }}
+        notify={notify}
+      />
     </div>
   );
 }

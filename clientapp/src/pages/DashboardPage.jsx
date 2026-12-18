@@ -2,6 +2,11 @@ import React, { useState } from 'react';
 import KpiCard from '../components/KpiCard';
 import Icon from '../components/Icons';
 import { ChannelRevenueChart, JobWorkflowSparkBars } from '../components/MiniCharts';
+import SubscribePulseModal from '../components/bi/SubscribePulseModal';
+import DrilldownDrawer from '../components/bi/DrilldownDrawer';
+import ShareSnapshotModal from '../components/bi/ShareSnapshotModal';
+import CrossFilterBreadcrumb from '../components/bi/CrossFilterBreadcrumb';
+import SaveViewPopover from '../components/bi/SaveViewPopover';
 import { api, fmtDate, fmtMoney } from '../api/client';
 import { VinaWorkflowMap, useVinaPageExport } from '../vinacore-ui';
 import { formatJsonPretty, normalizeStepResult, parseJsonArraySafe } from '../utils/safety';
@@ -10,6 +15,10 @@ export default function DashboardPage({ subView, data, onRefresh, onNavigate, no
   const [busyKey, setBusyKey] = useState('');
   const [consoleOutput, setConsoleOutput] = useState(null);
   const [runHistory, setRunHistory] = useState([]);
+  const [pulseModalOpen, setPulseModalOpen] = useState(false);
+  const [snapshotModalOpen, setSnapshotModalOpen] = useState(false);
+  const [drilldownState, setDrilldownState] = useState({ open: false, metric: 'revenue', dimension: 'channel', value: '' });
+  const [crossFilter, setCrossFilter] = useState(null);
 
   useVinaPageExport(() => {
     const today = new Date().toISOString().slice(0, 10).replace(/-/g, '');
@@ -522,7 +531,21 @@ export default function DashboardPage({ subView, data, onRefresh, onNavigate, no
             Theo dõi toàn cảnh KPI tự động hóa, doanh thu &amp; lãi ròng TMĐT, cảnh báo tồn kho và cơ hội việc làm.
           </p>
         </div>
-        <div className="row">
+          <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+          <SaveViewPopover
+            screenKey="dashboard-overview"
+            currentFilters={{ crossFilter }}
+            onApplyView={(f) => setCrossFilter(f?.crossFilter || null)}
+            notify={notify}
+          />
+          <button type="button" className="btn ghost" onClick={() => setPulseModalOpen(true)}>
+            <Icon name="mail" size={15} />
+            <span>Đăng ký Pulse</span>
+          </button>
+          <button type="button" className="btn ghost" onClick={() => setSnapshotModalOpen(true)}>
+            <Icon name="lock" size={15} />
+            <span>Chia sẻ Snapshot</span>
+          </button>
           <button type="button" className="btn ghost" onClick={() => onNavigate('finance', 'cashflow-bi')}>
             <Icon name="wallet" size={15} />
             <span>Cashflow &amp; Runway</span>
@@ -537,6 +560,12 @@ export default function DashboardPage({ subView, data, onRefresh, onNavigate, no
           </button>
         </div>
       </div>
+
+      <CrossFilterBreadcrumb
+        crossFilter={crossFilter}
+        onClear={() => setCrossFilter(null)}
+        onOpenDrilldown={(cf) => setDrilldownState({ open: true, metric: cf.metric, dimension: cf.dimension, value: cf.value })}
+      />
 
       <div className="kpi-grid">
         <KpiCard
@@ -584,9 +613,22 @@ export default function DashboardPage({ subView, data, onRefresh, onNavigate, no
               Xem SKU &amp; Lãi ròng
             </button>
           </div>
-          <ChannelRevenueChart channelStats={channelStats} />
+          <ChannelRevenueChart
+            channelStats={channelStats}
+            activeChannel={crossFilter?.dimension === 'channel' ? crossFilter.value : ''}
+            onSelectChannel={(ch) => setDrilldownState({ open: true, metric: 'revenue', dimension: 'channel', value: ch })}
+          />
           <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid #f1f5f9' }}>
-            <JobWorkflowSparkBars jobs={jobsQuickList} workflows={workflowsQuickList} />
+            <JobWorkflowSparkBars
+              jobs={jobsQuickList}
+              workflows={workflowsQuickList}
+              onSelectBar={({ kind, item }) => setDrilldownState({
+                open: true,
+                metric: 'jobRuns',
+                dimension: 'jobStatus',
+                value: kind === 'job' ? item.name : ''
+              })}
+            />
           </div>
         </div>
 
@@ -721,6 +763,34 @@ export default function DashboardPage({ subView, data, onRefresh, onNavigate, no
           </div>
         </div>
       </div>
+
+      <SubscribePulseModal
+        open={pulseModalOpen}
+        onClose={() => setPulseModalOpen(false)}
+        defaultScope="ExecutiveOverview"
+        notify={notify}
+        onSaved={() => onRefresh?.()}
+      />
+
+      <ShareSnapshotModal
+        open={snapshotModalOpen}
+        onClose={() => setSnapshotModalOpen(false)}
+        defaultTitle="Ảnh chụp Tổng quan PersonalOps Hub"
+        scope="dashboard"
+        filters={{ subView, crossFilter }}
+        payload={{ kpis, channelStats }}
+        notify={notify}
+      />
+
+      <DrilldownDrawer
+        open={drilldownState.open}
+        onClose={() => setDrilldownState((s) => ({ ...s, open: false }))}
+        metric={drilldownState.metric}
+        dimension={drilldownState.dimension}
+        value={drilldownState.value}
+        onSelectCrossFilter={(cf) => setCrossFilter(cf)}
+        notify={notify}
+      />
     </div>
   );
 }

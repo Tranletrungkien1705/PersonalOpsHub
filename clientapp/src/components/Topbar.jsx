@@ -7,6 +7,7 @@ export const TOP_TABS = [
   { id: 'lead-finder', label: 'Săn khách B2B', iconName: 'target', privateOnly: true },
   { id: 'b2b-drip', label: 'Chuỗi Email B2B', iconName: 'mail', privateOnly: true },
   { id: 'finance', label: 'Tài chính & Pipeline', iconName: 'wallet', privateOnly: true },
+  { id: 'ess', label: 'Nhân sự & ESS', iconName: 'users', privateOnly: true },
   { id: 'jobs', label: 'Quản lý Job', iconName: 'clock', privateOnly: true },
   { id: 'parttime-email', label: 'Việc làm & Email', iconName: 'briefcase', privateOnly: true },
   { id: 'workflows', label: 'Bán hàng TMĐT', iconName: 'gitBranch', privateOnly: true },

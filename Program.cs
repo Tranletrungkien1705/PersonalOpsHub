@@ -21,6 +21,7 @@ using PersonalOpsHub.Services;
 using VinaCore.Core;
 using VinaCore.Core.Auth;
 using VinaCore.Core.Copilot;
+using VinaCore.Core.SavedViews;
 
 PdfLayoutWriter.EnsureFontResolver();
 JwtSecurityTokenHandler.DefaultMapInboundClaims = false;
@@ -60,6 +61,8 @@ builder.Services.AddScoped<OpsExportService>();
 builder.Services.AddScoped<CashflowBiService>();
 builder.Services.AddScoped<DeduplicateService>();
 builder.Services.AddScoped<AutomationRuleService>();
+builder.Services.AddScoped<BiPulseService>();
+builder.Services.AddScoped<HrOpsService>();
 builder.Services.AddSingleton<Tt78HiloXmlService>();
 builder.Services.AddSingleton<AiFreeTokenRouterService>();
 
@@ -100,6 +103,7 @@ if (!builder.Environment.IsEnvironment("Testing") &&
 {
     builder.Services.AddHostedService<ScheduledJobBackgroundService>();
     builder.Services.AddHostedService<SlaBreachEscalationWorker>();
+    builder.Services.AddHostedService<AlertEvaluationWorker>();
 }
 
 static SocketsHttpHandler CreateSsrfSafeHttpHandler() => new()
@@ -422,6 +426,7 @@ app.MapVinaSsoAuthEndpoints(o =>
 
 app.MapControllers();
 app.MapB2bDripSequenceEndpoints();
+app.MapVinaSavedViews();
 app.MapVinaCopilotEndpoints("/api/v1/copilot", PersonalOpsCopilotHelper.ResolveActor);
 app.MapGet("/healthz", async (AppDbContext db, DatabaseReadyState ready, ILogger<Program> logger, CancellationToken ct) =>
 {

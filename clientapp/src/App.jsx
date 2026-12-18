@@ -17,6 +17,8 @@ import B2bDripPage from './pages/B2bDripPage';
 import AutomationRulesPage from './pages/AutomationRulesPage';
 import CloudInfraPage from './pages/CloudInfraPage';
 import HotWebAppsPage from './pages/HotWebAppsPage';
+import PulseSubscriptionsPage from './pages/PulseSubscriptionsPage';
+import EssPortalPage from './pages/EssPortalPage';
 import { WorkflowDetailPage, FinanceDealDetailPage } from './pages/OpsDetailPages';
 import { api } from './api/client';
 import './vinacore-ui/styles/vinacore-responsive.css';
@@ -35,13 +37,13 @@ const GUEST_SESSION = { authenticated: false, email: null, displayName: null, ro
 // Only tabular / report / voucher screens may show page-level export buttons.
 const EXPORT_SUBVIEWS = new Set([
   'suppliers', 'arbitrage', 'pnl-ledger',
-  'cashflow-bi', 'contract-pipeline', 'alert-rules',
+  'cashflow-bi', 'contract-pipeline', 'alert-rules', 'pulses',
   'scheduler', 'logs',
   'job-radar', 'email-campaigns', 'contacts-templates',
   'orders', 'wf-logs', 'sku-profit', 'studio',
   'leads', 'campaigns', 'automation-rules',
   'drip-enrollments', 'drip-sequences',
-  'radar', 'watchlist'
+  'radar', 'watchlist', 'ess-portal'
 ]);
 const TT78_SUBVIEWS = new Set(['pnl-ledger', 'orders']);
 const SSO_REGISTER_URL = 'https://minisso-pw2f.onrender.com/register';
@@ -69,10 +71,22 @@ function parseEmailStudioSubView(pathname = '') {
 }
 
 function parseRadarRoute(pathname = '') {
+  if (/^\/ess(?=$|\/|\?|#)/i.test(pathname)) return { tab: 'ess', sub: 'ess-portal' };
+  if (/^\/bi\/pulses(?=$|\/|\?|#)/i.test(pathname)) return { tab: 'dashboard', sub: 'pulses' };
   if (/^\/cloud-infra(?=$|\/|\?|#)/i.test(pathname)) return { tab: 'cloud-infra', sub: 'radar' };
   if (/^\/hot-webapps(?=$|\/|\?|#)/i.test(pathname)) return { tab: 'hot-webapps', sub: 'watchlist' };
   if (/^\/free-apis(?=$|\/|\?|#)/i.test(pathname)) return { tab: 'utilities', sub: 'free-apis' };
   return null;
+}
+
+function parseSnapshotTokenFromUrl() {
+  if (typeof window === 'undefined') return '';
+  if (!/^\/bi\/snapshot/i.test(window.location.pathname)) return '';
+  try {
+    return new URLSearchParams(window.location.search).get('token') || '';
+  } catch {
+    return '';
+  }
 }
 
 function parseDetailRoute(pathname = '') {
@@ -133,6 +147,8 @@ function AppContent() {
   const [authChecked, setAuthChecked] = useState(false);
   const [dashData, setDashData] = useState(null);
   const [pendingAiVideo, setPendingAiVideo] = useState(null);
+  const [snapshotToken] = useState(() => parseSnapshotTokenFromUrl());
+  const [publicSnapshot, setPublicSnapshot] = useState({ loading: false, data: null, error: '' });
 
   const isAdmin = Boolean(session?.authenticated);
 
@@ -335,6 +351,7 @@ function AppContent() {
       title: 'Tổng quan Điều hành',
       items: [
         { id: 'overview', label: 'Bảng điều khiển', iconName: 'dashboard' },
+        { id: 'pulses', label: 'BI Pulse & Cảnh báo Ngưỡng', iconName: 'zap' },
         { id: 'launchpad', label: 'Chạy nhanh 1 chạm', iconName: 'zap', count: (kpis.activeJobs || 0) + (kpis.activeWorkflows || 0) }
       ]
     },
@@ -361,6 +378,12 @@ function AppContent() {
         { id: 'cashflow-bi', label: 'Thu Chi & Runway BI', iconName: 'wallet', count: kpis.cashflowCount },
         { id: 'contract-pipeline', label: 'Pipeline Hợp đồng 6 Chặng', iconName: 'briefcase', count: kpis.pipelineDealsCount },
         { id: 'alert-rules', label: 'Quy tắc Cảnh báo & SLA', iconName: 'alertTriangle', count: kpis.alertRulesCount }
+      ]
+    },
+    ess: {
+      title: 'Nhân sự, Ca trực & ESS',
+      items: [
+        { id: 'ess-portal', label: 'Cổng ESS, Phép & Khóa Chi trả', iconName: 'users' }
       ]
     },
     jobs: {
@@ -453,9 +476,13 @@ function AppContent() {
             ? '/cloud-infra'
             : tabId === 'hot-webapps'
               ? '/hot-webapps'
-              : tabId === 'utilities' && nextSub === 'free-apis'
-                ? '/free-apis'
-                : '/';
+              : tabId === 'ess'
+                ? '/ess'
+                : tabId === 'dashboard' && nextSub === 'pulses'
+                  ? '/bi/pulses'
+                  : tabId === 'utilities' && nextSub === 'free-apis'
+                    ? '/free-apis'
+                    : '/';
     if (typeof window !== 'undefined' && window.location.pathname !== nextPath) {
       window.history.pushState({}, '', nextPath);
     }
@@ -517,6 +544,8 @@ function AppContent() {
 
     return [
       { id: 'cmd-dash', label: 'Bảng điều khiển Tổng quan', hint: 'Tổng quan', iconName: 'dashboard', action: () => handleSelectTab('dashboard', 'overview') },
+      { id: 'cmd-bi-pulses', label: 'BI Scheduled Pulse & Cảnh báo Ngưỡng (/bi/pulses)', hint: 'Tổng quan', iconName: 'zap', action: () => handleSelectTab('dashboard', 'pulses') },
+      { id: 'cmd-ess', label: 'Cổng ESS, Phép, Ca trực & Khóa Chi trả (/ess)', hint: 'Nhân sự & ESS', iconName: 'users', action: () => handleSelectTab('ess', 'ess-portal') },
       { id: 'cmd-b2b-scan', label: 'Quét tìm Doanh nghiệp B2B VinaCore', hint: 'Săn khách B2B', iconName: 'target', action: () => handleSelectTab('lead-finder', 'scanner') },
       { id: 'cmd-b2b-leads', label: 'Danh sách Khách hàng Tiềm năng B2B', hint: 'Săn khách B2B', iconName: 'users', action: () => handleSelectTab('lead-finder', 'leads') },
       { id: 'cmd-b2b-kanban', label: 'Phễu Bán phần mềm VinaCore (Kanban)', hint: 'Săn khách B2B', iconName: 'layers', action: () => handleSelectTab('lead-finder', 'kanban') },
@@ -638,6 +667,21 @@ function AppContent() {
   );
 
   useEffect(() => {
+    if (!snapshotToken) return undefined;
+    let cancelled = false;
+    setPublicSnapshot({ loading: true, data: null, error: '' });
+    api.bi.getSnapshot(snapshotToken)
+      .then((res) => {
+        if (!cancelled) setPublicSnapshot({ loading: false, data: res, error: '' });
+      })
+      .catch((err) => {
+        if (!cancelled) setPublicSnapshot({ loading: false, data: null, error: err.message || 'Snapshot không hợp lệ hoặc đã hết hạn.' });
+      });
+    return () => { cancelled = true; };
+  }, [snapshotToken]);
+
+  useEffect(() => {
+    if (snapshotToken) return;
     if (session?.authenticated) {
       try { sessionStorage.removeItem('vc_sso_retried'); } catch (err) { console.warn('[VinaCore]', err?.message || err); }
       return;
@@ -657,7 +701,54 @@ function AppContent() {
       }
     } catch (err) { console.warn('[VinaCore]', err?.message || err); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [authChecked, session?.authenticated, ssoError]);
+  }, [authChecked, session?.authenticated, ssoError, snapshotToken]);
+
+  if (snapshotToken) {
+    return (
+      <div style={{ minHeight: '100dvh', background: '#f3f6f5', padding: 20 }}>
+        <div style={{ maxWidth: 920, margin: '0 auto' }}>
+          <div className="card">
+            <div className="card-header">
+              <h1 className="view-title">
+                <Icon name="lock" size={18} />
+                <span>{publicSnapshot.data?.title || 'Ảnh chụp Báo cáo BI (Chỉ đọc · Ký HMAC)'}</span>
+              </h1>
+              <span className="badge primary">Read-Only Snapshot</span>
+            </div>
+            {publicSnapshot.loading ? (
+              <div className="muted">Đang xác thực chữ ký HMAC-SHA256 và tải dữ liệu báo cáo...</div>
+            ) : publicSnapshot.error ? (
+              <div className="login-error-alert">{publicSnapshot.error}</div>
+            ) : publicSnapshot.data ? (
+              <>
+                <div className="kv-grid" style={{ marginBottom: 14 }}>
+                  <div>
+                    <div className="kv-label">Mã Snapshot</div>
+                    <div className="kv-val mono">{publicSnapshot.data.snapshotCode}</div>
+                  </div>
+                  <div>
+                    <div className="kv-label">Phạm vi</div>
+                    <div className="kv-val">{publicSnapshot.data.scope}</div>
+                  </div>
+                  <div>
+                    <div className="kv-label">Người tạo</div>
+                    <div className="kv-val">{publicSnapshot.data.createdBy}</div>
+                  </div>
+                  <div>
+                    <div className="kv-label">Hết hạn lúc</div>
+                    <div className="kv-val mono">{new Date(publicSnapshot.data.expiresAtUtc).toLocaleString('vi-VN')}</div>
+                  </div>
+                </div>
+                <pre className="console-pre" style={{ maxHeight: 460, overflow: 'auto' }}>
+                  {JSON.stringify({ filters: publicSnapshot.data.filters, payload: publicSnapshot.data.payload }, null, 2)}
+                </pre>
+              </>
+            ) : null}
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (!authChecked || (!session?.authenticated && (!ssoError || ssoRetrying))) {
     return (
@@ -831,13 +922,25 @@ function AppContent() {
                   />
                 ) : (
                   <>
-                {isAdmin && activeTab === 'dashboard' && (
+                {isAdmin && activeTab === 'dashboard' && subView === 'pulses' && (
+                  <PulseSubscriptionsPage
+                    notify={notify}
+                    onAnyChange={() => refreshDashboard(true)}
+                  />
+                )}
+                {isAdmin && activeTab === 'dashboard' && subView !== 'pulses' && (
                   <DashboardPage
                     subView={subView}
                     data={dashData}
                     onRefresh={() => refreshDashboard(true)}
                     onNavigate={handleSelectTab}
                     notify={notify}
+                  />
+                )}
+                {isAdmin && activeTab === 'ess' && (
+                  <EssPortalPage
+                    notify={notify}
+                    onAnyChange={() => refreshDashboard(true)}
                   />
                 )}
                 {isAdmin && activeTab === 'lead-finder' && subView === 'automation-rules' && (

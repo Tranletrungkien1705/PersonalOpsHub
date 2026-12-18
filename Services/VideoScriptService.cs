@@ -244,7 +244,7 @@ public sealed class VideoScriptService
                     return new EdgeImageResult(dataUrl, model);
                 }
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (!ct.IsCancellationRequested)
             {
                 _logger?.LogWarning(ex, "Lỗi gọi AI Edge Image (lần {Attempt}).", attempt + 1);
                 if (attempt == 0)
@@ -425,7 +425,7 @@ public sealed class VideoScriptService
                 Scenes: scenes,
                 Hashtags: hashtags);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             _logger?.LogWarning(ex, "Không thể parse kịch bản từ AI Edge Chat, chuyển sang kịch bản dự phòng theo yêu cầu.");
             return EmptyChatResult();

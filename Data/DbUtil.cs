@@ -475,7 +475,216 @@ CREATE TABLE IF NOT EXISTS ""RuleExecutionLogs"" (
 );
 CREATE INDEX IF NOT EXISTS ""IX_RuleExecutionLogs_RuleId"" ON ""RuleExecutionLogs"" (""RuleId"");
 CREATE INDEX IF NOT EXISTS ""IX_RuleExecutionLogs_ExecutedAtUtc"" ON ""RuleExecutionLogs"" (""ExecutedAtUtc"");
-CREATE INDEX IF NOT EXISTS ""IX_RuleExecutionLogs_IsDryRun"" ON ""RuleExecutionLogs"" (""IsDryRun"");");
+CREATE INDEX IF NOT EXISTS ""IX_RuleExecutionLogs_IsDryRun"" ON ""RuleExecutionLogs"" (""IsDryRun"");
+
+CREATE TABLE IF NOT EXISTS ""ReportPulseSubscriptions"" (
+    ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_ReportPulseSubscriptions"" PRIMARY KEY AUTOINCREMENT,
+    ""PulseCode"" TEXT NOT NULL,
+    ""Name"" TEXT NOT NULL,
+    ""ReportScope"" TEXT NOT NULL DEFAULT 'CashflowBi',
+    ""Schedule"" TEXT NOT NULL DEFAULT 'Weekly',
+    ""RunHourUtc"" INTEGER NOT NULL DEFAULT 1,
+    ""DayOfWeekOrMonth"" INTEGER NOT NULL DEFAULT 1,
+    ""Channel"" TEXT NOT NULL DEFAULT 'InApp',
+    ""Recipients"" TEXT NOT NULL DEFAULT 'owner@personalopshub.vn',
+    ""IncludedMetricsJson"" TEXT NOT NULL DEFAULT '[]',
+    ""IsEnabled"" INTEGER NOT NULL DEFAULT 1,
+    ""LastSentAtUtc"" TEXT NULL,
+    ""NextRunAtUtc"" TEXT NOT NULL,
+    ""LastStatus"" TEXT NOT NULL DEFAULT 'Pending',
+    ""LastDigestSummary"" TEXT NOT NULL DEFAULT '',
+    ""CreatedAtUtc"" TEXT NOT NULL,
+    ""UpdatedAtUtc"" TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ""IX_ReportPulseSubscriptions_PulseCode"" ON ""ReportPulseSubscriptions"" (""PulseCode"");
+CREATE INDEX IF NOT EXISTS ""IX_ReportPulseSubscriptions_IsEnabled"" ON ""ReportPulseSubscriptions"" (""IsEnabled"");
+CREATE INDEX IF NOT EXISTS ""IX_ReportPulseSubscriptions_NextRunAtUtc"" ON ""ReportPulseSubscriptions"" (""NextRunAtUtc"");
+
+CREATE TABLE IF NOT EXISTS ""ThresholdAlertRules"" (
+    ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_ThresholdAlertRules"" PRIMARY KEY AUTOINCREMENT,
+    ""RuleCode"" TEXT NOT NULL,
+    ""RuleName"" TEXT NOT NULL,
+    ""MetricKey"" TEXT NOT NULL DEFAULT 'RunwayMonths',
+    ""DimensionFilter"" TEXT NOT NULL DEFAULT '',
+    ""Operator"" TEXT NOT NULL DEFAULT 'LT',
+    ""ThresholdValue"" NUMERIC NOT NULL DEFAULT 0,
+    ""Severity"" TEXT NOT NULL DEFAULT 'Warning',
+    ""Channel"" TEXT NOT NULL DEFAULT 'InApp',
+    ""Recipients"" TEXT NOT NULL DEFAULT 'owner@personalopshub.vn',
+    ""CooldownMinutes"" INTEGER NOT NULL DEFAULT 60,
+    ""IsEnabled"" INTEGER NOT NULL DEFAULT 1,
+    ""LastEvalValue"" NUMERIC NULL,
+    ""LastEvalAtUtc"" TEXT NULL,
+    ""LastTriggeredAtUtc"" TEXT NULL,
+    ""Description"" TEXT NOT NULL DEFAULT '',
+    ""CreatedAtUtc"" TEXT NOT NULL,
+    ""UpdatedAtUtc"" TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ""IX_ThresholdAlertRules_RuleCode"" ON ""ThresholdAlertRules"" (""RuleCode"");
+CREATE INDEX IF NOT EXISTS ""IX_ThresholdAlertRules_MetricKey"" ON ""ThresholdAlertRules"" (""MetricKey"");
+CREATE INDEX IF NOT EXISTS ""IX_ThresholdAlertRules_IsEnabled"" ON ""ThresholdAlertRules"" (""IsEnabled"");
+
+CREATE TABLE IF NOT EXISTS ""ThresholdAlertEvents"" (
+    ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_ThresholdAlertEvents"" PRIMARY KEY AUTOINCREMENT,
+    ""EventType"" TEXT NOT NULL DEFAULT 'ThresholdTriggered',
+    ""RuleId"" INTEGER NULL,
+    ""PulseId"" INTEGER NULL,
+    ""RuleOrPulseCode"" TEXT NOT NULL DEFAULT '',
+    ""Title"" TEXT NOT NULL,
+    ""MetricKey"" TEXT NOT NULL DEFAULT '',
+    ""ObservedValue"" NUMERIC NULL,
+    ""ThresholdValue"" NUMERIC NULL,
+    ""Severity"" TEXT NOT NULL DEFAULT 'Info',
+    ""Channel"" TEXT NOT NULL DEFAULT 'InApp',
+    ""DeliveryStatus"" TEXT NOT NULL DEFAULT 'Delivered',
+    ""PayloadJson"" TEXT NOT NULL DEFAULT '{{}}',
+    ""Message"" TEXT NOT NULL DEFAULT '',
+    ""CreatedAtUtc"" TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ""IX_ThresholdAlertEvents_EventType"" ON ""ThresholdAlertEvents"" (""EventType"");
+CREATE INDEX IF NOT EXISTS ""IX_ThresholdAlertEvents_CreatedAtUtc"" ON ""ThresholdAlertEvents"" (""CreatedAtUtc"");
+CREATE INDEX IF NOT EXISTS ""IX_ThresholdAlertEvents_RuleId"" ON ""ThresholdAlertEvents"" (""RuleId"");
+CREATE INDEX IF NOT EXISTS ""IX_ThresholdAlertEvents_PulseId"" ON ""ThresholdAlertEvents"" (""PulseId"");
+
+CREATE TABLE IF NOT EXISTS ""BiReportSnapshots"" (
+    ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_BiReportSnapshots"" PRIMARY KEY AUTOINCREMENT,
+    ""SnapshotCode"" TEXT NOT NULL,
+    ""Title"" TEXT NOT NULL,
+    ""Scope"" TEXT NOT NULL DEFAULT 'dashboard',
+    ""FiltersJson"" TEXT NOT NULL DEFAULT '{{}}',
+    ""SummaryPayloadJson"" TEXT NOT NULL DEFAULT '{{}}',
+    ""CreatedBy"" TEXT NOT NULL DEFAULT 'Admin',
+    ""ExpiresAtUtc"" TEXT NOT NULL,
+    ""CreatedAtUtc"" TEXT NOT NULL,
+    ""RevokedAtUtc"" TEXT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ""IX_BiReportSnapshots_SnapshotCode"" ON ""BiReportSnapshots"" (""SnapshotCode"");
+CREATE INDEX IF NOT EXISTS ""IX_BiReportSnapshots_ExpiresAtUtc"" ON ""BiReportSnapshots"" (""ExpiresAtUtc"");
+
+CREATE TABLE IF NOT EXISTS ""MemberLeaveBalances"" (
+    ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_MemberLeaveBalances"" PRIMARY KEY AUTOINCREMENT,
+    ""MemberCode"" TEXT NOT NULL,
+    ""MemberName"" TEXT NOT NULL,
+    ""Email"" TEXT NOT NULL DEFAULT '',
+    ""RoleTitle"" TEXT NOT NULL DEFAULT 'Cộng tác viên / Ops',
+    ""Department"" TEXT NOT NULL DEFAULT 'PersonalOps Delivery',
+    ""Year"" INTEGER NOT NULL DEFAULT 2026,
+    ""AnnualEntitlementDays"" NUMERIC NOT NULL DEFAULT 12,
+    ""UsedDays"" NUMERIC NOT NULL DEFAULT 0,
+    ""PendingDays"" NUMERIC NOT NULL DEFAULT 0,
+    ""RemainingDays"" NUMERIC NOT NULL DEFAULT 12,
+    ""OvertimeHoursYtd"" NUMERIC NOT NULL DEFAULT 0,
+    ""BaseMonthlyRateVnd"" NUMERIC NOT NULL DEFAULT 18000000,
+    ""UpdatedAtUtc"" TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ""IX_MemberLeaveBalances_MemberCode_Year"" ON ""MemberLeaveBalances"" (""MemberCode"", ""Year"");
+
+CREATE TABLE IF NOT EXISTS ""SubcontractorShifts"" (
+    ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_SubcontractorShifts"" PRIMARY KEY AUTOINCREMENT,
+    ""ShiftCode"" TEXT NOT NULL,
+    ""MemberCode"" TEXT NOT NULL,
+    ""MemberName"" TEXT NOT NULL,
+    ""ProjectCode"" TEXT NOT NULL DEFAULT '',
+    ""StartUtc"" TEXT NOT NULL,
+    ""EndUtc"" TEXT NOT NULL,
+    ""ShiftType"" TEXT NOT NULL DEFAULT 'Regular',
+    ""Status"" TEXT NOT NULL DEFAULT 'Scheduled',
+    ""HasConflict"" INTEGER NOT NULL DEFAULT 0,
+    ""ConflictSummary"" TEXT NOT NULL DEFAULT '',
+    ""Notes"" TEXT NOT NULL DEFAULT '',
+    ""CreatedAtUtc"" TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ""IX_SubcontractorShifts_ShiftCode"" ON ""SubcontractorShifts"" (""ShiftCode"");
+CREATE INDEX IF NOT EXISTS ""IX_SubcontractorShifts_MemberCode"" ON ""SubcontractorShifts"" (""MemberCode"");
+CREATE INDEX IF NOT EXISTS ""IX_SubcontractorShifts_StartUtc"" ON ""SubcontractorShifts"" (""StartUtc"");
+
+CREATE TABLE IF NOT EXISTS ""LeaveOvertimeRequests"" (
+    ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_LeaveOvertimeRequests"" PRIMARY KEY AUTOINCREMENT,
+    ""RequestCode"" TEXT NOT NULL,
+    ""MemberCode"" TEXT NOT NULL,
+    ""MemberName"" TEXT NOT NULL,
+    ""Email"" TEXT NOT NULL DEFAULT '',
+    ""RequestType"" TEXT NOT NULL DEFAULT 'AnnualLeave',
+    ""StartUtc"" TEXT NOT NULL,
+    ""EndUtc"" TEXT NOT NULL,
+    ""DaysRequested"" NUMERIC NOT NULL DEFAULT 0,
+    ""HoursRequested"" NUMERIC NOT NULL DEFAULT 0,
+    ""Reason"" TEXT NOT NULL,
+    ""ApprovalStage"" TEXT NOT NULL DEFAULT 'Draft',
+    ""CurrentStep"" INTEGER NOT NULL DEFAULT 0,
+    ""SubmittedBy"" TEXT NOT NULL DEFAULT '',
+    ""SubmittedAtUtc"" TEXT NULL,
+    ""HrApprovedBy"" TEXT NOT NULL DEFAULT '',
+    ""HrApprovedAtUtc"" TEXT NULL,
+    ""CfoApprovedBy"" TEXT NOT NULL DEFAULT '',
+    ""CfoApprovedAtUtc"" TEXT NULL,
+    ""RejectedBy"" TEXT NOT NULL DEFAULT '',
+    ""RejectedAtUtc"" TEXT NULL,
+    ""RejectionReason"" TEXT NOT NULL DEFAULT '',
+    ""ApprovalTrailJson"" TEXT NOT NULL DEFAULT '[]',
+    ""CreatedAtUtc"" TEXT NOT NULL,
+    ""UpdatedAtUtc"" TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ""IX_LeaveOvertimeRequests_RequestCode"" ON ""LeaveOvertimeRequests"" (""RequestCode"");
+CREATE INDEX IF NOT EXISTS ""IX_LeaveOvertimeRequests_MemberCode"" ON ""LeaveOvertimeRequests"" (""MemberCode"");
+CREATE INDEX IF NOT EXISTS ""IX_LeaveOvertimeRequests_ApprovalStage"" ON ""LeaveOvertimeRequests"" (""ApprovalStage"");
+
+CREATE TABLE IF NOT EXISTS ""PayoutLockBatches"" (
+    ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_PayoutLockBatches"" PRIMARY KEY AUTOINCREMENT,
+    ""BatchCode"" TEXT NOT NULL,
+    ""PeriodMonth"" TEXT NOT NULL,
+    ""Title"" TEXT NOT NULL,
+    ""MemberCount"" INTEGER NOT NULL DEFAULT 0,
+    ""TotalGrossVnd"" NUMERIC NOT NULL DEFAULT 0,
+    ""TotalOvertimeVnd"" NUMERIC NOT NULL DEFAULT 0,
+    ""TotalTaxWithheldVnd"" NUMERIC NOT NULL DEFAULT 0,
+    ""TotalNetPayoutVnd"" NUMERIC NOT NULL DEFAULT 0,
+    ""LockState"" TEXT NOT NULL DEFAULT 'Draft',
+    ""IsImmutable"" INTEGER NOT NULL DEFAULT 0,
+    ""SubmittedBy"" TEXT NOT NULL DEFAULT '',
+    ""SubmittedAtUtc"" TEXT NULL,
+    ""HrApprovedBy"" TEXT NOT NULL DEFAULT '',
+    ""HrApprovedAtUtc"" TEXT NULL,
+    ""CfoApprovedBy"" TEXT NOT NULL DEFAULT '',
+    ""CfoApprovedAtUtc"" TEXT NULL,
+    ""LockedAtUtc"" TEXT NULL,
+    ""RejectedBy"" TEXT NOT NULL DEFAULT '',
+    ""RejectedAtUtc"" TEXT NULL,
+    ""RejectionReason"" TEXT NOT NULL DEFAULT '',
+    ""ApprovalTrailJson"" TEXT NOT NULL DEFAULT '[]',
+    ""ContentSha256"" TEXT NOT NULL DEFAULT '',
+    ""Notes"" TEXT NOT NULL DEFAULT '',
+    ""CreatedAtUtc"" TEXT NOT NULL,
+    ""UpdatedAtUtc"" TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ""IX_PayoutLockBatches_BatchCode"" ON ""PayoutLockBatches"" (""BatchCode"");
+CREATE INDEX IF NOT EXISTS ""IX_PayoutLockBatches_PeriodMonth"" ON ""PayoutLockBatches"" (""PeriodMonth"");
+CREATE INDEX IF NOT EXISTS ""IX_PayoutLockBatches_LockState"" ON ""PayoutLockBatches"" (""LockState"");
+
+CREATE TABLE IF NOT EXISTS ""SubcontractorPayslips"" (
+    ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_SubcontractorPayslips"" PRIMARY KEY AUTOINCREMENT,
+    ""PayslipCode"" TEXT NOT NULL,
+    ""BatchId"" INTEGER NOT NULL,
+    ""MemberCode"" TEXT NOT NULL,
+    ""MemberName"" TEXT NOT NULL,
+    ""Email"" TEXT NOT NULL DEFAULT '',
+    ""PeriodMonth"" TEXT NOT NULL,
+    ""WorkingDays"" NUMERIC NOT NULL DEFAULT 0,
+    ""OvertimeHours"" NUMERIC NOT NULL DEFAULT 0,
+    ""BasePayVnd"" NUMERIC NOT NULL DEFAULT 0,
+    ""OvertimePayVnd"" NUMERIC NOT NULL DEFAULT 0,
+    ""BonusVnd"" NUMERIC NOT NULL DEFAULT 0,
+    ""TaxWithheldVnd"" NUMERIC NOT NULL DEFAULT 0,
+    ""NetPayoutVnd"" NUMERIC NOT NULL DEFAULT 0,
+    ""PayoutStatus"" TEXT NOT NULL DEFAULT 'Draft',
+    ""IsLocked"" INTEGER NOT NULL DEFAULT 0,
+    ""PaidAtUtc"" TEXT NULL,
+    ""CreatedAtUtc"" TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ""IX_SubcontractorPayslips_PayslipCode"" ON ""SubcontractorPayslips"" (""PayslipCode"");
+CREATE INDEX IF NOT EXISTS ""IX_SubcontractorPayslips_BatchId"" ON ""SubcontractorPayslips"" (""BatchId"");
+CREATE INDEX IF NOT EXISTS ""IX_SubcontractorPayslips_MemberCode"" ON ""SubcontractorPayslips"" (""MemberCode"");
+CREATE INDEX IF NOT EXISTS ""IX_SubcontractorPayslips_PeriodMonth"" ON ""SubcontractorPayslips"" (""PeriodMonth"");");
         }
         else if (db.Database.IsNpgsql())
         {
@@ -866,7 +1075,216 @@ CREATE TABLE IF NOT EXISTS ""RuleExecutionLogs"" (
 );",
                 "CREATE INDEX IF NOT EXISTS \"IX_RuleExecutionLogs_RuleId\" ON \"RuleExecutionLogs\" (\"RuleId\");",
                 "CREATE INDEX IF NOT EXISTS \"IX_RuleExecutionLogs_ExecutedAtUtc\" ON \"RuleExecutionLogs\" (\"ExecutedAtUtc\");",
-                "CREATE INDEX IF NOT EXISTS \"IX_RuleExecutionLogs_IsDryRun\" ON \"RuleExecutionLogs\" (\"IsDryRun\");"
+                "CREATE INDEX IF NOT EXISTS \"IX_RuleExecutionLogs_IsDryRun\" ON \"RuleExecutionLogs\" (\"IsDryRun\");",
+                @"
+CREATE TABLE IF NOT EXISTS ""ReportPulseSubscriptions"" (
+    ""Id"" integer GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    ""PulseCode"" character varying(64) NOT NULL,
+    ""Name"" character varying(200) NOT NULL,
+    ""ReportScope"" character varying(48) NOT NULL DEFAULT 'CashflowBi',
+    ""Schedule"" character varying(24) NOT NULL DEFAULT 'Weekly',
+    ""RunHourUtc"" integer NOT NULL DEFAULT 1,
+    ""DayOfWeekOrMonth"" integer NOT NULL DEFAULT 1,
+    ""Channel"" character varying(32) NOT NULL DEFAULT 'InApp',
+    ""Recipients"" character varying(500) NOT NULL DEFAULT 'owner@personalopshub.vn',
+    ""IncludedMetricsJson"" text NOT NULL DEFAULT '[]',
+    ""IsEnabled"" boolean NOT NULL DEFAULT true,
+    ""LastSentAtUtc"" timestamp with time zone NULL,
+    ""NextRunAtUtc"" timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    ""LastStatus"" character varying(32) NOT NULL DEFAULT 'Pending',
+    ""LastDigestSummary"" character varying(1000) NOT NULL DEFAULT '',
+    ""CreatedAtUtc"" timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    ""UpdatedAtUtc"" timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP
+);",
+                "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_ReportPulseSubscriptions_PulseCode\" ON \"ReportPulseSubscriptions\" (\"PulseCode\");",
+                "CREATE INDEX IF NOT EXISTS \"IX_ReportPulseSubscriptions_IsEnabled\" ON \"ReportPulseSubscriptions\" (\"IsEnabled\");",
+                "CREATE INDEX IF NOT EXISTS \"IX_ReportPulseSubscriptions_NextRunAtUtc\" ON \"ReportPulseSubscriptions\" (\"NextRunAtUtc\");",
+                @"
+CREATE TABLE IF NOT EXISTS ""ThresholdAlertRules"" (
+    ""Id"" integer GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    ""RuleCode"" character varying(64) NOT NULL,
+    ""RuleName"" character varying(200) NOT NULL,
+    ""MetricKey"" character varying(64) NOT NULL DEFAULT 'RunwayMonths',
+    ""DimensionFilter"" character varying(80) NOT NULL DEFAULT '',
+    ""Operator"" character varying(12) NOT NULL DEFAULT 'LT',
+    ""ThresholdValue"" numeric(18,2) NOT NULL DEFAULT 0,
+    ""Severity"" character varying(24) NOT NULL DEFAULT 'Warning',
+    ""Channel"" character varying(32) NOT NULL DEFAULT 'InApp',
+    ""Recipients"" character varying(400) NOT NULL DEFAULT 'owner@personalopshub.vn',
+    ""CooldownMinutes"" integer NOT NULL DEFAULT 60,
+    ""IsEnabled"" boolean NOT NULL DEFAULT true,
+    ""LastEvalValue"" numeric(18,2) NULL,
+    ""LastEvalAtUtc"" timestamp with time zone NULL,
+    ""LastTriggeredAtUtc"" timestamp with time zone NULL,
+    ""Description"" character varying(500) NOT NULL DEFAULT '',
+    ""CreatedAtUtc"" timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    ""UpdatedAtUtc"" timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP
+);",
+                "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_ThresholdAlertRules_RuleCode\" ON \"ThresholdAlertRules\" (\"RuleCode\");",
+                "CREATE INDEX IF NOT EXISTS \"IX_ThresholdAlertRules_MetricKey\" ON \"ThresholdAlertRules\" (\"MetricKey\");",
+                "CREATE INDEX IF NOT EXISTS \"IX_ThresholdAlertRules_IsEnabled\" ON \"ThresholdAlertRules\" (\"IsEnabled\");",
+                @"
+CREATE TABLE IF NOT EXISTS ""ThresholdAlertEvents"" (
+    ""Id"" integer GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    ""EventType"" character varying(40) NOT NULL DEFAULT 'ThresholdTriggered',
+    ""RuleId"" integer NULL,
+    ""PulseId"" integer NULL,
+    ""RuleOrPulseCode"" character varying(64) NOT NULL DEFAULT '',
+    ""Title"" character varying(240) NOT NULL,
+    ""MetricKey"" character varying(64) NOT NULL DEFAULT '',
+    ""ObservedValue"" numeric(18,2) NULL,
+    ""ThresholdValue"" numeric(18,2) NULL,
+    ""Severity"" character varying(24) NOT NULL DEFAULT 'Info',
+    ""Channel"" character varying(32) NOT NULL DEFAULT 'InApp',
+    ""DeliveryStatus"" character varying(32) NOT NULL DEFAULT 'Delivered',
+    ""PayloadJson"" text NOT NULL DEFAULT '{{}}',
+    ""Message"" character varying(1000) NOT NULL DEFAULT '',
+    ""CreatedAtUtc"" timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP
+);",
+                "CREATE INDEX IF NOT EXISTS \"IX_ThresholdAlertEvents_EventType\" ON \"ThresholdAlertEvents\" (\"EventType\");",
+                "CREATE INDEX IF NOT EXISTS \"IX_ThresholdAlertEvents_CreatedAtUtc\" ON \"ThresholdAlertEvents\" (\"CreatedAtUtc\");",
+                "CREATE INDEX IF NOT EXISTS \"IX_ThresholdAlertEvents_RuleId\" ON \"ThresholdAlertEvents\" (\"RuleId\");",
+                "CREATE INDEX IF NOT EXISTS \"IX_ThresholdAlertEvents_PulseId\" ON \"ThresholdAlertEvents\" (\"PulseId\");",
+                @"
+CREATE TABLE IF NOT EXISTS ""BiReportSnapshots"" (
+    ""Id"" integer GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    ""SnapshotCode"" character varying(64) NOT NULL,
+    ""Title"" character varying(240) NOT NULL,
+    ""Scope"" character varying(48) NOT NULL DEFAULT 'dashboard',
+    ""FiltersJson"" text NOT NULL DEFAULT '{{}}',
+    ""SummaryPayloadJson"" text NOT NULL DEFAULT '{{}}',
+    ""CreatedBy"" character varying(160) NOT NULL DEFAULT 'Admin',
+    ""ExpiresAtUtc"" timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    ""CreatedAtUtc"" timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    ""RevokedAtUtc"" timestamp with time zone NULL
+);",
+                "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_BiReportSnapshots_SnapshotCode\" ON \"BiReportSnapshots\" (\"SnapshotCode\");",
+                "CREATE INDEX IF NOT EXISTS \"IX_BiReportSnapshots_ExpiresAtUtc\" ON \"BiReportSnapshots\" (\"ExpiresAtUtc\");",
+                @"
+CREATE TABLE IF NOT EXISTS ""MemberLeaveBalances"" (
+    ""Id"" integer GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    ""MemberCode"" character varying(48) NOT NULL,
+    ""MemberName"" character varying(160) NOT NULL,
+    ""Email"" character varying(180) NOT NULL DEFAULT '',
+    ""RoleTitle"" character varying(120) NOT NULL DEFAULT 'Cộng tác viên / Ops',
+    ""Department"" character varying(80) NOT NULL DEFAULT 'PersonalOps Delivery',
+    ""Year"" integer NOT NULL DEFAULT 2026,
+    ""AnnualEntitlementDays"" numeric(10,2) NOT NULL DEFAULT 12,
+    ""UsedDays"" numeric(10,2) NOT NULL DEFAULT 0,
+    ""PendingDays"" numeric(10,2) NOT NULL DEFAULT 0,
+    ""RemainingDays"" numeric(10,2) NOT NULL DEFAULT 12,
+    ""OvertimeHoursYtd"" numeric(10,2) NOT NULL DEFAULT 0,
+    ""BaseMonthlyRateVnd"" numeric(18,2) NOT NULL DEFAULT 18000000,
+    ""UpdatedAtUtc"" timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP
+);",
+                "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_MemberLeaveBalances_MemberCode_Year\" ON \"MemberLeaveBalances\" (\"MemberCode\", \"Year\");",
+                @"
+CREATE TABLE IF NOT EXISTS ""SubcontractorShifts"" (
+    ""Id"" integer GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    ""ShiftCode"" character varying(64) NOT NULL,
+    ""MemberCode"" character varying(48) NOT NULL,
+    ""MemberName"" character varying(160) NOT NULL,
+    ""ProjectCode"" character varying(64) NOT NULL DEFAULT '',
+    ""StartUtc"" timestamp with time zone NOT NULL,
+    ""EndUtc"" timestamp with time zone NOT NULL,
+    ""ShiftType"" character varying(24) NOT NULL DEFAULT 'Regular',
+    ""Status"" character varying(24) NOT NULL DEFAULT 'Scheduled',
+    ""HasConflict"" boolean NOT NULL DEFAULT false,
+    ""ConflictSummary"" character varying(400) NOT NULL DEFAULT '',
+    ""Notes"" character varying(400) NOT NULL DEFAULT '',
+    ""CreatedAtUtc"" timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP
+);",
+                "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_SubcontractorShifts_ShiftCode\" ON \"SubcontractorShifts\" (\"ShiftCode\");",
+                "CREATE INDEX IF NOT EXISTS \"IX_SubcontractorShifts_MemberCode\" ON \"SubcontractorShifts\" (\"MemberCode\");",
+                "CREATE INDEX IF NOT EXISTS \"IX_SubcontractorShifts_StartUtc\" ON \"SubcontractorShifts\" (\"StartUtc\");",
+                @"
+CREATE TABLE IF NOT EXISTS ""LeaveOvertimeRequests"" (
+    ""Id"" integer GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    ""RequestCode"" character varying(64) NOT NULL,
+    ""MemberCode"" character varying(48) NOT NULL,
+    ""MemberName"" character varying(160) NOT NULL,
+    ""Email"" character varying(180) NOT NULL DEFAULT '',
+    ""RequestType"" character varying(32) NOT NULL DEFAULT 'AnnualLeave',
+    ""StartUtc"" timestamp with time zone NOT NULL,
+    ""EndUtc"" timestamp with time zone NOT NULL,
+    ""DaysRequested"" numeric(10,2) NOT NULL DEFAULT 0,
+    ""HoursRequested"" numeric(10,2) NOT NULL DEFAULT 0,
+    ""Reason"" character varying(500) NOT NULL,
+    ""ApprovalStage"" character varying(24) NOT NULL DEFAULT 'Draft',
+    ""CurrentStep"" integer NOT NULL DEFAULT 0,
+    ""SubmittedBy"" character varying(120) NOT NULL DEFAULT '',
+    ""SubmittedAtUtc"" timestamp with time zone NULL,
+    ""HrApprovedBy"" character varying(120) NOT NULL DEFAULT '',
+    ""HrApprovedAtUtc"" timestamp with time zone NULL,
+    ""CfoApprovedBy"" character varying(120) NOT NULL DEFAULT '',
+    ""CfoApprovedAtUtc"" timestamp with time zone NULL,
+    ""RejectedBy"" character varying(120) NOT NULL DEFAULT '',
+    ""RejectedAtUtc"" timestamp with time zone NULL,
+    ""RejectionReason"" character varying(400) NOT NULL DEFAULT '',
+    ""ApprovalTrailJson"" text NOT NULL DEFAULT '[]',
+    ""CreatedAtUtc"" timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    ""UpdatedAtUtc"" timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP
+);",
+                "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_LeaveOvertimeRequests_RequestCode\" ON \"LeaveOvertimeRequests\" (\"RequestCode\");",
+                "CREATE INDEX IF NOT EXISTS \"IX_LeaveOvertimeRequests_MemberCode\" ON \"LeaveOvertimeRequests\" (\"MemberCode\");",
+                "CREATE INDEX IF NOT EXISTS \"IX_LeaveOvertimeRequests_ApprovalStage\" ON \"LeaveOvertimeRequests\" (\"ApprovalStage\");",
+                @"
+CREATE TABLE IF NOT EXISTS ""PayoutLockBatches"" (
+    ""Id"" integer GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    ""BatchCode"" character varying(64) NOT NULL,
+    ""PeriodMonth"" character varying(16) NOT NULL,
+    ""Title"" character varying(240) NOT NULL,
+    ""MemberCount"" integer NOT NULL DEFAULT 0,
+    ""TotalGrossVnd"" numeric(18,2) NOT NULL DEFAULT 0,
+    ""TotalOvertimeVnd"" numeric(18,2) NOT NULL DEFAULT 0,
+    ""TotalTaxWithheldVnd"" numeric(18,2) NOT NULL DEFAULT 0,
+    ""TotalNetPayoutVnd"" numeric(18,2) NOT NULL DEFAULT 0,
+    ""LockState"" character varying(24) NOT NULL DEFAULT 'Draft',
+    ""IsImmutable"" boolean NOT NULL DEFAULT false,
+    ""SubmittedBy"" character varying(120) NOT NULL DEFAULT '',
+    ""SubmittedAtUtc"" timestamp with time zone NULL,
+    ""HrApprovedBy"" character varying(120) NOT NULL DEFAULT '',
+    ""HrApprovedAtUtc"" timestamp with time zone NULL,
+    ""CfoApprovedBy"" character varying(120) NOT NULL DEFAULT '',
+    ""CfoApprovedAtUtc"" timestamp with time zone NULL,
+    ""LockedAtUtc"" timestamp with time zone NULL,
+    ""RejectedBy"" character varying(120) NOT NULL DEFAULT '',
+    ""RejectedAtUtc"" timestamp with time zone NULL,
+    ""RejectionReason"" character varying(400) NOT NULL DEFAULT '',
+    ""ApprovalTrailJson"" text NOT NULL DEFAULT '[]',
+    ""ContentSha256"" character varying(128) NOT NULL DEFAULT '',
+    ""Notes"" character varying(600) NOT NULL DEFAULT '',
+    ""CreatedAtUtc"" timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    ""UpdatedAtUtc"" timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP
+);",
+                "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_PayoutLockBatches_BatchCode\" ON \"PayoutLockBatches\" (\"BatchCode\");",
+                "CREATE INDEX IF NOT EXISTS \"IX_PayoutLockBatches_PeriodMonth\" ON \"PayoutLockBatches\" (\"PeriodMonth\");",
+                "CREATE INDEX IF NOT EXISTS \"IX_PayoutLockBatches_LockState\" ON \"PayoutLockBatches\" (\"LockState\");",
+                @"
+CREATE TABLE IF NOT EXISTS ""SubcontractorPayslips"" (
+    ""Id"" integer GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    ""PayslipCode"" character varying(64) NOT NULL,
+    ""BatchId"" integer NOT NULL,
+    ""MemberCode"" character varying(48) NOT NULL,
+    ""MemberName"" character varying(160) NOT NULL,
+    ""Email"" character varying(180) NOT NULL DEFAULT '',
+    ""PeriodMonth"" character varying(16) NOT NULL,
+    ""WorkingDays"" numeric(10,2) NOT NULL DEFAULT 0,
+    ""OvertimeHours"" numeric(10,2) NOT NULL DEFAULT 0,
+    ""BasePayVnd"" numeric(18,2) NOT NULL DEFAULT 0,
+    ""OvertimePayVnd"" numeric(18,2) NOT NULL DEFAULT 0,
+    ""BonusVnd"" numeric(18,2) NOT NULL DEFAULT 0,
+    ""TaxWithheldVnd"" numeric(18,2) NOT NULL DEFAULT 0,
+    ""NetPayoutVnd"" numeric(18,2) NOT NULL DEFAULT 0,
+    ""PayoutStatus"" character varying(24) NOT NULL DEFAULT 'Draft',
+    ""IsLocked"" boolean NOT NULL DEFAULT false,
+    ""PaidAtUtc"" timestamp with time zone NULL,
+    ""CreatedAtUtc"" timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP
+);",
+                "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_SubcontractorPayslips_PayslipCode\" ON \"SubcontractorPayslips\" (\"PayslipCode\");",
+                "CREATE INDEX IF NOT EXISTS \"IX_SubcontractorPayslips_BatchId\" ON \"SubcontractorPayslips\" (\"BatchId\");",
+                "CREATE INDEX IF NOT EXISTS \"IX_SubcontractorPayslips_MemberCode\" ON \"SubcontractorPayslips\" (\"MemberCode\");",
+                "CREATE INDEX IF NOT EXISTS \"IX_SubcontractorPayslips_PeriodMonth\" ON \"SubcontractorPayslips\" (\"PeriodMonth\");"
             };
 
             foreach (var sql in ddlStatements)

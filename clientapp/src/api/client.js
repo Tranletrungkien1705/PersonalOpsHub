@@ -536,6 +536,53 @@ export const api = {
       request('/api/v1/hot-webapps/scan-github', { method: 'POST', body: JSON.stringify(body) })
   },
 
+  // BI Scheduled Pulse, Threshold Alerts, Drilldown & HMAC Snapshots
+  bi: {
+    pulses: () => request('/api/v1/bi/pulses'),
+    createPulse: (body) => request('/api/v1/bi/pulses', { method: 'POST', body: JSON.stringify(body) }),
+    updatePulse: (id, body) => request(`/api/v1/bi/pulses/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+    deletePulse: (id) => request(`/api/v1/bi/pulses/${id}`, { method: 'DELETE' }),
+    sendTestPulse: (id) => request(`/api/v1/bi/pulses/${id}/send-test`, { method: 'POST' }),
+    alertRules: () => request('/api/v1/bi/alert-rules'),
+    createAlertRule: (body) => request('/api/v1/bi/alert-rules', { method: 'POST', body: JSON.stringify(body) }),
+    updateAlertRule: (id, body) => request(`/api/v1/bi/alert-rules/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+    toggleAlertRule: (id) => request(`/api/v1/bi/alert-rules/${id}/toggle`, { method: 'POST' }),
+    deleteAlertRule: (id) => request(`/api/v1/bi/alert-rules/${id}`, { method: 'DELETE' }),
+    evaluateAlertRules: () => request('/api/v1/bi/alert-rules/evaluate', { method: 'POST' }),
+    events: (params = {}) => request(`/api/v1/bi/alert-rules/events${buildQueryString(params)}`),
+    drilldown: (params = {}) => request(`/api/v1/bi/drilldown${buildQueryString(params)}`),
+    createSnapshot: (body) => request('/api/v1/bi/snapshots', { method: 'POST', body: JSON.stringify(body) }),
+    getSnapshot: (token) => request(`/api/v1/bi/snapshots/${encodeURIComponent(token)}`)
+  },
+
+  // User Saved Views (/api/v1/saved-views)
+  savedViews: {
+    list: (appCode, screenKey) => request(`/api/v1/saved-views${buildQueryString({ appCode, screenKey })}`),
+    save: (body) => request('/api/v1/saved-views', { method: 'POST', body: JSON.stringify(body) }),
+    pin: (id, isPinned) => request(`/api/v1/saved-views/${encodeURIComponent(id)}/pin`, { method: 'PATCH', body: JSON.stringify({ isPinned }) }),
+    remove: (id) => request(`/api/v1/saved-views/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  },
+
+  // HR / Subcontractor Ops: Leave, Shift Conflict Validator, 3-Step Payout Lock & ESS
+  hr: {
+    members: () => request('/api/v1/hr/members'),
+    leaveRequests: (params = {}) => request(`/api/v1/hr/leave-requests${buildQueryString(params)}`),
+    createLeaveRequest: (body) => request('/api/v1/hr/leave-requests', { method: 'POST', body: JSON.stringify(body) }),
+    advanceLeaveApproval: (id, body) => request(`/api/v1/hr/leave-requests/${id}/advance-approval`, { method: 'POST', body: JSON.stringify(body) }),
+    shifts: (params = {}) => request(`/api/v1/hr/shifts${buildQueryString(params)}`),
+    validateShiftConflicts: (body) => request('/api/v1/hr/shifts/validate-conflicts', { method: 'POST', body: JSON.stringify(body) }),
+    createShift: (body) => request('/api/v1/hr/shifts', { method: 'POST', body: JSON.stringify(body) }),
+    payoutLocks: () => request('/api/v1/hr/payout-locks'),
+    createPayoutLock: (body) => request('/api/v1/hr/payout-locks', { method: 'POST', body: JSON.stringify(body) }),
+    submitPayoutLock: (id, comment = '') => request(`/api/v1/hr/payout-locks/${id}/submit-lock`, { method: 'POST', body: JSON.stringify({ comment }) }),
+    approveHrPayoutLock: (id, comment = '') => request(`/api/v1/hr/payout-locks/${id}/approve-hr`, { method: 'POST', body: JSON.stringify({ comment }) }),
+    approveCfoPayoutLock: (id, comment = '') => request(`/api/v1/hr/payout-locks/${id}/approve-cfo`, { method: 'POST', body: JSON.stringify({ comment }) }),
+    rejectPayoutLock: (id, comment = '') => request(`/api/v1/hr/payout-locks/${id}/reject`, { method: 'POST', body: JSON.stringify({ comment }) }),
+    deletePayoutLock: (id) => request(`/api/v1/hr/payout-locks/${id}`, { method: 'DELETE' }),
+    essPayslips: (params = {}) => request(`/api/v1/hr/ess/my-payslips${buildQueryString(params)}`),
+    essLeaveBalance: (params = {}) => request(`/api/v1/hr/ess/my-leave-balance${buildQueryString(params)}`)
+  },
+
   // Real Excel (.xlsx) & PDF (.pdf) Exports
   export: {
     sourcingXlsx: (params = {}) =>

@@ -44,6 +44,15 @@ public class AppDbContext : DbContext
     public DbSet<AutomationRule> AutomationRules => Set<AutomationRule>();
     public DbSet<SlaEscalationPolicy> SlaEscalationPolicies => Set<SlaEscalationPolicy>();
     public DbSet<RuleExecutionLog> RuleExecutionLogs => Set<RuleExecutionLog>();
+    public DbSet<ReportPulseSubscription> ReportPulseSubscriptions => Set<ReportPulseSubscription>();
+    public DbSet<ThresholdAlertRule> ThresholdAlertRules => Set<ThresholdAlertRule>();
+    public DbSet<ThresholdAlertEvent> ThresholdAlertEvents => Set<ThresholdAlertEvent>();
+    public DbSet<BiReportSnapshot> BiReportSnapshots => Set<BiReportSnapshot>();
+    public DbSet<MemberLeaveBalance> MemberLeaveBalances => Set<MemberLeaveBalance>();
+    public DbSet<SubcontractorShift> SubcontractorShifts => Set<SubcontractorShift>();
+    public DbSet<LeaveOvertimeRequest> LeaveOvertimeRequests => Set<LeaveOvertimeRequest>();
+    public DbSet<PayoutLockBatch> PayoutLockBatches => Set<PayoutLockBatch>();
+    public DbSet<SubcontractorPayslip> SubcontractorPayslips => Set<SubcontractorPayslip>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {
@@ -288,6 +297,101 @@ public class AppDbContext : DbContext
             e.HasIndex(x => x.RuleId);
             e.HasIndex(x => x.ExecutedAtUtc);
             e.HasIndex(x => x.IsDryRun);
+        });
+
+        modelBuilder.Entity<ReportPulseSubscription>(e =>
+        {
+            e.ToTable("ReportPulseSubscriptions");
+            e.HasIndex(x => x.PulseCode).IsUnique();
+            e.HasIndex(x => x.IsEnabled);
+            e.HasIndex(x => x.NextRunAtUtc);
+            e.Property(x => x.Schedule).HasConversion<string>().HasMaxLength(24);
+        });
+
+        modelBuilder.Entity<ThresholdAlertRule>(e =>
+        {
+            e.ToTable("ThresholdAlertRules");
+            e.HasIndex(x => x.RuleCode).IsUnique();
+            e.HasIndex(x => x.MetricKey);
+            e.HasIndex(x => x.IsEnabled);
+            e.Property(x => x.ThresholdValue).HasPrecision(18, 2);
+            e.Property(x => x.LastEvalValue).HasPrecision(18, 2);
+        });
+
+        modelBuilder.Entity<ThresholdAlertEvent>(e =>
+        {
+            e.ToTable("ThresholdAlertEvents");
+            e.HasIndex(x => x.EventType);
+            e.HasIndex(x => x.CreatedAtUtc);
+            e.HasIndex(x => x.RuleId);
+            e.HasIndex(x => x.PulseId);
+            e.Property(x => x.ObservedValue).HasPrecision(18, 2);
+            e.Property(x => x.ThresholdValue).HasPrecision(18, 2);
+        });
+
+        modelBuilder.Entity<BiReportSnapshot>(e =>
+        {
+            e.ToTable("BiReportSnapshots");
+            e.HasIndex(x => x.SnapshotCode).IsUnique();
+            e.HasIndex(x => x.ExpiresAtUtc);
+        });
+
+        modelBuilder.Entity<MemberLeaveBalance>(e =>
+        {
+            e.ToTable("MemberLeaveBalances");
+            e.HasIndex(x => new { x.MemberCode, x.Year }).IsUnique();
+            e.Property(x => x.AnnualEntitlementDays).HasPrecision(10, 2);
+            e.Property(x => x.UsedDays).HasPrecision(10, 2);
+            e.Property(x => x.PendingDays).HasPrecision(10, 2);
+            e.Property(x => x.RemainingDays).HasPrecision(10, 2);
+            e.Property(x => x.OvertimeHoursYtd).HasPrecision(10, 2);
+            e.Property(x => x.BaseMonthlyRateVnd).HasPrecision(18, 2);
+        });
+
+        modelBuilder.Entity<SubcontractorShift>(e =>
+        {
+            e.ToTable("SubcontractorShifts");
+            e.HasIndex(x => x.ShiftCode).IsUnique();
+            e.HasIndex(x => x.MemberCode);
+            e.HasIndex(x => x.StartUtc);
+        });
+
+        modelBuilder.Entity<LeaveOvertimeRequest>(e =>
+        {
+            e.ToTable("LeaveOvertimeRequests");
+            e.HasIndex(x => x.RequestCode).IsUnique();
+            e.HasIndex(x => x.MemberCode);
+            e.HasIndex(x => x.ApprovalStage);
+            e.Property(x => x.DaysRequested).HasPrecision(10, 2);
+            e.Property(x => x.HoursRequested).HasPrecision(10, 2);
+        });
+
+        modelBuilder.Entity<PayoutLockBatch>(e =>
+        {
+            e.ToTable("PayoutLockBatches");
+            e.HasIndex(x => x.BatchCode).IsUnique();
+            e.HasIndex(x => x.PeriodMonth);
+            e.HasIndex(x => x.LockState);
+            e.Property(x => x.TotalGrossVnd).HasPrecision(18, 2);
+            e.Property(x => x.TotalOvertimeVnd).HasPrecision(18, 2);
+            e.Property(x => x.TotalTaxWithheldVnd).HasPrecision(18, 2);
+            e.Property(x => x.TotalNetPayoutVnd).HasPrecision(18, 2);
+        });
+
+        modelBuilder.Entity<SubcontractorPayslip>(e =>
+        {
+            e.ToTable("SubcontractorPayslips");
+            e.HasIndex(x => x.PayslipCode).IsUnique();
+            e.HasIndex(x => x.BatchId);
+            e.HasIndex(x => x.MemberCode);
+            e.HasIndex(x => x.PeriodMonth);
+            e.Property(x => x.WorkingDays).HasPrecision(10, 2);
+            e.Property(x => x.OvertimeHours).HasPrecision(10, 2);
+            e.Property(x => x.BasePayVnd).HasPrecision(18, 2);
+            e.Property(x => x.OvertimePayVnd).HasPrecision(18, 2);
+            e.Property(x => x.BonusVnd).HasPrecision(18, 2);
+            e.Property(x => x.TaxWithheldVnd).HasPrecision(18, 2);
+            e.Property(x => x.NetPayoutVnd).HasPrecision(18, 2);
         });
     }
 }

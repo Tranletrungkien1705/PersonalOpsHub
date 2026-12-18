@@ -697,7 +697,7 @@ public static class InfraRadarSeeder
                     Source = "VinaCore Radar",
                     Status = "analyzing",
                     IsBookmarked = true,
-                    Notes = "Học kỹ thuật render PDF lazy-page và Audit Trail chi tiết cho ký số HĐĐT / Hợp đồng.",
+                    Notes = "Học kỹ thuật render PDF lazy-page và Nhật ký kiểm toán chi tiết cho ký số HĐĐT / Hợp đồng.",
                     DiscoveredAt = now.AddDays(-19),
                     UpdatedAt = now.AddDays(-2)
                 },
