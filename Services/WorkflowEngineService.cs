@@ -139,6 +139,7 @@ public class WorkflowEngineService : IWorkflowEngineService
         if (code.Contains("NEW_ORDER"))
         {
             var pendingOrders = await _db.EcommerceOrders
+                .AsTracking() // vinacore:tracked-write
                 .Where(o => o.Status == "Mới")
                 .OrderBy(o => o.Id)
                 .Take(5)
@@ -243,6 +244,7 @@ public class WorkflowEngineService : IWorkflowEngineService
         if (code.Contains("REVIEW"))
         {
             var badOrders = await _db.EcommerceOrders
+                .AsTracking() // vinacore:tracked-write
                 .Where(o => o.Rating.HasValue && o.Rating.Value <= 3 && o.Status != "CSKH")
                 .ToListAsync(ct);
 
@@ -257,14 +259,19 @@ public class WorkflowEngineService : IWorkflowEngineService
         }
 
         // Chốt sổ & Tính Lợi nhuận ròng SKU cuối ngày
-        var products = await _db.EcommerceProducts.ToListAsync(ct);
+        var products = await _db.EcommerceProducts
+            .AsTracking() // vinacore:tracked-write
+            .ToListAsync(ct);
         var skuMap = products.ToDictionary(p => p.Sku, StringComparer.OrdinalIgnoreCase);
         foreach (var prod in products)
         {
             _profitCalculator.ApplyProductCalculations(prod);
         }
 
-        var orders = await _db.EcommerceOrders.Where(o => o.Status != "Hoàn/Hủy").ToListAsync(ct);
+        var orders = await _db.EcommerceOrders
+            .AsTracking() // vinacore:tracked-write
+            .Where(o => o.Status != "Hoàn/Hủy")
+            .ToListAsync(ct);
         foreach (var ord in orders)
         {
             if (skuMap.TryGetValue(ord.ProductSku, out var prod))
