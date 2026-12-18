@@ -2,7 +2,7 @@ using System.Security.Claims;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using PersonalOpsHub.Services;
+using VinaCore.Core.Consent;
 
 namespace PersonalOpsHub.Controllers;
 
@@ -13,16 +13,35 @@ namespace PersonalOpsHub.Controllers;
 [Route("api/v1/consent")]
 public sealed class ConsentController : ControllerBase
 {
-    private readonly ConsentStoreService _store;
+    private static readonly VinaConsentPolicy AppPolicy = new(
+        Title: "Chính sách Bảo vệ & Lưu trữ Dữ liệu Cá nhân PersonalOpsHub",
+        Tier1Description: "Tôi đồng ý cho PersonalOpsHub lưu trữ và sử dụng thông tin cá nhân (Họ tên, Email, Số điện thoại, Vai trò vận hành và thông tin phiên đăng nhập) để xác thực và phục vụ vận hành nghiệp vụ theo Nghị định 13/2023/NĐ-CP.",
+        Tier2Description: "Cho phép ghi nhớ tùy chỉnh giao diện (bộ lọc 117 SKU, tỷ giá CNY, chế độ hiển thị) và lịch sử hội thoại / thao tác trợ lý vận hành theo tài khoản của tôi.",
+        DataCollected:
+        [
+            "Họ và tên, Email, Số điện thoại liên hệ & Vai trò công việc",
+            "Nhật ký đồng thuận & phiên đăng nhập (Thời điểm UTC, Địa chỉ IP, User-Agent)",
+            "Tùy chỉnh giao diện, bộ lọc và lịch sử hội thoại trợ lý AI (chỉ lưu khi bật Mức 2)"
+        ],
+        RetentionPeriod: "Trong suốt thời gian tài khoản hoạt động và tối đa 12 tháng sau khi yêu cầu xóa/hủy theo quy định kế toán - thuế Việt Nam.",
+        UserRights:
+        [
+            "Quyền được biết và xem lại lịch sử đồng thuận",
+            "Quyền tải xuống bản sao dữ liệu cá nhân (JSON)",
+            "Quyền rút lại đồng thuận Mức 2 (tùy chọn) hoặc toàn bộ bất cứ lúc nào",
+            "Quyền khiếu nại và yêu cầu chỉnh sửa/xóa dữ liệu theo NĐ 13/2023/NĐ-CP"
+        ]);
 
-    public ConsentController(ConsentStoreService store)
+    private readonly VinaConsentStore _store;
+
+    public ConsentController(VinaConsentStore store)
     {
         _store = store;
     }
 
     [HttpGet("policy")]
     [AllowAnonymous]
-    public IActionResult GetPolicy() => Ok(ConsentPolicyDto.Default);
+    public IActionResult GetPolicy() => Ok(AppPolicy);
 
     [HttpGet("me")]
     [AllowAnonymous]
@@ -40,7 +59,7 @@ public sealed class ConsentController : ControllerBase
     [AllowAnonymous]
     public async Task<IActionResult> AcceptConsent([FromBody] AcceptConsentRequest request, CancellationToken ct)
     {
-        var check = ConsentStoreService.ValidateAcceptRequest(request);
+        var check = VinaConsentValidator.ValidateRequest(request);
         if (!check.IsValid)
         {
             return BadRequest(new

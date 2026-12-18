@@ -929,6 +929,7 @@ public sealed class B2bLeadFinderService
 
         // Cross-check with existing DB leads
         var existingLeads = await db.B2bLeads
+            .AsNoTracking()
             .Select(x => new { x.Id, x.TaxCode, x.CompanyName })
             .ToListAsync(ct);
 
@@ -1218,6 +1219,7 @@ public sealed class B2bLeadFinderService
         }
 
         var existing = await db.B2bLeads
+            .AsNoTracking()
             .Select(x => new { x.TaxCode, x.CompanyName })
             .ToListAsync(ct);
 

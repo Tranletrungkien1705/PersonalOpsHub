@@ -59,7 +59,6 @@ builder.Services.AddScoped<EcosystemBridgeService>();
 builder.Services.AddScoped<OpsExportService>();
 builder.Services.AddScoped<CashflowBiService>();
 builder.Services.AddSingleton<Tt78HiloXmlService>();
-builder.Services.AddSingleton<ConsentStoreService>();
 builder.Services.AddSingleton<AiFreeTokenRouterService>();
 
 builder.Services.AddSingleton<IVinaCopilotTool, GetCashflowAndRunwaySummaryTool>();

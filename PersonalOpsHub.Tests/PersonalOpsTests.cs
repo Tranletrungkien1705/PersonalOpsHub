@@ -148,7 +148,7 @@ public class PersonalOpsTests
         Assert.Equal("Success", status);
         Assert.Equal(2, processed);
         Assert.Contains("Dry-Run", summary);
-        var logs = await db.EmailDeliveryLogs.Where(l => l.CampaignName == "Test VIP DryRun").ToListAsync();
+        var logs = await db.EmailDeliveryLogs.AsNoTracking().Where(l => l.CampaignName == "Test VIP DryRun").ToListAsync();
         Assert.Equal(2, logs.Count);
         Assert.All(logs, l => Assert.Contains("VIP99", l.RenderedSubject));
     }
@@ -598,7 +598,7 @@ public class PersonalOpsTests
         var log = await engine.ExecuteWorkflowAsync(wf.Id);
 
         Assert.Equal("Success", log.Status);
-        var newLogs = await db.EmailDeliveryLogs.Skip(logsBefore).ToListAsync();
+        var newLogs = await db.EmailDeliveryLogs.AsNoTracking().Skip(logsBefore).ToListAsync();
         Assert.NotEmpty(newLogs);
         Assert.All(newLogs, l =>
         {

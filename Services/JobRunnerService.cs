@@ -285,7 +285,7 @@ public class JobRunnerService : IJobRunnerService
             candidates.AddRange(BuildFallbackLeads());
         }
 
-        var existingUrls = (await _db.PartTimeJobLeads.Select(x => x.ApplyUrl).ToListAsync(ct))
+        var existingUrls = (await _db.PartTimeJobLeads.AsNoTracking().Select(x => x.ApplyUrl).ToListAsync(ct))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         var newLeads = new List<PartTimeJobLead>();

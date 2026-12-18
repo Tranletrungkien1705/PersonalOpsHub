@@ -11,7 +11,7 @@ public static class ShipmentLedgerSeeder
     public static async Task SeedAsync(AppDbContext db, CancellationToken ct = default)
     {
         var existingCodes = new HashSet<string>(
-            await db.ShipmentBatches.Select(x => x.BatchCode).ToListAsync(ct),
+            await db.ShipmentBatches.AsNoTracking().Select(x => x.BatchCode).ToListAsync(ct),
             StringComparer.OrdinalIgnoreCase);
 
         var now = DateTime.UtcNow;
@@ -30,11 +30,13 @@ public static class ShipmentLedgerSeeder
 
         // Nạp chi phí phát sinh và nhật ký kho cho mọi lô đã tồn tại nhưng chưa có dữ liệu con (idempotent)
         var allBatches = await db.ShipmentBatches
+            .AsNoTracking()
             .Where(x => definitions.Select(d => d.Batch.BatchCode).Contains(x.BatchCode))
             .ToListAsync(ct);
 
         var batchIds = allBatches.Select(x => x.Id).ToList();
         var batchIdsWithExpenses = (await db.ShipmentExpenseItems
+                .AsNoTracking()
                 .Where(x => batchIds.Contains(x.BatchId))
                 .Select(x => x.BatchId)
                 .Distinct()
@@ -42,6 +44,7 @@ public static class ShipmentLedgerSeeder
             .ToHashSet();
 
         var batchIdsWithMovements = (await db.WarehouseMovementLogs
+                .AsNoTracking()
                 .Where(x => batchIds.Contains(x.BatchId))
                 .Select(x => x.BatchId)
                 .Distinct()

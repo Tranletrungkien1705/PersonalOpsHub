@@ -12,7 +12,7 @@ public static partial class SourcingSeeder
     public static async Task SeedAsync(AppDbContext db, CancellationToken ct = default)
     {
         var existingCodes = new HashSet<string>(
-            await db.SupplierOffers.Select(x => x.SkuCode).ToListAsync(ct),
+            await db.SupplierOffers.AsNoTracking().Select(x => x.SkuCode).ToListAsync(ct),
             StringComparer.OrdinalIgnoreCase);
 
         var now = DateTime.UtcNow;

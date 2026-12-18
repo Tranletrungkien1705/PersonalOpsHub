@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using PersonalOpsHub.Models;
 using PersonalOpsHub.Services;
+using VinaCore.Core.Consent;
 
 namespace PersonalOpsHub.Controllers;
 
@@ -17,9 +18,9 @@ namespace PersonalOpsHub.Controllers;
 public class AuthController : ControllerBase
 {
     private readonly OpsAuthService _authService;
-    private readonly ConsentStoreService _consentStore;
+    private readonly VinaConsentStore _consentStore;
 
-    public AuthController(OpsAuthService authService, ConsentStoreService consentStore)
+    public AuthController(OpsAuthService authService, VinaConsentStore consentStore)
     {
         _authService = authService;
         _consentStore = consentStore;
@@ -66,7 +67,7 @@ public class AuthController : ControllerBase
             return BadRequest(new
             {
                 error = "CONSENT_TIER1_REQUIRED",
-                message = ConsentStoreService.RequiredErrorMessage
+                message = VinaConsentValidator.RequiredErrorMessage
             });
         }
 
@@ -123,7 +124,7 @@ public class AuthController : ControllerBase
             return BadRequest(new
             {
                 error = "CONSENT_TIER1_REQUIRED",
-                message = ConsentStoreService.RequiredErrorMessage
+                message = VinaConsentValidator.RequiredErrorMessage
             });
         }
 

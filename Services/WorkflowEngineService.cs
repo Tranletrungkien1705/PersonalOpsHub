@@ -174,6 +174,7 @@ public class WorkflowEngineService : IWorkflowEngineService
                 if (contacts.Count > 0)
                 {
                     var featuredProduct = (await _db.EcommerceProducts
+                        .AsNoTracking()
                         .Select(p => new { p.Name, p.NetProfit })
                         .ToListAsync(ct))
                         .OrderByDescending(p => p.NetProfit)
