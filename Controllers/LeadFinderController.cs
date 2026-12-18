@@ -45,7 +45,9 @@ public class LeadFinderController : ControllerBase
                 new { message = "Cơ sở dữ liệu đang khởi tạo, vui lòng thử lại sau vài giây." });
         }
 
-        var leads = await _db.B2bLeads.AsNoTracking().ToListAsync(ct);
+        var leads = await _db.B2bLeads.AsNoTracking()
+            .Where(l => l.Stage != "merged" && l.MergedIntoLeadId == null)
+            .ToListAsync(ct);
         var logs = await _db.B2bOutreachLogs.AsNoTracking().OrderByDescending(x => x.CreatedAt).Take(100).ToListAsync(ct);
 
         var totalLeads = leads.Count;
@@ -199,6 +201,10 @@ public class LeadFinderController : ControllerBase
         {
             var st = stage.Trim().ToLowerInvariant();
             query = query.Where(x => x.Stage == st);
+        }
+        else
+        {
+            query = query.Where(x => x.Stage != "merged" && x.MergedIntoLeadId == null);
         }
 
         if (!string.IsNullOrWhiteSpace(tier) && tier != "Tất cả")
@@ -673,7 +679,7 @@ public class LeadFinderController : ControllerBase
         return Ok(dtos);
     }
 
-    private static B2bLeadDto ToDto(B2bLead entity, int outreachCount)
+    public static B2bLeadDto ToDto(B2bLead entity, int outreachCount)
     {
         var primary = B2bLeadFinderService.ResolvePrimaryApp(entity);
         var (netCode, netName) = B2bLeadFinderService.ResolveNetwork(null, null, entity.Province, entity.TaxCode);
@@ -723,6 +729,9 @@ public class LeadFinderController : ControllerBase
             SyncedToCrm = entity.SyncedToCrm,
             SyncedCrmTarget = entity.SyncedCrmTarget,
             LastContactedAt = entity.LastContactedAt,
+            MergedIntoLeadId = entity.MergedIntoLeadId,
+            EnrichedAtUtc = entity.EnrichedAtUtc,
+            EnrichmentMetadataJson = string.IsNullOrWhiteSpace(entity.EnrichmentMetadataJson) ? "{}" : entity.EnrichmentMetadataJson,
             CreatedAt = entity.CreatedAt,
             UpdatedAt = entity.UpdatedAt,
             OutreachCount = outreachCount

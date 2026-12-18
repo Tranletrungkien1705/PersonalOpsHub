@@ -68,6 +68,12 @@ public class B2bLead
 
     public DateTime? LastContactedAt { get; set; }
 
+    public int? MergedIntoLeadId { get; set; }
+
+    public DateTime? EnrichedAtUtc { get; set; }
+
+    public string EnrichmentMetadataJson { get; set; } = "{}";
+
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
@@ -135,6 +141,9 @@ public sealed class B2bLeadDto
     public bool SyncedToCrm { get; set; }
     public string SyncedCrmTarget { get; set; } = string.Empty;
     public DateTime? LastContactedAt { get; set; }
+    public int? MergedIntoLeadId { get; set; }
+    public DateTime? EnrichedAtUtc { get; set; }
+    public string EnrichmentMetadataJson { get; set; } = "{}";
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
     public int OutreachCount { get; set; }

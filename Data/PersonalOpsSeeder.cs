@@ -736,6 +736,7 @@ public static class PersonalOpsSeeder
 
         await db.SaveChangesAsync();
         await B2bLeadSeeder.SeedAsync(db);
+        await B2bLeadSeeder.SeedDuplicatesAndAutomationAsync(db);
     }
 
     private static EcommerceOrder CreateSeedOrder(

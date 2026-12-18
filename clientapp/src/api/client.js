@@ -432,7 +432,27 @@ export const api = {
     saveAutoSchedule: (body) => request('/api/v1/lead-finder/auto-schedule', { method: 'PUT', body: JSON.stringify(body) }),
     runAutoScheduleNow: () => request('/api/v1/lead-finder/auto-schedule/run-now', { method: 'POST', body: '{}' }),
     syncCrm: (id, body) => request(`/api/v1/lead-finder/leads/${id}/sync-crm`, { method: 'POST', body: JSON.stringify(body) }),
-    logs: (params = {}) => request(`/api/v1/lead-finder/logs${buildQueryString(params)}`)
+    logs: (params = {}) => request(`/api/v1/lead-finder/logs${buildQueryString(params)}`),
+    duplicates: (threshold = 0.75) => request(`/api/v1/leads/duplicates${buildQueryString({ threshold })}`),
+    merge: (body) => request('/api/v1/leads/merge', { method: 'POST', body: JSON.stringify(body) }),
+    enrich: (id) => request(`/api/v1/leads/${id}/enrich`, { method: 'POST', body: '{}' }),
+    mergeAudits: (limit = 30) => request(`/api/v1/leads/merge-audits${buildQueryString({ limit })}`)
+  },
+
+  // CRM SLA & Automation Rules
+  automationRules: {
+    list: (params = {}) => request(`/api/v1/automation-rules${buildQueryString(params)}`),
+    create: (body) => request('/api/v1/automation-rules', { method: 'POST', body: JSON.stringify(body) }),
+    update: (id, body) => request(`/api/v1/automation-rules/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+    toggle: (id) => request(`/api/v1/automation-rules/${id}/toggle`, { method: 'PATCH' }),
+    remove: (id) => request(`/api/v1/automation-rules/${id}`, { method: 'DELETE' }),
+    dryRun: (id) => request(`/api/v1/automation-rules/${id}/dry-run`, { method: 'POST', body: '{}' }),
+    runNow: (id) => request(`/api/v1/automation-rules/${id}/run`, { method: 'POST', body: '{}' }),
+    logs: (params = {}) => request(`/api/v1/automation-rules/logs${buildQueryString(params)}`),
+    slaPolicies: () => request('/api/v1/sla-policies'),
+    slaEscalations: (id = 0) => request(`/api/v1/sla-policies/${id}/escalations`),
+    triggerSlaEscalation: (id = 0, body = {}) =>
+      request(`/api/v1/sla-policies/${id}/escalations`, { method: 'POST', body: JSON.stringify(body) })
   },
 
   // Free AI Token Multi-Provider Cascade Router (/free-apis)

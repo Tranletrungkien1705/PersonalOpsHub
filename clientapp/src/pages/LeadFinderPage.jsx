@@ -3,8 +3,10 @@ import Icon from '../components/Icons';
 import KpiCard from '../components/KpiCard';
 import DetailDrawer from '../components/DetailDrawer';
 import PaginationBar from '../components/PaginationBar';
+import DuplicateScannerBanner from '../components/DuplicateScannerBanner';
+import SideBySideMergeModal, { EnrichCompanyButton } from '../components/SideBySideMergeModal';
 import { api, fmtDate, fmtMoney } from '../api/client';
-import { VinaFloatingBulkBar, useVinaPageExport } from '../vinacore-ui';
+import { VinaFloatingBulkBar, VinaSavedViewsBar, useVinaPageExport } from '../vinacore-ui';
 
 const INDUSTRIES = [
   'Ô tô & Đại lý',
@@ -226,6 +228,15 @@ export default function LeadFinderPage({ subView = 'scanner', onSelectSubView, o
   const [leadForm, setLeadForm] = useState(EMPTY_LEAD_FORM);
   const [leadFormBusy, setLeadFormBusy] = useState(false);
 
+  // Duplicate Scanner, Merge & Enrich state
+  const [dupThreshold, setDupThreshold] = useState(0.75);
+  const [dupData, setDupData] = useState({ clusterCount: 0, duplicateLeadCount: 0, clusters: [] });
+  const [dupLoading, setDupLoading] = useState(false);
+  const [mergeModalOpen, setMergeModalOpen] = useState(false);
+  const [mergeClusterIdx, setMergeClusterIdx] = useState(0);
+  const [mergingBusy, setMergingBusy] = useState(false);
+  const [enrichingLeadId, setEnrichingLeadId] = useState(null);
+
   const switchTab = (nextTab) => {
     onSelectSubView?.(nextTab);
   };
@@ -233,20 +244,22 @@ export default function LeadFinderPage({ subView = 'scanner', onSelectSubView, o
   const loadAll = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
     try {
-      const [sumRes, leadsRes, logsRes, tplRes, catalogRes, schedRes, routerRes] = await Promise.all([
+      const [sumRes, leadsRes, logsRes, tplRes, catalogRes, schedRes, routerRes, dupRes] = await Promise.all([
         api.leadFinder.summary(),
         api.leadFinder.leads(),
         api.leadFinder.logs({ limit: 100 }),
         api.leadFinder.templates(),
         api.leadFinder.appCatalog().catch(() => []),
         api.leadFinder.getAutoSchedule().catch(() => null),
-        api.aiFreeRouter.status().catch(() => null)
+        api.aiFreeRouter.status().catch(() => null),
+        api.leadFinder.duplicates(dupThreshold).catch(() => ({ clusterCount: 0, duplicateLeadCount: 0, clusters: [] }))
       ]);
       setSummary(sumRes);
       const nextLeads = Array.isArray(leadsRes) ? leadsRes : [];
       setLeads(nextLeads);
       setLogs(Array.isArray(logsRes) ? logsRes : []);
       setTemplatesData(tplRes);
+      if (dupRes) setDupData(dupRes);
       if (Array.isArray(catalogRes) && catalogRes.length > 0) {
         setAppCatalog(catalogRes);
       }
@@ -270,7 +283,56 @@ export default function LeadFinderPage({ subView = 'scanner', onSelectSubView, o
     } finally {
       if (!silent) setLoading(false);
     }
-  }, [notify]);
+  }, [notify, dupThreshold]);
+
+  const scanDuplicates = useCallback(async (nextThreshold = dupThreshold) => {
+    setDupLoading(true);
+    try {
+      const res = await api.leadFinder.duplicates(nextThreshold);
+      setDupData(res || { clusterCount: 0, duplicateLeadCount: 0, clusters: [] });
+    } catch (err) {
+      notify?.(err?.message || 'Quét trùng lặp thất bại.', 'err');
+    } finally {
+      setDupLoading(false);
+    }
+  }, [dupThreshold, notify]);
+
+  const handleEnrichLead = useCallback(async (leadId) => {
+    if (!leadId || enrichingLeadId) return;
+    setEnrichingLeadId(leadId);
+    try {
+      const res = await api.leadFinder.enrich(leadId);
+      if (res?.lead) {
+        setLeads((prev) => prev.map((x) => (x.id === res.lead.id ? res.lead : x)));
+        setSelectedLead((prev) => (prev && prev.id === res.lead.id ? res.lead : prev));
+      }
+      notify?.(res?.message || 'Đã làm giàu dữ liệu MST/Domain thành công.', 'ok');
+      await scanDuplicates(dupThreshold);
+      onAnyChange?.();
+    } catch (err) {
+      notify?.(err?.message || 'Làm giàu dữ liệu thất bại.', 'err');
+    } finally {
+      setEnrichingLeadId(null);
+    }
+  }, [enrichingLeadId, dupThreshold, notify, onAnyChange, scanDuplicates]);
+
+  const handleMergeSubmit = useCallback(async (payload) => {
+    setMergingBusy(true);
+    try {
+      const res = await api.leadFinder.merge(payload);
+      notify?.(res?.message || 'Đã gộp hồ sơ trùng lặp thành công.', 'ok');
+      setMergeModalOpen(false);
+      if (selectedLead && (payload.duplicateIds || []).includes(selectedLead.id)) {
+        setSelectedLead(res?.survivor || null);
+      }
+      await loadAll(true);
+      onAnyChange?.();
+    } catch (err) {
+      notify?.(err?.message || 'Gộp hồ sơ trùng lặp thất bại.', 'err');
+    } finally {
+      setMergingBusy(false);
+    }
+  }, [loadAll, notify, onAnyChange, selectedLead]);
 
   const catalogOptions = useMemo(() => {
     if (appCatalog.length > 0) return appCatalog;
@@ -1323,6 +1385,22 @@ export default function LeadFinderPage({ subView = 'scanner', onSelectSubView, o
       {/* ── TAB 2: DANH SÁCH KHÁCH HÀNG TIỀM NĂNG ──────────────────────────── */}
       {activeTab === 'leads' && (
         <>
+          <DuplicateScannerBanner
+            clusters={dupData?.clusters || []}
+            duplicateLeadCount={dupData?.duplicateLeadCount || 0}
+            threshold={dupThreshold}
+            loading={dupLoading}
+            onThresholdChange={(th) => {
+              setDupThreshold(th);
+              scanDuplicates(th);
+            }}
+            onRescan={(th) => scanDuplicates(th)}
+            onOpenMerge={(_, idx = 0) => {
+              setMergeClusterIdx(idx);
+              setMergeModalOpen(true);
+            }}
+          />
+
           <div className="kpi-grid">
             <KpiCard
               label="Tổng doanh nghiệp B2B"
@@ -1405,6 +1483,37 @@ export default function LeadFinderPage({ subView = 'scanner', onSelectSubView, o
                   </button>
                 )}
               </div>
+            </div>
+
+            <div style={{ marginBottom: 10 }}>
+              <VinaSavedViewsBar
+                appCode="PersonalOpsHub"
+                screenKey="b2b-leads"
+                defaultViews={[
+                  { id: 'lf-hot', name: 'Lead Nóng (Hot)', filters: { tier: 'Hot' }, isPinned: true },
+                  { id: 'lf-new', name: 'Mới quét chưa liên hệ', filters: { stage: 'new' }, isPinned: true },
+                  { id: 'lf-quoted', name: 'Đang chờ báo giá', filters: { stage: 'quoted' }, isPinned: false }
+                ]}
+                currentFilters={{
+                  tier: filterTier === 'Tất cả' ? '' : filterTier,
+                  industry: filterIndustry === 'Tất cả' ? '' : filterIndustry,
+                  stage: filterStage === 'Tất cả' ? '' : filterStage,
+                  app: filterApp === 'Tất cả' ? '' : filterApp
+                }}
+                onApplyView={(f) => {
+                  setFilterTier(f?.tier || 'Tất cả');
+                  setFilterIndustry(f?.industry || 'Tất cả');
+                  setFilterStage(f?.stage || 'Tất cả');
+                  setFilterApp(f?.app || 'Tất cả');
+                }}
+                onResetFilters={() => {
+                  setFilterQ('');
+                  setFilterTier('Tất cả');
+                  setFilterIndustry('Tất cả');
+                  setFilterStage('Tất cả');
+                  setFilterApp('Tất cả');
+                }}
+              />
             </div>
 
             <div className="filter-bar">
@@ -1615,6 +1724,12 @@ export default function LeadFinderPage({ subView = 'scanner', onSelectSubView, o
                                 >
                                   <span>+ Drip</span>
                                 </button>
+                                <EnrichCompanyButton
+                                  leadId={l.id}
+                                  busy={enrichingLeadId === l.id}
+                                  label="Enrich"
+                                  onEnrich={handleEnrichLead}
+                                />
                                 <button
                                   type="button"
                                   className="btn ghost xs"
@@ -2177,8 +2292,21 @@ export default function LeadFinderPage({ subView = 'scanner', onSelectSubView, o
                     <Icon name="externalLink" size={14} />
                     <span>{drawerBusy === 'sync-MiniDMS' ? 'Đang đồng bộ...' : 'Đồng bộ MiniDMS'}</span>
                   </button>
+                  <EnrichCompanyButton
+                    leadId={selectedLead.id}
+                    busy={enrichingLeadId === selectedLead.id}
+                    size="sm"
+                    label="Enrich MST/Domain"
+                    onEnrich={handleEnrichLead}
+                  />
                 </div>
               </div>
+
+              {selectedLead.enrichedAtUtc && (
+                <div className="b2b-enrich-meta" style={{ marginTop: 8 }}>
+                  <span className="badge info">Đã làm giàu MST/Domain ({fmtDate(selectedLead.enrichedAtUtc)})</span>
+                </div>
+              )}
 
               {selectedLead.syncedToCrm && (
                 <div style={{ marginTop: 8 }}>
@@ -3161,6 +3289,17 @@ export default function LeadFinderPage({ subView = 'scanner', onSelectSubView, o
           </div>
         </div>
       )}
+
+      <SideBySideMergeModal
+        open={mergeModalOpen}
+        clusters={dupData?.clusters || []}
+        initialClusterIndex={mergeClusterIdx}
+        onClose={() => setMergeModalOpen(false)}
+        onMergeSubmit={handleMergeSubmit}
+        onEnrichLead={handleEnrichLead}
+        enrichingLeadId={enrichingLeadId}
+        merging={mergingBusy}
+      />
     </div>
   );
 }

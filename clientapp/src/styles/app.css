@@ -1334,3 +1334,93 @@ tr.b2b-row-selected td {
     max-width: 100%;
   }
 }
+
+/* ── CRM Duplicate Scanner, Side-by-Side Merge & Automation Builder ───────── */
+.b2b-dup-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  margin-bottom: 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: #ffffff;
+  box-shadow: var(--shadow-xs);
+  max-width: 100%;
+}
+.b2b-dup-banner.has-dups {
+  background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
+  border-color: #fde68a;
+}
+.b2b-dup-banner-info {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+.b2b-merge-modal {
+  width: min(880px, calc(100vw - 24px)) !important;
+  max-width: calc(100vw - 24px) !important;
+  max-height: 90dvh;
+  overflow-y: auto;
+  box-sizing: border-box;
+}
+.b2b-merge-survivor-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 8px;
+}
+.b2b-survivor-card {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: #ffffff;
+  cursor: pointer;
+  min-width: 0;
+}
+.b2b-survivor-card.active {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+.b2b-winner-options {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+.b2b-winner-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  cursor: pointer;
+  font-size: 12px;
+  margin: 0;
+}
+.b2b-winner-option.selected {
+  border-color: var(--brand);
+  background: #f0fdf4;
+}
+.b2b-winner-text {
+  min-width: 0;
+  word-break: break-word;
+}
+.b2b-builder-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.9fr) minmax(0, 1.2fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+@media (max-width: 768px) {
+  .b2b-builder-row {
+    grid-template-columns: 1fr;
+  }
+  .b2b-merge-modal input,
+  .b2b-merge-modal select,
+  .b2b-merge-modal textarea {
+    font-size: 16px !important;
+  }
+}

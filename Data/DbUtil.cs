@@ -89,6 +89,12 @@ public static class DbUtil
                 "ALTER TABLE \"PartTimeJobLeads\" ADD COLUMN \"Notes\" TEXT NOT NULL DEFAULT '';", logger);
             await EnsureSqliteColumnAsync(db, "EcommerceOrders", "Rating",
                 "ALTER TABLE \"EcommerceOrders\" ADD COLUMN \"Rating\" INTEGER NULL;", logger);
+            await EnsureSqliteColumnAsync(db, "B2bLeads", "MergedIntoLeadId",
+                "ALTER TABLE \"B2bLeads\" ADD COLUMN \"MergedIntoLeadId\" INTEGER NULL;", logger);
+            await EnsureSqliteColumnAsync(db, "B2bLeads", "EnrichedAtUtc",
+                "ALTER TABLE \"B2bLeads\" ADD COLUMN \"EnrichedAtUtc\" TEXT NULL;", logger);
+            await EnsureSqliteColumnAsync(db, "B2bLeads", "EnrichmentMetadataJson",
+                "ALTER TABLE \"B2bLeads\" ADD COLUMN \"EnrichmentMetadataJson\" TEXT NOT NULL DEFAULT '{}';", logger);
 
             await db.Database.ExecuteSqlRawAsync(@"
 CREATE TABLE IF NOT EXISTS ""SupplierOffers"" (
@@ -402,7 +408,74 @@ CREATE TABLE IF NOT EXISTS ""FreeAiProviderConfigs"" (
     ""UpdatedAtUtc"" TEXT NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS ""IX_FreeAiProviderConfigs_ProviderId"" ON ""FreeAiProviderConfigs"" (""ProviderId"");
-CREATE INDEX IF NOT EXISTS ""IX_FreeAiProviderConfigs_Priority"" ON ""FreeAiProviderConfigs"" (""Priority"");");
+CREATE INDEX IF NOT EXISTS ""IX_FreeAiProviderConfigs_Priority"" ON ""FreeAiProviderConfigs"" (""Priority"");
+
+CREATE TABLE IF NOT EXISTS ""MergeAuditRecords"" (
+    ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_MergeAuditRecords"" PRIMARY KEY AUTOINCREMENT,
+    ""EntityType"" TEXT NOT NULL DEFAULT 'Lead',
+    ""SurvivorId"" INTEGER NOT NULL,
+    ""MergedIdsJson"" TEXT NOT NULL DEFAULT '[]',
+    ""FieldOverridesJson"" TEXT NOT NULL DEFAULT '{{}}',
+    ""RelinkedCountsJson"" TEXT NOT NULL DEFAULT '{{}}',
+    ""MergedBy"" TEXT NOT NULL DEFAULT 'Admin',
+    ""MergedAtUtc"" TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ""IX_MergeAuditRecords_EntityType"" ON ""MergeAuditRecords"" (""EntityType"");
+CREATE INDEX IF NOT EXISTS ""IX_MergeAuditRecords_SurvivorId"" ON ""MergeAuditRecords"" (""SurvivorId"");
+CREATE INDEX IF NOT EXISTS ""IX_MergeAuditRecords_MergedAtUtc"" ON ""MergeAuditRecords"" (""MergedAtUtc"");
+
+CREATE TABLE IF NOT EXISTS ""AutomationRules"" (
+    ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_AutomationRules"" PRIMARY KEY AUTOINCREMENT,
+    ""Name"" TEXT NOT NULL,
+    ""TriggerEvent"" TEXT NOT NULL DEFAULT 'LeadIdleSla',
+    ""ConditionsJson"" TEXT NOT NULL DEFAULT '[]',
+    ""ActionsJson"" TEXT NOT NULL DEFAULT '[]',
+    ""Priority"" INTEGER NOT NULL DEFAULT 10,
+    ""IsActive"" INTEGER NOT NULL DEFAULT 1,
+    ""ExecutionCount"" INTEGER NOT NULL DEFAULT 0,
+    ""LastRunUtc"" TEXT NULL,
+    ""Description"" TEXT NOT NULL DEFAULT '',
+    ""CreatedAtUtc"" TEXT NOT NULL,
+    ""UpdatedAtUtc"" TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ""IX_AutomationRules_TriggerEvent"" ON ""AutomationRules"" (""TriggerEvent"");
+CREATE INDEX IF NOT EXISTS ""IX_AutomationRules_IsActive"" ON ""AutomationRules"" (""IsActive"");
+CREATE INDEX IF NOT EXISTS ""IX_AutomationRules_Priority"" ON ""AutomationRules"" (""Priority"");
+
+CREATE TABLE IF NOT EXISTS ""SlaEscalationPolicies"" (
+    ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_SlaEscalationPolicies"" PRIMARY KEY AUTOINCREMENT,
+    ""RuleId"" INTEGER NULL,
+    ""PolicyName"" TEXT NOT NULL,
+    ""EntityScope"" TEXT NOT NULL DEFAULT 'B2bLead',
+    ""ThresholdHours"" INTEGER NOT NULL DEFAULT 24,
+    ""EscalationLevel"" INTEGER NOT NULL DEFAULT 1,
+    ""EscalateToRole"" TEXT NOT NULL DEFAULT 'SalesLead',
+    ""NotifyChannel"" TEXT NOT NULL DEFAULT 'InApp',
+    ""TargetStage"" TEXT NOT NULL DEFAULT 'new',
+    ""IsActive"" INTEGER NOT NULL DEFAULT 1,
+    ""CreatedAtUtc"" TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ""IX_SlaEscalationPolicies_RuleId"" ON ""SlaEscalationPolicies"" (""RuleId"");
+CREATE INDEX IF NOT EXISTS ""IX_SlaEscalationPolicies_IsActive"" ON ""SlaEscalationPolicies"" (""IsActive"");
+
+CREATE TABLE IF NOT EXISTS ""RuleExecutionLogs"" (
+    ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_RuleExecutionLogs"" PRIMARY KEY AUTOINCREMENT,
+    ""RuleId"" INTEGER NOT NULL,
+    ""RuleName"" TEXT NOT NULL DEFAULT '',
+    ""TriggerEvent"" TEXT NOT NULL DEFAULT '',
+    ""EntityType"" TEXT NOT NULL DEFAULT 'B2bLead',
+    ""EntityId"" INTEGER NULL,
+    ""EntityLabel"" TEXT NOT NULL DEFAULT '',
+    ""IsDryRun"" INTEGER NOT NULL DEFAULT 0,
+    ""Status"" TEXT NOT NULL DEFAULT 'Success',
+    ""MatchedConditionsJson"" TEXT NOT NULL DEFAULT '[]',
+    ""ExecutedActionsJson"" TEXT NOT NULL DEFAULT '[]',
+    ""Summary"" TEXT NOT NULL DEFAULT '',
+    ""ExecutedAtUtc"" TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ""IX_RuleExecutionLogs_RuleId"" ON ""RuleExecutionLogs"" (""RuleId"");
+CREATE INDEX IF NOT EXISTS ""IX_RuleExecutionLogs_ExecutedAtUtc"" ON ""RuleExecutionLogs"" (""ExecutedAtUtc"");
+CREATE INDEX IF NOT EXISTS ""IX_RuleExecutionLogs_IsDryRun"" ON ""RuleExecutionLogs"" (""IsDryRun"");");
         }
         else if (db.Database.IsNpgsql())
         {
@@ -411,6 +484,9 @@ CREATE INDEX IF NOT EXISTS ""IX_FreeAiProviderConfigs_Priority"" ON ""FreeAiProv
                 "ALTER TABLE IF EXISTS \"ScheduledJobs\" ADD COLUMN IF NOT EXISTS \"IntervalMinutes\" integer NOT NULL DEFAULT 0;",
                 "ALTER TABLE IF EXISTS \"PartTimeJobLeads\" ADD COLUMN IF NOT EXISTS \"Notes\" character varying(1000) NOT NULL DEFAULT '';",
                 "ALTER TABLE IF EXISTS \"EcommerceOrders\" ADD COLUMN IF NOT EXISTS \"Rating\" integer NULL;",
+                "ALTER TABLE IF EXISTS \"B2bLeads\" ADD COLUMN IF NOT EXISTS \"MergedIntoLeadId\" integer NULL;",
+                "ALTER TABLE IF EXISTS \"B2bLeads\" ADD COLUMN IF NOT EXISTS \"EnrichedAtUtc\" timestamp with time zone NULL;",
+                "ALTER TABLE IF EXISTS \"B2bLeads\" ADD COLUMN IF NOT EXISTS \"EnrichmentMetadataJson\" text NOT NULL DEFAULT '{{}}';",
                 @"
 CREATE TABLE IF NOT EXISTS ""SupplierOffers"" (
     ""Id"" integer GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
@@ -723,7 +799,74 @@ CREATE TABLE IF NOT EXISTS ""FreeAiProviderConfigs"" (
     ""UpdatedAtUtc"" timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP
 );",
                 "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_FreeAiProviderConfigs_ProviderId\" ON \"FreeAiProviderConfigs\" (\"ProviderId\");",
-                "CREATE INDEX IF NOT EXISTS \"IX_FreeAiProviderConfigs_Priority\" ON \"FreeAiProviderConfigs\" (\"Priority\");"
+                "CREATE INDEX IF NOT EXISTS \"IX_FreeAiProviderConfigs_Priority\" ON \"FreeAiProviderConfigs\" (\"Priority\");",
+                @"
+CREATE TABLE IF NOT EXISTS ""MergeAuditRecords"" (
+    ""Id"" integer GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    ""EntityType"" character varying(32) NOT NULL DEFAULT 'Lead',
+    ""SurvivorId"" integer NOT NULL,
+    ""MergedIdsJson"" text NOT NULL DEFAULT '[]',
+    ""FieldOverridesJson"" text NOT NULL DEFAULT '{{}}',
+    ""RelinkedCountsJson"" text NOT NULL DEFAULT '{{}}',
+    ""MergedBy"" character varying(160) NOT NULL DEFAULT 'Admin',
+    ""MergedAtUtc"" timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP
+);",
+                "CREATE INDEX IF NOT EXISTS \"IX_MergeAuditRecords_EntityType\" ON \"MergeAuditRecords\" (\"EntityType\");",
+                "CREATE INDEX IF NOT EXISTS \"IX_MergeAuditRecords_SurvivorId\" ON \"MergeAuditRecords\" (\"SurvivorId\");",
+                "CREATE INDEX IF NOT EXISTS \"IX_MergeAuditRecords_MergedAtUtc\" ON \"MergeAuditRecords\" (\"MergedAtUtc\");",
+                @"
+CREATE TABLE IF NOT EXISTS ""AutomationRules"" (
+    ""Id"" integer GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    ""Name"" character varying(200) NOT NULL,
+    ""TriggerEvent"" character varying(64) NOT NULL DEFAULT 'LeadIdleSla',
+    ""ConditionsJson"" text NOT NULL DEFAULT '[]',
+    ""ActionsJson"" text NOT NULL DEFAULT '[]',
+    ""Priority"" integer NOT NULL DEFAULT 10,
+    ""IsActive"" boolean NOT NULL DEFAULT true,
+    ""ExecutionCount"" integer NOT NULL DEFAULT 0,
+    ""LastRunUtc"" timestamp with time zone NULL,
+    ""Description"" character varying(500) NOT NULL DEFAULT '',
+    ""CreatedAtUtc"" timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    ""UpdatedAtUtc"" timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP
+);",
+                "CREATE INDEX IF NOT EXISTS \"IX_AutomationRules_TriggerEvent\" ON \"AutomationRules\" (\"TriggerEvent\");",
+                "CREATE INDEX IF NOT EXISTS \"IX_AutomationRules_IsActive\" ON \"AutomationRules\" (\"IsActive\");",
+                "CREATE INDEX IF NOT EXISTS \"IX_AutomationRules_Priority\" ON \"AutomationRules\" (\"Priority\");",
+                @"
+CREATE TABLE IF NOT EXISTS ""SlaEscalationPolicies"" (
+    ""Id"" integer GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    ""RuleId"" integer NULL,
+    ""PolicyName"" character varying(200) NOT NULL,
+    ""EntityScope"" character varying(48) NOT NULL DEFAULT 'B2bLead',
+    ""ThresholdHours"" integer NOT NULL DEFAULT 24,
+    ""EscalationLevel"" integer NOT NULL DEFAULT 1,
+    ""EscalateToRole"" character varying(80) NOT NULL DEFAULT 'SalesLead',
+    ""NotifyChannel"" character varying(40) NOT NULL DEFAULT 'InApp',
+    ""TargetStage"" character varying(40) NOT NULL DEFAULT 'new',
+    ""IsActive"" boolean NOT NULL DEFAULT true,
+    ""CreatedAtUtc"" timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP
+);",
+                "CREATE INDEX IF NOT EXISTS \"IX_SlaEscalationPolicies_RuleId\" ON \"SlaEscalationPolicies\" (\"RuleId\");",
+                "CREATE INDEX IF NOT EXISTS \"IX_SlaEscalationPolicies_IsActive\" ON \"SlaEscalationPolicies\" (\"IsActive\");",
+                @"
+CREATE TABLE IF NOT EXISTS ""RuleExecutionLogs"" (
+    ""Id"" integer GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    ""RuleId"" integer NOT NULL,
+    ""RuleName"" character varying(200) NOT NULL DEFAULT '',
+    ""TriggerEvent"" character varying(64) NOT NULL DEFAULT '',
+    ""EntityType"" character varying(40) NOT NULL DEFAULT 'B2bLead',
+    ""EntityId"" integer NULL,
+    ""EntityLabel"" character varying(240) NOT NULL DEFAULT '',
+    ""IsDryRun"" boolean NOT NULL DEFAULT false,
+    ""Status"" character varying(32) NOT NULL DEFAULT 'Success',
+    ""MatchedConditionsJson"" text NOT NULL DEFAULT '[]',
+    ""ExecutedActionsJson"" text NOT NULL DEFAULT '[]',
+    ""Summary"" character varying(600) NOT NULL DEFAULT '',
+    ""ExecutedAtUtc"" timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP
+);",
+                "CREATE INDEX IF NOT EXISTS \"IX_RuleExecutionLogs_RuleId\" ON \"RuleExecutionLogs\" (\"RuleId\");",
+                "CREATE INDEX IF NOT EXISTS \"IX_RuleExecutionLogs_ExecutedAtUtc\" ON \"RuleExecutionLogs\" (\"ExecutedAtUtc\");",
+                "CREATE INDEX IF NOT EXISTS \"IX_RuleExecutionLogs_IsDryRun\" ON \"RuleExecutionLogs\" (\"IsDryRun\");"
             };
 
             foreach (var sql in ddlStatements)
@@ -786,6 +929,7 @@ CREATE TABLE IF NOT EXISTS ""FreeAiProviderConfigs"" (
                 "ScheduledJobs" => "PRAGMA table_info(\"ScheduledJobs\");",
                 "PartTimeJobLeads" => "PRAGMA table_info(\"PartTimeJobLeads\");",
                 "EcommerceOrders" => "PRAGMA table_info(\"EcommerceOrders\");",
+                "B2bLeads" => "PRAGMA table_info(\"B2bLeads\");",
                 _ => throw new ArgumentException($"Bảng không hợp lệ: {tableName}", nameof(tableName))
             };
             using var reader = await cmd.ExecuteReaderAsync();

@@ -58,6 +58,8 @@ builder.Services.AddScoped<IWorkflowEngineService, WorkflowEngineService>();
 builder.Services.AddScoped<EcosystemBridgeService>();
 builder.Services.AddScoped<OpsExportService>();
 builder.Services.AddScoped<CashflowBiService>();
+builder.Services.AddScoped<DeduplicateService>();
+builder.Services.AddScoped<AutomationRuleService>();
 builder.Services.AddSingleton<Tt78HiloXmlService>();
 builder.Services.AddSingleton<AiFreeTokenRouterService>();
 
@@ -97,6 +99,7 @@ if (!builder.Environment.IsEnvironment("Testing") &&
     !string.Equals(Environment.GetEnvironmentVariable("ENABLE_AUTO_JOBS"), "false", StringComparison.OrdinalIgnoreCase))
 {
     builder.Services.AddHostedService<ScheduledJobBackgroundService>();
+    builder.Services.AddHostedService<SlaBreachEscalationWorker>();
 }
 
 static SocketsHttpHandler CreateSsrfSafeHttpHandler() => new()

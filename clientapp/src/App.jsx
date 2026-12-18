@@ -14,6 +14,7 @@ import UtilitiesPage from './pages/UtilitiesPage';
 import FinancePipelinePage from './pages/FinancePipelinePage';
 import LeadFinderPage from './pages/LeadFinderPage';
 import B2bDripPage from './pages/B2bDripPage';
+import AutomationRulesPage from './pages/AutomationRulesPage';
 import CloudInfraPage from './pages/CloudInfraPage';
 import HotWebAppsPage from './pages/HotWebAppsPage';
 import { WorkflowDetailPage, FinanceDealDetailPage } from './pages/OpsDetailPages';
@@ -38,7 +39,7 @@ const EXPORT_SUBVIEWS = new Set([
   'scheduler', 'logs',
   'job-radar', 'email-campaigns', 'contacts-templates',
   'orders', 'wf-logs', 'sku-profit', 'studio',
-  'leads', 'campaigns',
+  'leads', 'campaigns', 'automation-rules',
   'drip-enrollments', 'drip-sequences',
   'radar', 'watchlist'
 ]);
@@ -46,10 +47,11 @@ const TT78_SUBVIEWS = new Set(['pnl-ledger', 'orders']);
 const SSO_REGISTER_URL = 'https://minisso-pw2f.onrender.com/register';
 
 function parseLeadFinderSubView(pathname = '') {
+  if (/^\/(automation-rules|sla-policies)(?=$|\/|\?|#)/i.test(pathname)) return 'automation-rules';
   const m = /^\/lead-finder(?:\/([^/?#]+))?(?=$|\/|\?|#)/i.exec(pathname);
   if (!m) return null;
   const sub = (m[1] || 'scanner').toLowerCase();
-  return ['scanner', 'leads', 'kanban', 'campaigns'].includes(sub) ? sub : 'scanner';
+  return ['scanner', 'leads', 'kanban', 'campaigns', 'automation-rules'].includes(sub) ? sub : 'scanner';
 }
 
 function parseB2bDripSubView(pathname = '') {
@@ -342,7 +344,8 @@ function AppContent() {
         { id: 'scanner', label: 'Quét tìm Doanh nghiệp B2B', iconName: 'search' },
         { id: 'leads', label: 'Danh sách Khách hàng Tiềm năng', iconName: 'users', count: kpis.b2bLeadsCount },
         { id: 'kanban', label: 'Phễu Bán phần mềm (Kanban)', iconName: 'layers' },
-        { id: 'campaigns', label: 'Chiến dịch & Nhật ký Tiếp cận', iconName: 'mail', count: kpis.b2bOutreachCount }
+        { id: 'campaigns', label: 'Chiến dịch & Nhật ký Tiếp cận', iconName: 'mail', count: kpis.b2bOutreachCount },
+        { id: 'automation-rules', label: 'Quy tắc SLA & Tự động hóa', iconName: 'zap' }
       ]
     },
     'b2b-drip': {
@@ -441,7 +444,7 @@ function AppContent() {
     const defaultSub = subMenus[tabId]?.items[0]?.id || 'suppliers';
     const nextSub = targetSub || defaultSub;
     const nextPath = tabId === 'lead-finder'
-      ? (nextSub === 'scanner' ? '/lead-finder' : `/lead-finder/${nextSub}`)
+      ? (nextSub === 'automation-rules' ? '/automation-rules' : nextSub === 'scanner' ? '/lead-finder' : `/lead-finder/${nextSub}`)
       : tabId === 'b2b-drip'
         ? (nextSub === 'drip-sequences' ? '/b2b-drip/sequences' : '/b2b-drip')
         : tabId === 'parttime-email'
@@ -518,6 +521,7 @@ function AppContent() {
       { id: 'cmd-b2b-leads', label: 'Danh sách Khách hàng Tiềm năng B2B', hint: 'Săn khách B2B', iconName: 'users', action: () => handleSelectTab('lead-finder', 'leads') },
       { id: 'cmd-b2b-kanban', label: 'Phễu Bán phần mềm VinaCore (Kanban)', hint: 'Săn khách B2B', iconName: 'layers', action: () => handleSelectTab('lead-finder', 'kanban') },
       { id: 'cmd-b2b-camp', label: 'Chiến dịch Email Brevo & Nhật ký CRM', hint: 'Săn khách B2B', iconName: 'mail', action: () => handleSelectTab('lead-finder', 'campaigns') },
+      { id: 'cmd-b2b-auto', label: 'Quy tắc Tự động hóa CRM & Leo thang SLA (/automation-rules)', hint: 'Săn khách B2B', iconName: 'zap', action: () => handleSelectTab('lead-finder', 'automation-rules') },
       { id: 'cmd-b2b-drip-enrollments', label: 'Chuỗi Email B2B · Khách hàng đang nuôi dưỡng (/b2b-drip)', hint: 'Chuỗi Email B2B', iconName: 'mail', action: () => handleSelectTab('b2b-drip', 'drip-enrollments') },
       { id: 'cmd-b2b-drip-sequences', label: 'Chuỗi Email B2B · Kịch bản 1-App (Ngày 0/+3/+7)', hint: 'Chuỗi Email B2B', iconName: 'layers', action: () => handleSelectTab('b2b-drip', 'drip-sequences') },
       { id: 'cmd-cashflow', label: 'Thu Chi Đa nguồn & Runway BI', hint: 'Tài chính & Pipeline', iconName: 'wallet', action: () => handleSelectTab('finance', 'cashflow-bi') },
@@ -836,7 +840,13 @@ function AppContent() {
                     notify={notify}
                   />
                 )}
-                {isAdmin && activeTab === 'lead-finder' && (
+                {isAdmin && activeTab === 'lead-finder' && subView === 'automation-rules' && (
+                  <AutomationRulesPage
+                    notify={notify}
+                    onAnyChange={() => refreshDashboard(true)}
+                  />
+                )}
+                {isAdmin && activeTab === 'lead-finder' && subView !== 'automation-rules' && (
                   <LeadFinderPage
                     subView={subView}
                     onSelectSubView={(nextSub) => handleSelectTab('lead-finder', nextSub)}

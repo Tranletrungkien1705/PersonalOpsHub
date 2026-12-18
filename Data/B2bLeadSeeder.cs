@@ -458,6 +458,168 @@ public static class B2bLeadSeeder
         await db.SaveChangesAsync();
     }
 
+    /// <summary>
+    /// Nạp idempotent dữ liệu mẫu trùng lặp B2B (để test gộp hồ sơ &amp; làm giàu MST) và quy tắc tự động hóa SLA.
+    /// </summary>
+    public static async Task SeedDuplicatesAndAutomationAsync(AppDbContext db)
+    {
+        var now = DateTime.UtcNow;
+
+        if (!await db.MergeAuditRecords.AnyAsync() &&
+            !await db.B2bLeads.AnyAsync(x => x.Source == "Mẫu Trùng Lặp B2B"))
+        {
+            var dupLeads = new List<B2bLead>
+            {
+                Make(
+                    "Cty CP O To Dai Viet Thu Do", "0108451209-001", "Ô tô & Đại lý", "Hà Nội",
+                    "Phạm Văn Đồng, Bắc Từ Liêm, Hà Nội", "http://www.otodaiviet.vn/", "sales@otodaiviet.vn", "1900636482",
+                    "Enterprise 200+", "Mẫu Trùng Lặp B2B", 84, "Hot",
+                    new[] { "Chưa đồng bộ DMS đại lý & tồn xe", "Chưa tích hợp HĐĐT TT78" },
+                    new[] { "MiniDMS", "QinvoiceLite" },
+                    210_000_000m,
+                    "Bản ghi thu thập từ triển lãm Ô tô Hà Nội — cần gộp với hồ sơ chính.",
+                    "new", "Thu thập tại hội chợ triển lãm xe 2026.", false, "",
+                    null, now.AddDays(-5), now.AddDays(-5)),
+
+                Make(
+                    "Công ty Bao bì Nhựa Kỹ thuật VSIP Bình Dương", "", "Sản xuất & Kho vận", "Bình Dương",
+                    "KCN VSIP 1, Thuận An, Bình Dương", "https://baobivsip.vn/lien-he", "info@baobivsip.vn", "+84 274 376 5228",
+                    "Enterprise 200+", "Mẫu Trùng Lặp B2B", 82, "Hot",
+                    new[] { "Chưa có quản lý kho theo lô FEFO" },
+                    new[] { "MiniWMS", "MiniTrace" },
+                    250_000_000m,
+                    "Lead bổ sung qua hotline phòng thu mua KCN VSIP 1.",
+                    "contacted", "Khách gọi lại qua hotline cần báo giá module kho.", false, "",
+                    now.AddDays(-3), now.AddDays(-7), now.AddDays(-3)),
+
+                Make(
+                    "Siêu thị Thực phẩm Sạch Xanh Mart", "0316094281", "Bán lẻ & F&B", "TP.HCM",
+                    "245 Phan Xích Long, Phú Nhuận, TP.HCM", "", "sales@xanhmart.vn", "1800-6628",
+                    "Enterprise 200+", "Mẫu Trùng Lặp B2B", 80, "Hot",
+                    new[] { "Chưa có tem truy xuất nông sản sạch QR" },
+                    new[] { "MiniWMS", "QinvoiceLite" },
+                    230_000_000m,
+                    "Hồ sơ trùng MST & email từ danh bạ bán lẻ TP.HCM.",
+                    "new", "Nhập từ danh bạ bán lẻ TP.HCM.", false, "",
+                    null, now.AddDays(-4), now.AddDays(-4))
+            };
+
+            db.B2bLeads.AddRange(dupLeads);
+            await db.SaveChangesAsync();
+        }
+
+        if (!await db.AutomationRules.AnyAsync())
+        {
+            var rules = new List<AutomationRule>
+            {
+                new()
+                {
+                    Name = "Cảnh báo SLA Lead Nóng quá 24h chưa tiếp cận",
+                    TriggerEvent = "LeadIdleSla",
+                    ConditionsJson = "[{\"field\":\"tier\",\"op\":\"eq\",\"value\":\"Hot\"},{\"field\":\"stage\",\"op\":\"eq\",\"value\":\"new\"},{\"field\":\"idleHours\",\"op\":\"gte\",\"value\":\"24\"}]",
+                    ActionsJson = "[{\"type\":\"escalate_sla\",\"target\":\"SalesLead\",\"value\":\"Vượt SLA 24h chưa liên hệ Lead Nóng\"},{\"type\":\"notify_in_app\",\"target\":\"SalesLead\",\"value\":\"Ưu tiên gọi hoặc gửi Email Brevo ngay\"}]",
+                    Priority = 1,
+                    IsActive = true,
+                    ExecutionCount = 2,
+                    LastRunUtc = now.AddHours(-4),
+                    Description = "Tự động leo thang cảnh báo khi Lead hạng Hot nằm ở trạng thái Mới quét quá 24 giờ.",
+                    CreatedAtUtc = now.AddDays(-7),
+                    UpdatedAtUtc = now.AddHours(-4)
+                },
+                new()
+                {
+                    Name = "Tự động đẩy Lead điểm AI >= 85 sang MiniCSKH",
+                    TriggerEvent = "LeadCreated",
+                    ConditionsJson = "[{\"field\":\"aiScore\",\"op\":\"gte\",\"value\":\"85\"},{\"field\":\"syncedToCrm\",\"op\":\"eq\",\"value\":\"false\"}]",
+                    ActionsJson = "[{\"type\":\"sync_crm\",\"target\":\"MiniCSKH\",\"value\":\"AutoSync\"},{\"type\":\"assign_tag\",\"target\":\"Tag\",\"value\":\"VIP-AI-85+\"}]",
+                    Priority = 2,
+                    IsActive = true,
+                    ExecutionCount = 5,
+                    LastRunUtc = now.AddDays(-1),
+                    Description = "Đồng bộ ngay doanh nghiệp điểm AI cao (>= 85) chưa có trong MiniCSKH để chăm sóc ưu tiên.",
+                    CreatedAtUtc = now.AddDays(-10),
+                    UpdatedAtUtc = now.AddDays(-1)
+                },
+                new()
+                {
+                    Name = "Leo thang SLA Báo giá quá 72h chưa phản hồi",
+                    TriggerEvent = "LeadIdleSla",
+                    ConditionsJson = "[{\"field\":\"stage\",\"op\":\"eq\",\"value\":\"quoted\"},{\"field\":\"idleHours\",\"op\":\"gte\",\"value\":\"72\"}]",
+                    ActionsJson = "[{\"type\":\"escalate_sla\",\"target\":\"Director\",\"value\":\"Báo giá quá 72h cần hỗ trợ chốt HĐ\"},{\"type\":\"create_note\",\"target\":\"Checklist\",\"value\":\"Theo dõi hợp đồng báo giá quá 72h\"}]",
+                    Priority = 3,
+                    IsActive = true,
+                    ExecutionCount = 1,
+                    LastRunUtc = now.AddHours(-12),
+                    Description = "Nhắc nhở và leo thang lên cấp quản lý khi hồ sơ đã gửi báo giá quá 3 ngày chưa chuyển trạng thái.",
+                    CreatedAtUtc = now.AddDays(-5),
+                    UpdatedAtUtc = now.AddHours(-12)
+                },
+                new()
+                {
+                    Name = "Đề xuất chuỗi Drip cho Lead Ấm đã tiếp cận",
+                    TriggerEvent = "DripNoReply",
+                    ConditionsJson = "[{\"field\":\"tier\",\"op\":\"eq\",\"value\":\"Warm\"},{\"field\":\"stage\",\"op\":\"eq\",\"value\":\"contacted\"}]",
+                    ActionsJson = "[{\"type\":\"enroll_drip\",\"target\":\"MiniCSKH\",\"value\":\"Chuỗi nuôi dưỡng 3 bước N0/+3/+7\"}]",
+                    Priority = 4,
+                    IsActive = true,
+                    ExecutionCount = 0,
+                    Description = "Tự động gợi ý đưa các Lead Warm đã tiếp cận nhưng chưa phản hồi vào chuỗi Drip 1-App.",
+                    CreatedAtUtc = now.AddDays(-3),
+                    UpdatedAtUtc = now.AddDays(-3)
+                }
+            };
+
+            db.AutomationRules.AddRange(rules);
+            await db.SaveChangesAsync();
+
+            if (!await db.SlaEscalationPolicies.AnyAsync())
+            {
+                db.SlaEscalationPolicies.AddRange(
+                    new SlaEscalationPolicy
+                    {
+                        RuleId = rules[0].Id,
+                        PolicyName = "SLA Cấp 1 — Lead Nóng chưa liên hệ quá 24h",
+                        EntityScope = "B2bLead",
+                        ThresholdHours = 24,
+                        EscalationLevel = 1,
+                        EscalateToRole = "SalesLead",
+                        NotifyChannel = "InApp",
+                        TargetStage = "new",
+                        IsActive = true,
+                        CreatedAtUtc = now.AddDays(-7)
+                    },
+                    new SlaEscalationPolicy
+                    {
+                        RuleId = rules[2].Id,
+                        PolicyName = "SLA Cấp 2 — Báo giá chờ duyệt quá 72h",
+                        EntityScope = "B2bLead",
+                        ThresholdHours = 72,
+                        EscalationLevel = 2,
+                        EscalateToRole = "Director",
+                        NotifyChannel = "BrevoEmail",
+                        TargetStage = "quoted",
+                        IsActive = true,
+                        CreatedAtUtc = now.AddDays(-5)
+                    },
+                    new SlaEscalationPolicy
+                    {
+                        RuleId = null,
+                        PolicyName = "SLA Cấp 3 — Hồ sơ đang tư vấn quá 48h không cập nhật",
+                        EntityScope = "B2bLead",
+                        ThresholdHours = 48,
+                        EscalationLevel = 2,
+                        EscalateToRole = "AccountManager",
+                        NotifyChannel = "InApp",
+                        TargetStage = "consulting",
+                        IsActive = true,
+                        CreatedAtUtc = now.AddDays(-4)
+                    }
+                );
+                await db.SaveChangesAsync();
+            }
+        }
+    }
+
     private static B2bLead Make(
         string companyName,
         string taxCode,

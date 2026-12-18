@@ -40,6 +40,10 @@ public class AppDbContext : DbContext
     public DbSet<CloudInfraProvider> CloudInfraProviders => Set<CloudInfraProvider>();
     public DbSet<HotWebAppItem> HotWebAppItems => Set<HotWebAppItem>();
     public DbSet<FreeAiProviderConfig> FreeAiProviderConfigs => Set<FreeAiProviderConfig>();
+    public DbSet<MergeAuditRecord> MergeAuditRecords => Set<MergeAuditRecord>();
+    public DbSet<AutomationRule> AutomationRules => Set<AutomationRule>();
+    public DbSet<SlaEscalationPolicy> SlaEscalationPolicies => Set<SlaEscalationPolicy>();
+    public DbSet<RuleExecutionLog> RuleExecutionLogs => Set<RuleExecutionLog>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {
@@ -253,6 +257,37 @@ public class AppDbContext : DbContext
             e.ToTable("FreeAiProviderConfigs");
             e.HasIndex(x => x.ProviderId).IsUnique();
             e.HasIndex(x => x.Priority);
+        });
+
+        modelBuilder.Entity<MergeAuditRecord>(e =>
+        {
+            e.ToTable("MergeAuditRecords");
+            e.HasIndex(x => x.EntityType);
+            e.HasIndex(x => x.SurvivorId);
+            e.HasIndex(x => x.MergedAtUtc);
+        });
+
+        modelBuilder.Entity<AutomationRule>(e =>
+        {
+            e.ToTable("AutomationRules");
+            e.HasIndex(x => x.TriggerEvent);
+            e.HasIndex(x => x.IsActive);
+            e.HasIndex(x => x.Priority);
+        });
+
+        modelBuilder.Entity<SlaEscalationPolicy>(e =>
+        {
+            e.ToTable("SlaEscalationPolicies");
+            e.HasIndex(x => x.RuleId);
+            e.HasIndex(x => x.IsActive);
+        });
+
+        modelBuilder.Entity<RuleExecutionLog>(e =>
+        {
+            e.ToTable("RuleExecutionLogs");
+            e.HasIndex(x => x.RuleId);
+            e.HasIndex(x => x.ExecutedAtUtc);
+            e.HasIndex(x => x.IsDryRun);
         });
     }
 }
