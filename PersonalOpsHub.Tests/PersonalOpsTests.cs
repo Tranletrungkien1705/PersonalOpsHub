@@ -2154,7 +2154,7 @@ public class PersonalOpsTests
             Assert.Equal(35, bp.Domains.Sum(d => d.AppCount));
 
             Assert.Contains(bp.Apps, a => a.Key == "minihtc" && a.LiveUrl == "https://minihtc.onrender.com");
-            Assert.Contains(bp.Apps, a => a.Key == "minidms" && a.LiveUrl == "https://minidms-tk.onrender.com");
+            Assert.Contains(bp.Apps, a => a.Key == "minidms" && a.LiveUrl == "https://minidms-v2.onrender.com");
             Assert.Contains(bp.Apps, a => a.Key == "miniservice" && a.LiveUrl == "https://miniservice-hytf.onrender.com");
             Assert.Contains(bp.Apps, a => a.Key == "macroflowatlas" && a.HealthPath == "/api/v1/health");
             Assert.Contains(bp.Apps, a => a.Key == "personalopshub" && a.HealthPath == "/api/v1/health");

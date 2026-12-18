@@ -1897,9 +1897,18 @@ export default function LeadFinderPage({ subView = 'scanner', onSelectSubView, o
                     <button
                       type="button"
                       className="btn ghost sm"
-                      onClick={() => {
-                        navigator.clipboard?.writeText(`${activeTemplate.subject}\n\n${activeTemplate.body}`);
-                        notify?.(`Đã sao chép mẫu email ngành ${activeTemplate.industry}.`, 'ok');
+                      onClick={async () => {
+                        const text = `${activeTemplate.subject}\n\n${activeTemplate.body}`;
+                        try {
+                          if (navigator?.clipboard?.writeText) {
+                            await navigator.clipboard.writeText(text);
+                            notify?.(`Đã sao chép mẫu email ngành ${activeTemplate.industry}.`, 'ok');
+                            return;
+                          }
+                        } catch (clipErr) {
+                          console.warn('Clipboard API unavailable:', clipErr);
+                        }
+                        notify?.('Trình duyệt không cho phép ghi Clipboard tự động; vui lòng chọn và Ctrl+C.', 'warn');
                       }}
                     >
                       <Icon name="copy" size={14} />

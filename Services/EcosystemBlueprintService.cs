@@ -152,7 +152,7 @@ public sealed class EcosystemBlueprintService
             Domain = "sales_distribution",
             DomainLabel = "Bán hàng, Đại lý & Showroom",
             RoleSummary = "Quản trị hệ thống phân phối & đại lý đa cấp theo luồng SOR / DC / VIN / LXX và chỉ tiêu tồn kho đại lý.",
-            LiveUrl = "https://minidms-tk.onrender.com",
+            LiveUrl = "https://minidms-v2.onrender.com",
             HealthPath = "/healthz",
             SupportsDirectSync = false
         },
@@ -253,7 +253,7 @@ public sealed class EcosystemBlueprintService
             Domain = "aftersales_warranty",
             DomainLabel = "Dịch vụ Sau bán, Phụ tùng & Bảo hiểm",
             RoleSummary = "Ứng dụng di động dành cho khách hàng & KTV: đặt lịch xưởng, theo dõi tiến độ RO và nhận thông báo bàn giao.",
-            LiveUrl = "https://minimobile-tk.onrender.com",
+            LiveUrl = "https://minimobile-v2.onrender.com",
             HealthPath = "/healthz",
             SupportsDirectSync = false
         },
