@@ -40,7 +40,7 @@ export default function DashboardPage({ subView, data, onRefresh, onNavigate, no
         onExportPdf: data && !data.warmingUp ? () => api.export.tablePdf({ ...payload, fileName: `PersonalOps_Launchpad_${today}.pdf` }) : null
       };
     }
-    const chRows = (data?.channelStats || []).map((c) => ['Kênh TMĐT', c.channel, c.ordersCount ?? 0, c.revenue ?? 0, c.netProfit ?? 0]);
+    const chRows = (data?.channelStats || []).map((c) => ['Kênh TMĐT', c.channel, c.orders ?? 0, c.revenue ?? 0, c.netProfit ?? 0]);
     const kpiRows = [
       ['KPI', 'Tổng doanh thu TMĐT', kpiSnapshot.totalRevenue ?? 0, kpiSnapshot.totalNetProfit ?? 0, `Biên TB ${kpiSnapshot.avgMargin ?? 0}%`],
       ['KPI', 'Job tự động bật', `${kpiSnapshot.activeJobs ?? 0}/${kpiSnapshot.totalJobs ?? 0}`, kpiSnapshot.totalJobRuns ?? 0, 'Scheduler Live'],

@@ -101,6 +101,17 @@ public class EcommerceController : ControllerBase
         return Ok(product);
     }
 
+    [HttpDelete("products/{id:int}")]
+    public async Task<IActionResult> DeleteProduct(int id, CancellationToken ct)
+    {
+        var product = await _db.EcommerceProducts.FirstOrDefaultAsync(p => p.Id == id, ct);
+        if (product == null) return NotFound(new { message = "Không tìm thấy SKU." });
+
+        _db.EcommerceProducts.Remove(product);
+        await _db.SaveChangesAsync(ct);
+        return Ok(new { deleted = true, id = product.Id, sku = product.Sku });
+    }
+
     [HttpPost("products/simulate-margin")]
     public IActionResult SimulateMargin([FromBody] SimulateMarginRequest req)
     {
@@ -207,14 +218,79 @@ public class EcommerceController : ControllerBase
     {
         if (!ModelState.IsValid) return ValidationProblem(ModelState);
 
-        var order = await _db.EcommerceOrders.FirstOrDefaultAsync(o => o.Id == id, ct);
-        if (order == null) return NotFound(new { message = "Không tìm thấy đơn hàng." });
+        var newStatus = req.Status.Trim();
+        var txResult = await DbUtil.ExecuteInTransactionAsync(_db, async token =>
+        {
+            var order = await _db.EcommerceOrders.FirstOrDefaultAsync(o => o.Id == id, token);
+            if (order == null)
+            {
+                return (Order: (EcommerceOrder?)null, StatusCode: 404, Error: "Không tìm thấy đơn hàng.");
+            }
 
-        order.Status = req.Status.Trim();
-        if (req.Rating.HasValue) order.Rating = req.Rating;
-        if (req.Notes != null) order.Notes = req.Notes.Trim();
+            var wasCancelled = string.Equals(order.Status, "Hoàn/Hủy", StringComparison.OrdinalIgnoreCase);
+            var willBeCancelled = string.Equals(newStatus, "Hoàn/Hủy", StringComparison.OrdinalIgnoreCase);
 
-        await _db.SaveChangesAsync(ct);
-        return Ok(order);
+            if (!wasCancelled && willBeCancelled)
+            {
+                await _db.EcommerceProducts
+                    .Where(p => p.Sku == order.ProductSku)
+                    .ExecuteUpdateAsync(s => s
+                        .SetProperty(p => p.StockQty, p => p.StockQty + order.Quantity)
+                        .SetProperty(p => p.UpdatedAt, DateTime.UtcNow), token);
+            }
+            else if (wasCancelled && !willBeCancelled)
+            {
+                var affected = await _db.EcommerceProducts
+                    .Where(p => p.Sku == order.ProductSku && p.StockQty >= order.Quantity)
+                    .ExecuteUpdateAsync(s => s
+                        .SetProperty(p => p.StockQty, p => p.StockQty - order.Quantity)
+                        .SetProperty(p => p.UpdatedAt, DateTime.UtcNow), token);
+
+                if (affected == 0)
+                {
+                    return (Order: (EcommerceOrder?)null, StatusCode: 409, Error: $"Tồn kho SKU '{order.ProductSku}' không đủ để khôi phục đơn ({order.Quantity}).");
+                }
+            }
+
+            order.Status = newStatus;
+            if (req.Rating.HasValue) order.Rating = req.Rating;
+            if (req.Notes != null) order.Notes = req.Notes.Trim();
+
+            await _db.SaveChangesAsync(token);
+            return (Order: (EcommerceOrder?)order, StatusCode: 200, Error: (string?)null);
+        }, ct);
+
+        if (txResult.StatusCode == 404) return NotFound(new { message = txResult.Error });
+        if (txResult.StatusCode == 409) return Conflict(new { message = txResult.Error });
+        return Ok(txResult.Order);
+    }
+
+    [HttpDelete("orders/{id:int}")]
+    public async Task<IActionResult> DeleteOrder(int id, CancellationToken ct)
+    {
+        var txResult = await DbUtil.ExecuteInTransactionAsync(_db, async token =>
+        {
+            var order = await _db.EcommerceOrders.FirstOrDefaultAsync(o => o.Id == id, token);
+            if (order == null)
+            {
+                return (Found: false, OrderId: 0, OrderCode: string.Empty);
+            }
+
+            if (!string.Equals(order.Status, "Hoàn/Hủy", StringComparison.OrdinalIgnoreCase))
+            {
+                await _db.EcommerceProducts
+                    .Where(p => p.Sku == order.ProductSku)
+                    .ExecuteUpdateAsync(s => s
+                        .SetProperty(p => p.StockQty, p => p.StockQty + order.Quantity)
+                        .SetProperty(p => p.UpdatedAt, DateTime.UtcNow), token);
+            }
+
+            _db.EcommerceOrders.Remove(order);
+            await _db.SaveChangesAsync(token);
+            return (Found: true, OrderId: order.Id, OrderCode: order.OrderCode);
+        }, ct);
+
+        if (!txResult.Found) return NotFound(new { message = "Không tìm thấy đơn hàng." });
+        return Ok(new { deleted = true, id = txResult.OrderId, orderCode = txResult.OrderCode });
     }
 }

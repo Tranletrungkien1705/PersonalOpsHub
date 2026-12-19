@@ -287,19 +287,6 @@ export default function FinancePipelinePage({ subView, notify, onAnyChange, onOp
     if (subView === 'alert-rules') loadRulesAndHistory();
   }, [subView, ruleFilters]);
 
-  async function handleExport(key, fn, label) {
-    if (exportingKey) return;
-    setExportingKey(key);
-    try {
-      await fn();
-      notify(`Đã xuất ${label}.`, 'ok');
-    } catch (err) {
-      notify(err.message, 'err');
-    } finally {
-      setExportingKey('');
-    }
-  }
-
   async function saveCashflow(e) {
     e.preventDefault();
     try {
