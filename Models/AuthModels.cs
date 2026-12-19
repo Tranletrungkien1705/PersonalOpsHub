@@ -83,3 +83,28 @@ public class DataProtectionKeyRecord
 
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }
+
+/// <summary>Tài khoản người dùng đăng ký cục bộ trên PersonalOpsHub (mật khẩu lưu dạng PBKDF2-SHA256).</summary>
+public class LocalUserAccount
+{
+    public int Id { get; set; }
+
+    [Required, MaxLength(200)]
+    public string Email { get; set; } = string.Empty;
+
+    [Required, MaxLength(160)]
+    public string FullName { get; set; } = string.Empty;
+
+    [MaxLength(40)]
+    public string? Phone { get; set; }
+
+    [Required, MaxLength(60)]
+    public string Role { get; set; } = "Member";
+
+    [Required, MaxLength(300)]
+    public string PasswordHash { get; set; } = string.Empty;
+
+    public bool IsActive { get; set; } = true;
+
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}

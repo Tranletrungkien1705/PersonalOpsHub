@@ -134,6 +134,21 @@ public class AuthController : ControllerBase
         }
 
         var normalizedEmail = req.Email.Trim().ToLowerInvariant();
+        var regResult = await _authService.RegisterLocalUserAsync(
+            req.FullName,
+            normalizedEmail,
+            req.Password,
+            req.Phone,
+            ct);
+        if (!regResult.Success || regResult.Principal is null || regResult.Session is null)
+        {
+            if (regResult.Conflict)
+            {
+                return Conflict(new { message = regResult.ErrorMessage ?? "Email này đã được đăng ký." });
+            }
+            return BadRequest(new { message = regResult.ErrorMessage ?? "Không thể đăng ký tài khoản." });
+        }
+
         var ip = HttpContext.Request.Headers["X-Forwarded-For"].FirstOrDefault()?.Split(',', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()?.Trim()
                  ?? HttpContext.Connection.RemoteIpAddress?.ToString();
         var ua = HttpContext.Request.Headers.UserAgent.ToString();
@@ -144,7 +159,7 @@ public class AuthController : ControllerBase
                 Email: normalizedEmail,
                 FullName: req.FullName.Trim(),
                 Phone: req.Phone,
-                Role: string.IsNullOrWhiteSpace(req.Role) ? "DropshipManager" : req.Role.Trim(),
+                Role: regResult.Session.Role ?? "Member",
                 SystemCode: "PersonalOpsHub",
                 ConsentProfileAndLogin: true,
                 ConsentPreferencesAndAiHistory: req.ConsentPreferencesAndAiHistory,
@@ -153,20 +168,21 @@ public class AuthController : ControllerBase
             ua,
             ct);
 
-        var session = new AuthSessionDto
-        {
-            Authenticated = false,
-            Email = normalizedEmail,
-            DisplayName = req.FullName.Trim(),
-            Role = "Member",
-            AuthProvider = "PersonalOpsHubRegister"
-        };
+        await HttpContext.SignInAsync(
+            CookieAuthenticationDefaults.AuthenticationScheme,
+            regResult.Principal,
+            new AuthenticationProperties
+            {
+                IsPersistent = true,
+                ExpiresUtc = DateTimeOffset.UtcNow.AddDays(7),
+                AllowRefresh = true
+            });
 
         return Ok(new
         {
             registered = true,
             consent = consentRecord,
-            session
+            session = regResult.Session
         });
     }
 

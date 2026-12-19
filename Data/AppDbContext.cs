@@ -28,6 +28,7 @@ public class AppDbContext : DbContext
     public DbSet<FreeApiResource> FreeApiResources => Set<FreeApiResource>();
     public DbSet<SupplierOffer> SupplierOffers => Set<SupplierOffer>();
     public DbSet<DataProtectionKeyRecord> DataProtectionKeys => Set<DataProtectionKeyRecord>();
+    public DbSet<LocalUserAccount> LocalUserAccounts => Set<LocalUserAccount>();
     public DbSet<SourcingMarketScanLog> SourcingMarketScanLogs => Set<SourcingMarketScanLog>();
     public DbSet<ShipmentBatch> ShipmentBatches => Set<ShipmentBatch>();
     public DbSet<ShipmentExpenseItem> ShipmentExpenseItems => Set<ShipmentExpenseItem>();
@@ -392,6 +393,12 @@ public class AppDbContext : DbContext
             e.Property(x => x.BonusVnd).HasPrecision(18, 2);
             e.Property(x => x.TaxWithheldVnd).HasPrecision(18, 2);
             e.Property(x => x.NetPayoutVnd).HasPrecision(18, 2);
+        });
+
+        modelBuilder.Entity<LocalUserAccount>(e =>
+        {
+            e.ToTable("LocalUserAccounts");
+            e.HasIndex(x => x.Email).IsUnique();
         });
     }
 }

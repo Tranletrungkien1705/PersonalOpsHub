@@ -3075,8 +3075,9 @@ public class PersonalOpsTests
             });
             Assert.Equal(HttpStatusCode.BadRequest, acceptReject.StatusCode);
 
-            // 4. Register succeeds when Tier 1 is checked -> persists UserConsentRecord
-            var regOk = await anon.PostAsJsonAsync("/api/v1/auth/register", new RegisterRequest
+            // 4. Register succeeds when Tier 1 is checked -> persists LocalUserAccount (PBKDF2) & UserConsentRecord
+            using var regClient = factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = true });
+            var regOk = await regClient.PostAsJsonAsync("/api/v1/auth/register", new RegisterRequest
             {
                 FullName = "Nguyễn Văn Test",
                 Email = "consent.test@personalops.vn",
@@ -3087,26 +3088,59 @@ public class PersonalOpsTests
                 ConsentPreferencesAndAiHistory = true
             });
             Assert.Equal(HttpStatusCode.OK, regOk.StatusCode);
+            var regJson = await regOk.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.True(regJson.GetProperty("registered").GetBoolean());
+            Assert.True(regJson.GetProperty("session").GetProperty("authenticated").GetBoolean());
 
-            var me = await anon.GetFromJsonAsync<JsonElement>("/api/v1/consent/me?email=consent.test%40personalops.vn");
+            // 4b. Duplicate registration rejected with 409 Conflict
+            var regDup = await anon.PostAsJsonAsync("/api/v1/auth/register", new RegisterRequest
+            {
+                FullName = "Nguyễn Văn Test",
+                Email = "consent.test@personalops.vn",
+                Password = "Password123!",
+                ConsentProfileAndLogin = true
+            });
+            Assert.Equal(HttpStatusCode.Conflict, regDup.StatusCode);
+
+            // 4c. Registered user can subsequently log in with their persisted password
+            using var memberClient = factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = true });
+            var memberLogin = await memberClient.PostAsJsonAsync("/api/v1/auth/login", new LoginRequest
+            {
+                Email = "consent.test@personalops.vn",
+                Password = "Password123!",
+                ConsentProfileAndLogin = true,
+                ConsentPreferencesAndAiHistory = true
+            });
+            Assert.Equal(HttpStatusCode.OK, memberLogin.StatusCode);
+
+            // 4d. Anonymous IDOR attempts on consent me/revoke/export must be rejected with 401 Unauthorized
+            var anonMe = await anon.GetAsync("/api/v1/consent/me?email=consent.test%40personalops.vn");
+            Assert.Equal(HttpStatusCode.Unauthorized, anonMe.StatusCode);
+            var anonRevoke = await anon.PostAsJsonAsync("/api/v1/consent/revoke", new { email = "consent.test@personalops.vn", revokeTier2Only = true });
+            Assert.Equal(HttpStatusCode.Unauthorized, anonRevoke.StatusCode);
+            var anonExport = await anon.GetAsync("/api/v1/consent/export?email=consent.test%40personalops.vn&download=1");
+            Assert.Equal(HttpStatusCode.Unauthorized, anonExport.StatusCode);
+
+            // Authenticated user reads own consent (even if a different email query param is supplied)
+            var me = await memberClient.GetFromJsonAsync<JsonElement>("/api/v1/consent/me?email=other.user%40personalops.vn");
             Assert.True(me.GetProperty("hasAcceptedTier1").GetBoolean());
             Assert.True(me.GetProperty("hasAcceptedTier2").GetBoolean());
             Assert.False(me.GetProperty("isRevoked").GetBoolean());
 
-            // 5. Revoke Tier 2 only -> Tier 1 stays true, Tier 2 becomes false
-            var revokeT2 = await anon.PostAsJsonAsync("/api/v1/consent/revoke", new
+            // 5. Revoke Tier 2 only -> Tier 1 stays true, Tier 2 becomes false (using authenticated identity)
+            var revokeT2 = await memberClient.PostAsJsonAsync("/api/v1/consent/revoke", new
             {
-                email = "consent.test@personalops.vn",
+                email = "other.user@personalops.vn",
                 revokeTier2Only = true
             });
             Assert.Equal(HttpStatusCode.OK, revokeT2.StatusCode);
 
-            var afterT2 = await anon.GetFromJsonAsync<JsonElement>("/api/v1/consent/me?email=consent.test%40personalops.vn");
+            var afterT2 = await memberClient.GetFromJsonAsync<JsonElement>("/api/v1/consent/me");
             Assert.True(afterT2.GetProperty("hasAcceptedTier1").GetBoolean());
             Assert.False(afterT2.GetProperty("hasAcceptedTier2").GetBoolean());
 
-            // 6. Export JSON download=1
-            var exportResp = await anon.GetAsync("/api/v1/consent/export?email=consent.test%40personalops.vn&download=1");
+            // 6. Export JSON download=1 (authenticated, ignores spoofed email)
+            var exportResp = await memberClient.GetAsync("/api/v1/consent/export?email=other.user%40personalops.vn&download=1");
             Assert.Equal(HttpStatusCode.OK, exportResp.StatusCode);
             Assert.Equal("application/json", exportResp.Content.Headers.ContentType?.MediaType);
             var exportText = await exportResp.Content.ReadAsStringAsync();

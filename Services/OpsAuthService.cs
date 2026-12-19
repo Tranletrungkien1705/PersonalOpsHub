@@ -3,6 +3,8 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.EntityFrameworkCore;
+using PersonalOpsHub.Data;
 using PersonalOpsHub.Models;
 using VinaCore.Core.Security;
 
@@ -27,15 +29,79 @@ public sealed class OpsAuthService
     private readonly IConfiguration _config;
     private readonly IHttpClientFactory _httpFactory;
     private readonly ILogger<OpsAuthService> _logger;
+    private readonly AppDbContext? _db;
 
     public OpsAuthService(
         IConfiguration config,
         IHttpClientFactory httpFactory,
-        ILogger<OpsAuthService> logger)
+        ILogger<OpsAuthService> logger,
+        AppDbContext? db = null)
     {
         _config = config;
         _httpFactory = httpFactory;
         _logger = logger;
+        _db = db;
+    }
+
+    public async Task<(bool Success, bool Conflict, ClaimsPrincipal? Principal, AuthSessionDto? Session, string? ErrorMessage)> RegisterLocalUserAsync(
+        string rawFullName,
+        string rawEmail,
+        string rawPassword,
+        string? rawPhone,
+        CancellationToken ct = default)
+    {
+        var fullName = rawFullName.Trim();
+        var normalizedEmail = rawEmail.Trim().ToLowerInvariant();
+        if (string.IsNullOrWhiteSpace(fullName) || string.IsNullOrWhiteSpace(normalizedEmail) || string.IsNullOrWhiteSpace(rawPassword))
+        {
+            return (false, false, null, null, "Vui lòng nhập đầy đủ họ tên, email và mật khẩu.");
+        }
+
+        if (rawPassword.Length < 6)
+        {
+            return (false, false, null, null, "Mật khẩu cần ít nhất 6 ký tự.");
+        }
+
+        if (_db is null)
+        {
+            return (false, false, null, null, "Dịch vụ lưu trữ tài khoản chưa sẵn sàng.");
+        }
+
+        var configuredEmail = (Environment.GetEnvironmentVariable("ADMIN_EMAIL") ?? _config["Auth:AdminEmail"])?.Trim().ToLowerInvariant();
+        if (!string.IsNullOrWhiteSpace(configuredEmail) && string.Equals(normalizedEmail, configuredEmail, StringComparison.OrdinalIgnoreCase))
+        {
+            return (false, true, null, null, "Email này đã được đăng ký.");
+        }
+
+        var exists = await _db.LocalUserAccounts
+            .AsNoTracking()
+            .AnyAsync(u => u.Email == normalizedEmail, ct);
+        if (exists)
+        {
+            return (false, true, null, null, "Email này đã được đăng ký.");
+        }
+
+        var account = new LocalUserAccount
+        {
+            Email = normalizedEmail,
+            FullName = fullName,
+            Phone = string.IsNullOrWhiteSpace(rawPhone) ? null : rawPhone.Trim(),
+            Role = "Member",
+            PasswordHash = VinaPasswordHash.HashPassword(rawPassword),
+            IsActive = true,
+            CreatedAt = DateTime.UtcNow
+        };
+
+        _db.LocalUserAccounts.Add(account);
+        await _db.SaveChangesAsync(ct);
+
+        var (principal, session) = BuildAdminPrincipal(
+            account.Email,
+            account.FullName,
+            account.Role,
+            "LocalUser");
+
+        return (true, false, principal, session, null);
     }
 
     public async Task<(bool Success, ClaimsPrincipal? Principal, AuthSessionDto? Session, string? ErrorMessage)> AuthenticateAsync(
@@ -86,6 +152,24 @@ public sealed class OpsAuthService
                 globalAdmin.Role,
                 "GlobalAdmin");
             return (true, principal, session, null);
+        }
+
+        // 1c. Tài khoản người dùng đã đăng ký cục bộ trong DB (PBKDF2-SHA256 salted, constant-time)
+        if (_db is not null)
+        {
+            var normalizedEmail = email.ToLowerInvariant();
+            var localUser = await _db.LocalUserAccounts
+                .AsNoTracking()
+                .FirstOrDefaultAsync(u => u.Email == normalizedEmail && u.IsActive, ct);
+            if (localUser is not null && VinaPasswordHash.VerifyPassword(password, localUser.PasswordHash))
+            {
+                var (principal, session) = BuildAdminPrincipal(
+                    localUser.Email,
+                    localUser.FullName,
+                    localUser.Role,
+                    "LocalUser");
+                return (true, principal, session, null);
+            }
         }
 
         // 2. Xác thực qua MiniSSO OAuth2 Password Grant (HTTPS only)
