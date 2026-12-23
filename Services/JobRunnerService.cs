@@ -235,7 +235,8 @@ public class JobRunnerService : IJobRunnerService
             using var resp = await client.GetAsync("https://www.arbeitnow.com/api/job-board-api", HttpCompletionOption.ResponseHeadersRead, ct);
             if (resp.IsSuccessStatusCode)
             {
-                var json = await HttpReadHelper.ReadBoundedStringAsync(resp, HttpReadHelper.DefaultMaxBodyBytes, ct);
+                // The feed carries full job descriptions and already exceeds the 2 MB default.
+                var json = await HttpReadHelper.ReadBoundedStringAsync(resp, 8 * 1024 * 1024, ct);
                 using var doc = JsonDocument.Parse(json);
                 if (doc.RootElement.TryGetProperty("data", out var dataArr) && dataArr.ValueKind == JsonValueKind.Array)
                 {

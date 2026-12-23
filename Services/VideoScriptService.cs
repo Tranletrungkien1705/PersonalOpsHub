@@ -32,6 +32,10 @@ public sealed class VideoScriptService
         @"<think>[\s\S]*?</think>",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
+    private static readonly Regex UnquotedHashRegex = new(
+        @"""(?:[^""\\]|\\.)*""|#(\w+)""?", // quoted strings are matched first so their content is left alone
+        RegexOptions.Compiled);
+
     private readonly IHttpClientFactory? _httpClientFactory;
     private readonly ILogger<VideoScriptService>? _logger;
 
@@ -351,7 +355,7 @@ public sealed class VideoScriptService
                 return EmptyChatResult(modelVersion);
             }
 
-            using var parsedDoc = JsonDocument.Parse(jsonCandidate);
+            using var parsedDoc = ParseAiJson(jsonCandidate);
             var obj = parsedDoc.RootElement;
 
             var parsedName = GetJsonString(obj, "customProductName");
@@ -458,6 +462,19 @@ public sealed class VideoScriptService
             }
         }
         return string.Empty;
+    }
+
+    // The model sometimes forgets the quotes around a hashtag or hex color, which used to discard the whole script.
+    private static JsonDocument ParseAiJson(string json)
+    {
+        try
+        {
+            return JsonDocument.Parse(json);
+        }
+        catch (JsonException)
+        {
+            return JsonDocument.Parse(UnquotedHashRegex.Replace(json, m => m.Groups[1].Success ? $"\"#{m.Groups[1].Value}\"" : m.Value));
+        }
     }
 
     private static string ExtractJsonObject(string raw)
