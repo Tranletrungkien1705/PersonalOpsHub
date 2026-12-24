@@ -1,24 +1,28 @@
-import React, { useState } from 'react';
-import KpiCard from '../components/KpiCard';
+import React, { useEffect, useState } from 'react';
 import Icon from '../components/Icons';
-import { ChannelRevenueChart, JobWorkflowSparkBars } from '../components/MiniCharts';
 import SubscribePulseModal from '../components/bi/SubscribePulseModal';
 import DrilldownDrawer from '../components/bi/DrilldownDrawer';
 import ShareSnapshotModal from '../components/bi/ShareSnapshotModal';
-import CrossFilterBreadcrumb from '../components/bi/CrossFilterBreadcrumb';
-import SaveViewPopover from '../components/bi/SaveViewPopover';
 import { api, fmtDate, fmtMoney } from '../api/client';
-import { VinaWorkflowMap, useVinaPageExport } from '../vinacore-ui';
+import { VinaScene } from '../scene/VinaScene.jsx';
+import './dashboard.css';
+import { useVinaPageExport } from '../vinacore-ui';
 import { formatJsonPretty, normalizeStepResult, parseJsonArraySafe } from '../utils/safety';
 
-export default function DashboardPage({ subView, data, onRefresh, onNavigate, notify }) {
+const num = (v) => Number(v || 0).toLocaleString('vi-VN');
+const short = (v) => (v / 1e6).toLocaleString('vi-VN', { maximumFractionDigits: 1 });
+
+export default function DashboardPage({ subView, data, failed, onRefresh, onNavigate, notify }) {
   const [busyKey, setBusyKey] = useState('');
   const [consoleOutput, setConsoleOutput] = useState(null);
   const [runHistory, setRunHistory] = useState([]);
   const [pulseModalOpen, setPulseModalOpen] = useState(false);
   const [snapshotModalOpen, setSnapshotModalOpen] = useState(false);
   const [drilldownState, setDrilldownState] = useState({ open: false, metric: 'revenue', dimension: 'channel', value: '' });
-  const [crossFilter, setCrossFilter] = useState(null);
+  const [cash, setCash] = useState(null);
+  const [cashFailed, setCashFailed] = useState(false);
+  const loadCash = () => { setCashFailed(false); api.getCashflowBiReport().then(setCash).catch(() => setCashFailed(true)); };
+  useEffect(() => { if (subView !== 'launchpad') loadCash(); }, [subView]);
 
   useVinaPageExport(() => {
     const today = new Date().toISOString().slice(0, 10).replace(/-/g, '');
@@ -61,15 +65,9 @@ export default function DashboardPage({ subView, data, onRefresh, onNavigate, no
 
   if (!data || data.warmingUp) {
     return (
-      <div className="card">
-        <div className="row">
-          <Icon name="refresh" size={16} />
-          <span>
-            {data?.warmingUp
-              ? 'Cơ sở dữ liệu đang khởi động (DB Warmup), hệ thống tự đồng bộ ngay khi sẵn sàng...'
-              : 'Đang tải dữ liệu Trung tâm Điều hành...'}
-          </span>
-        </div>
+      <div className="nd nd-wait">
+        {failed && !data ? <p role="alert">Không tải được số liệu. <button type="button" className="nd-link" onClick={onRefresh}>Thử lại</button></p>
+          : <div className="nd-skel" role="status" aria-label={data?.warmingUp ? 'Cơ sở dữ liệu đang khởi động' : 'Đang tải'} />}
       </div>
     );
   }
@@ -397,372 +395,87 @@ export default function DashboardPage({ subView, data, onRefresh, onNavigate, no
     );
   }
 
-  const adminSteps = [
-    {
-      id: 'po-b1-compare',
-      stepNo: 1,
-      phase: 'input',
-      title: 'So sánh Giá vốn 1688/Taobao vs Sàn VN',
-      subtitle: 'Đối chiếu đa nguồn giá xưởng 1688, TikTok Shop & Tổng kho VN',
-      role: 'Sourcing',
-      count: kpis.suppliersCount || 117,
-      countLabel: 'NCC',
-      status: 'ok',
-      action: () => onNavigate('sourcing', 'suppliers')
-    },
-    {
-      id: 'po-b2-red-ocean',
-      stepNo: 2,
-      phase: 'approve',
-      title: 'Lọc Bẫy Đại Dương Đỏ & Chọn NCC',
-      subtitle: 'Loại bỏ bẫy giá vốn & chốt NCC biên ròng >= 15%',
-      role: 'Quản lý',
-      countLabel: 'Chọn NCC',
-      status: 'ok',
-      _defaultRoute: '/sourcing/arbitrage',
-      passLabel: 'Đặt hàng & Nhập kho TQ–VN',
-      passRoute: '/sourcing/pnl-ledger',
-      failLabel: 'Quay lại So sánh 1688',
-      failRoute: '/sourcing/suppliers',
-      action: () => onNavigate('sourcing', 'arbitrage')
-    },
-    {
-      id: 'po-b3-inbound',
-      stepNo: 3,
-      phase: 'process',
-      title: 'Đặt hàng, Vận chuyển TQ–VN & Nhập kho',
-      subtitle: 'Quản lý lô vận chuyển TQ–VN, C/O & nhập kho tồn thực',
-      role: 'Kho vận',
-      count: kpis.lowStockCount ?? 0,
-      countLabel: 'tồn thấp',
-      status: Number(kpis.lowStockCount || 0) > 0 ? 'warn' : 'ok',
-      _defaultRoute: '/sourcing/pnl-ledger',
-      passLabel: 'Vận hành Bán hàng & COD',
-      passRoute: '/workflows/orders',
-      failLabel: 'Cảnh báo Tồn kho & Rủi ro',
-      failRoute: '/finance/alert-rules',
-      action: () => onNavigate('sourcing', 'pnl-ledger')
-    },
-    {
-      id: 'po-b4-cod',
-      stepNo: 4,
-      phase: 'process',
-      title: 'Vận hành Bán hàng & Theo dõi Đơn COD',
-      subtitle: 'Xử lý đơn hàng đa kênh & kiểm soát đơn hoàn COD',
-      role: 'Bán hàng',
-      count: kpis.pendingOrders ?? 0,
-      countLabel: 'đơn chờ',
-      status: Number(kpis.pendingOrders || 0) > 0 ? 'warn' : 'ok',
-      _defaultRoute: '/workflows/orders',
-      passLabel: 'Hóa đơn TT78/Hilo & Thuế',
-      passRoute: '/sourcing/pnl-ledger',
-      failLabel: 'Kiểm soát Lãi SKU & Hoàn COD',
-      failRoute: '/workflows/sku-profit',
-      action: () => onNavigate('workflows', 'orders')
-    },
-    {
-      id: 'po-b5-tt78',
-      stepNo: 5,
-      phase: 'finance',
-      title: 'Hóa đơn TT78/Hilo & Thuế 2026',
-      subtitle: 'Xuất XML TT78 2.1.0, chữ ký XAdES-BES & tính thuế HKD/DN 2026',
-      role: 'Kế toán',
-      countLabel: 'TT78/Hilo',
-      status: 'ok',
-      _defaultRoute: '/sourcing/pnl-ledger',
-      passLabel: 'Đối soát 6 Hũ Dòng tiền',
-      passRoute: '/finance/cashflow-bi',
-      failLabel: 'Nhật ký Luồng & Xử lý lỗi',
-      failRoute: '/workflows/wf-logs',
-      action: () => onNavigate('sourcing', 'pnl-ledger')
-    },
-    {
-      id: 'po-b6-sixjars',
-      stepNo: 6,
-      phase: 'finance',
-      title: 'Đối soát 6 Hũ Dòng tiền & P&L',
-      subtitle: 'Theo dõi thu chi 6 Hũ, Runway & dòng tiền ròng đa nguồn',
-      role: 'Tài chính',
-      count: kpis.cashflowCount ?? 0,
-      countLabel: 'bút toán',
-      status: 'ok',
-      action: () => onNavigate('finance', 'cashflow-bi')
-    },
-    {
-      id: 'po-b7-risk',
-      stepNo: 7,
-      phase: 'done',
-      title: 'Báo cáo Biên ròng & Quản trị Rủi ro',
-      subtitle: 'Tổng hợp biên ròng, cảnh báo SLA & xuất báo cáo điều hành',
-      role: 'Chủ shop',
-      count: `${kpis.avgMargin ?? 0}%`,
-      countLabel: 'biên TB',
-      status: 'ok',
-      action: () => onNavigate('workflows', 'sku-profit')
-    }
+  const failedJobs = recentJobLogs.filter((l) => l.status === 'Failed').length;
+  const todos = [
+    { n: kpis.pendingOrders, text: 'đơn hàng chờ đóng gói', go: ['workflows', 'orders'] },
+    { n: kpis.lowStockCount, text: 'mặt hàng sắp hết', go: ['workflows', 'sku-profit'] },
+    { n: kpis.overdueDeals, text: 'hợp đồng quá hạn', go: ['finance', 'contract-pipeline'], late: true },
+    { n: failedJobs, text: 'tác vụ tự động bị lỗi', go: ['jobs', 'logs'], late: true },
+    { n: kpis.highMatchLeads, text: 'việc làm thêm hợp với bạn', go: ['parttime-email', 'job-radar'] }
+  ].filter((t) => t.n > 0);
+  const today = todos.reduce((n, t) => n + t.n, 0);
+  const things = [
+    { label: 'Đơn chờ xử lý', note: `${num(kpis.pendingOrders)} đơn`, value: kpis.pendingOrders, go: ['workflows', 'orders'] },
+    { label: 'Hàng sắp hết', note: `${num(kpis.lowStockCount)} mặt hàng`, value: kpis.lowStockCount, go: ['workflows', 'sku-profit'] },
+    { label: 'Việc làm thêm', note: `${num(kpis.highMatchLeads)} tin hợp với bạn`, value: kpis.highMatchLeads, go: ['parttime-email', 'job-radar'] },
+    { label: 'Ghi chú', note: `${num(pinnedNotes.length)} ghi chú gần đây`, value: pinnedNotes.length, go: ['utilities', 'notes'] },
+    { label: 'Tác vụ hẹn giờ', note: `${num(kpis.activeJobs)}/${num(kpis.totalJobs)} đang bật${failedJobs ? `, ${failedJobs} lỗi` : ''}`, value: kpis.activeJobs, bad: failedJobs, go: ['jobs', 'scheduler'] },
+    { label: 'Quy trình tự chạy', note: `${num(kpis.activeWorkflows)} quy trình, ${num(kpis.totalWorkflowRuns)} lượt`, value: kpis.activeWorkflows, share: workflowsQuickList.length ? kpis.activeWorkflows / workflowsQuickList.length : 0, go: ['workflows', 'studio'] },
+    { label: 'Lãi ròng', note: fmtMoney(kpis.totalNetProfit), value: kpis.totalNetProfit, share: kpis.totalRevenue ? (kpis.totalNetProfit / kpis.totalRevenue) * 2.5 : 0, go: ['finance', 'cashflow-bi'] }
   ];
+  const logs = [...recentJobLogs.map((l) => ({ id: `j${l.id}`, name: l.jobName, at: l.startedAt, text: l.summary, bad: l.status === 'Failed' })),
+    ...recentWorkflowLogs.map((l) => ({ id: `w${l.id}`, name: l.workflowName, at: l.startedAt, text: l.summary, bad: l.stepsSucceeded < l.stepsTotal }))]
+    .sort((x, y) => new Date(y.at) - new Date(x.at)).slice(0, 7);
+  const months = (cash?.monthlySeries || []).slice(-8);
+  const peak = Math.max(1, ...months.flatMap((m) => [m.totalIncomeVnd, m.totalExpenseVnd]));
+  const topChannel = Math.max(1, ...channelStats.map((c) => c.revenue));
 
   return (
-    <div data-view="overview">
-      <VinaWorkflowMap
-        title="Luồng Sourcing 1688, Vận hành & Dòng tiền 6 Hũ (7 Bước)"
-        subtitle="Từ So sánh Giá vốn → Lọc Bẫy Đỏ → Nhập kho TQ–VN → Đơn COD → Hóa đơn TT78/Hilo → Đối soát 6 Hũ → Báo cáo Biên ròng."
-        steps={adminSteps}
-        activeStepId="po-b7-risk"
-        onSelectStep={(step) => {
-          if (step?.route && step.route !== step._defaultRoute) {
-            const [tab, sub] = String(step.route).replace(/^\//, '').split('/');
-            if (tab) {
-              onNavigate(tab, sub);
-              return;
-            }
-          }
-          step?.action?.();
-        }}
-      />
+    <div data-view="overview" className="nd" data-dash="tran-man">
+      <section className="nd-room">
+        <VinaScene
+          className="nd-scene"
+          label="Bàn làm việc ban đêm, mỗi vật trên bàn là một loại việc"
+          load={() => import('../scene/desk.js')}
+          data={{ rows: things }}
+          items={things.map(({ label, note }) => ({ label, note }))}
+          onPick={(i) => onNavigate(...things[i].go)}
+        />
+        <div className="nd-say">
+          <h1><b>{num(today)}</b><span>việc cần làm hôm nay</span></h1>
+          {todos.length === 0 ? <p>Không còn việc nào đang chờ.</p> : (
+            <ul>{todos.slice(0, 4).map((t) => <li key={t.text}><button type="button" className={t.late ? 'late' : ''} onClick={() => onNavigate(...t.go)}><b>{num(t.n)}</b> {t.text}</button></li>)}</ul>
+          )}
+        </div>
+      </section>
 
-      <div className="view-header">
+      <section className="nd-sheet">
         <div>
-          <h1 className="view-title">
-            <Icon name="dashboard" size={20} />
-            <span>Bảng điều khiển Tổng quan (Command Overview)</span>
-          </h1>
-          <p className="view-subtitle">
-            Theo dõi toàn cảnh KPI tự động hóa, doanh thu &amp; lãi ròng TMĐT, cảnh báo tồn kho và cơ hội việc làm.
-          </p>
+          <h2>Thu và chi theo tháng</h2>
+          {cashFailed ? <p role="alert">Không tải được dòng tiền. <button type="button" className="nd-link" onClick={loadCash}>Thử lại</button></p>
+            : !cash ? <div className="nd-skel" role="status" aria-label="Đang tải" />
+              : months.length === 0 ? <p>Chưa có khoản thu chi nào.</p> : (
+                <>
+                  <ol className="nd-months">{months.map((m) => <li key={m.monthKey} title={`Thu ${fmtMoney(m.totalIncomeVnd)}, chi ${fmtMoney(m.totalExpenseVnd)}`}><b>{short(m.totalIncomeVnd)}</b><div><i style={{ height: `${(m.totalIncomeVnd / peak) * 130}px` }} /><i className="out" style={{ height: `${(m.totalExpenseVnd / peak) * 130}px` }} /></div><span>{m.monthKey.slice(5)}/{m.monthKey.slice(2, 4)}</span></li>)}</ol>
+                  <p className="nd-key"><i /> Thu <i className="out" /> Chi, triệu đồng</p>
+                </>
+              )}
         </div>
-          <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-          <SaveViewPopover
-            screenKey="dashboard-overview"
-            currentFilters={{ crossFilter }}
-            onApplyView={(f) => setCrossFilter(f?.crossFilter || null)}
-            notify={notify}
-          />
-          <button type="button" className="btn ghost" onClick={() => setPulseModalOpen(true)}>
-            <Icon name="mail" size={15} />
-            <span>Đăng ký Pulse</span>
-          </button>
-          <button type="button" className="btn ghost" onClick={() => setSnapshotModalOpen(true)}>
-            <Icon name="lock" size={15} />
-            <span>Chia sẻ Snapshot</span>
-          </button>
-          <button type="button" className="btn ghost" onClick={() => onNavigate('finance', 'cashflow-bi')}>
-            <Icon name="wallet" size={15} />
-            <span>Cashflow &amp; Runway</span>
-          </button>
-          <button type="button" className="btn" onClick={() => onNavigate('dashboard', 'launchpad')}>
-            <Icon name="zap" size={15} />
-            <span>Mở Chạy nhanh 1 chạm</span>
-          </button>
-          <button type="button" className="btn ghost" onClick={() => onNavigate('workflows', 'studio')}>
-            <Icon name="gitBranch" size={15} />
-            <span>Studio Workflow</span>
-          </button>
+        <div>
+          <h2>Doanh thu theo kênh</h2>
+          {channelStats.length === 0 ? <p>Chưa có đơn hàng nào.</p> : (
+            <ul className="nd-ch">{channelStats.slice(0, 6).map((c) => <li key={c.channel}><button type="button" style={{ '--w': c.revenue / topChannel }} onClick={() => setDrilldownState({ open: true, metric: 'revenue', dimension: 'channel', value: c.channel })}><span>{c.channel}</span><b>{fmtMoney(c.revenue)}</b><i /></button></li>)}</ul>
+          )}
         </div>
-      </div>
-
-      <CrossFilterBreadcrumb
-        crossFilter={crossFilter}
-        onClear={() => setCrossFilter(null)}
-        onOpenDrilldown={(cf) => setDrilldownState({ open: true, metric: cf.metric, dimension: cf.dimension, value: cf.value })}
-      />
-
-      <div className="kpi-grid">
-        <KpiCard
-          label="Job tự động đang bật"
-          value={`${kpis.activeJobs ?? 0}/${kpis.totalJobs ?? 0}`}
-          sub={`Tổng ${kpis.totalJobRuns ?? 0} lượt thực thi`}
-          delta="Scheduler Live"
-          iconName="zap"
-          tone="brand"
-        />
-        <KpiCard
-          label="Cơ hội Part-time phù hợp"
-          value={kpis.totalLeads ?? 0}
-          sub={`${kpis.highMatchLeads ?? 0} tin khớp >= 85%`}
-          delta="Radar Remote"
-          iconName="target"
-          tone="info"
-        />
-        <KpiCard
-          label="Doanh thu TMĐT hợp lệ"
-          value={fmtMoney(kpis.totalRevenue)}
-          sub={`Lãi ròng: ${fmtMoney(kpis.totalNetProfit)}`}
-          delta={`Biên TB ${kpis.avgMargin ?? 0}%`}
-          iconName="wallet"
-          tone="ok"
-        />
-        <KpiCard
-          label="Workflow & Tồn kho"
-          value={`${kpis.activeWorkflows ?? 0} luồng`}
-          sub={`${kpis.pendingOrders ?? 0} đơn chờ · ${kpis.lowStockCount ?? 0} SKU tồn thấp`}
-          delta={`${kpis.totalWorkflowRuns ?? 0} lần chạy`}
-          iconName="gitBranch"
-          tone={kpis.lowStockCount > 0 ? 'warn' : 'brand'}
-        />
-      </div>
-
-      <div className="dash-grid-2">
-        <div className="card" style={{ marginBottom: 0 }}>
-          <div className="card-header">
-            <h2 className="card-title">
-              <Icon name="barChart" size={16} />
-              <span>Doanh thu &amp; Lãi ròng theo kênh TMĐT</span>
-            </h2>
-            <button type="button" className="btn ghost xs" onClick={() => onNavigate('workflows', 'sku-profit')}>
-              Xem SKU &amp; Lãi ròng
-            </button>
-          </div>
-          <ChannelRevenueChart
-            channelStats={channelStats}
-            activeChannel={crossFilter?.dimension === 'channel' ? crossFilter.value : ''}
-            onSelectChannel={(ch) => setDrilldownState({ open: true, metric: 'revenue', dimension: 'channel', value: ch })}
-          />
-          <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid #f1f5f9' }}>
-            <JobWorkflowSparkBars
-              jobs={jobsQuickList}
-              workflows={workflowsQuickList}
-              onSelectBar={({ kind, item }) => setDrilldownState({
-                open: true,
-                metric: 'jobRuns',
-                dimension: 'jobStatus',
-                value: kind === 'job' ? item.name : ''
-              })}
-            />
-          </div>
+        <div>
+          <h2>Vừa chạy xong</h2>
+          {logs.length === 0 ? <p>Chưa có tác vụ nào chạy.</p> : (
+            <ul className="nd-log">{logs.map((l) => <li key={l.id}><time>{fmtDate(l.at)}</time><strong className={l.bad ? 'bad' : ''}>{l.name}{l.bad ? ' (lỗi)' : ''}</strong><span>{l.text}</span></li>)}</ul>
+          )}
+          <button type="button" className="nd-link" onClick={() => onNavigate('dashboard', 'launchpad')}>Chạy một tác vụ</button>
         </div>
-
-        <div className="card" style={{ marginBottom: 0 }}>
-          <div className="card-header">
-            <h2 className="card-title">
-              <Icon name="alertTriangle" size={16} />
-              <span>Cảnh báo Vận hành &amp; Trạng thái Live</span>
-            </h2>
-            <button type="button" className="btn ghost xs" onClick={() => onNavigate('workflows', 'orders')}>
-              Xử lý đơn
-            </button>
-          </div>
-
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
-            <div className="launch-item" style={{ background: kpis.lowStockCount > 0 ? 'var(--warn-bg)' : 'var(--ok-bg)', borderColor: kpis.lowStockCount > 0 ? 'var(--warn-border)' : 'var(--ok-border)' }}>
-              <div>
-                <div style={{ fontWeight: 700, fontSize: 13 }}>
-                  {kpis.lowStockCount > 0 ? `${kpis.lowStockCount} SKU dưới ngưỡng tồn an toàn` : 'Tồn kho SKU đang ở mức an toàn'}
-                </div>
-                <div className="muted" style={{ fontSize: 11.8 }}>
-                  {kpis.pendingOrders ?? 0} đơn hàng đang chờ xử lý / đóng gói đa kênh
-                </div>
-              </div>
-              <button type="button" className="btn ghost xs" onClick={() => onNavigate('workflows', 'sku-profit')}>
-                Kiểm tra SKU
-              </button>
-            </div>
-
-            {recentJobLogs.slice(0, 2).map((log) => (
-              <div key={`jlog-${log.id}`} className="launch-item">
-                <div style={{ minWidth: 0, flex: 1 }}>
-                  <div className="row" style={{ gap: 6 }}>
-                    <span className={`badge ${log.status === 'Success' ? 'success' : log.status === 'Warning' ? 'warning' : 'danger'}`}>
-                      {log.status}
-                    </span>
-                    <strong style={{ fontSize: 12.6 }}>{log.jobName}</strong>
-                  </div>
-                  <div className="muted" style={{ fontSize: 11.5, marginTop: 3 }}>{log.summary}</div>
-                </div>
-                <span className="mono muted" style={{ fontSize: 11 }}>{fmtDate(log.startedAt)}</span>
-              </div>
-            ))}
-
-            {recentWorkflowLogs.slice(0, 2).map((wlog) => (
-              <div key={`wlog-${wlog.id}`} className="launch-item">
-                <div style={{ minWidth: 0, flex: 1 }}>
-                  <div className="row" style={{ gap: 6 }}>
-                    <span className="badge primary">{wlog.stepsSucceeded}/{wlog.stepsTotal} bước</span>
-                    <strong style={{ fontSize: 12.6 }}>{wlog.workflowName}</strong>
-                  </div>
-                  <div className="muted" style={{ fontSize: 11.5, marginTop: 3 }}>{wlog.summary}</div>
-                </div>
-                <span className="mono muted" style={{ fontSize: 11 }}>{fmtDate(wlog.startedAt)}</span>
-              </div>
-            ))}
-          </div>
+        <div>
+          <h2>Việc làm thêm hợp nhất</h2>
+          {topLeads.length === 0 ? <p>Chưa có tin nào.</p> : (
+            <ul className="nd-leads">{topLeads.map((l) => <li key={l.id}><b>{l.matchScore}%</b><strong>{l.title}</strong><span>{[l.company, l.salaryRate].filter(Boolean).join(', ')}</span></li>)}</ul>
+          )}
+          <button type="button" className="nd-link" onClick={() => onNavigate('parttime-email', 'job-radar')}>Xem tất cả tin</button>
         </div>
-      </div>
-
-      <div className="dash-grid-3" style={{ marginBottom: 0 }}>
-        <div className="card" style={{ marginBottom: 0 }}>
-          <div className="card-header">
-            <h2 className="card-title">
-              <Icon name="briefcase" size={16} />
-              <span>Top Việc Part-time / Remote</span>
-            </h2>
-            <button type="button" className="btn ghost xs" onClick={() => onNavigate('parttime-email', 'job-radar')}>
-              Mở Radar
-            </button>
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {topLeads.map((l) => (
-              <div key={l.id} style={{ padding: '9px 11px', borderRadius: 9, border: '1px solid var(--border)', background: 'var(--surface-subtle)' }}>
-                <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'nowrap' }}>
-                  <strong style={{ fontSize: 12.6 }}>{l.title}</strong>
-                  <span className="badge success">{l.matchScore}%</span>
-                </div>
-                <div className="muted" style={{ fontSize: 11.5, marginTop: 3 }}>
-                  {l.company} · {l.salaryRate}
-                </div>
-              </div>
-            ))}
-          </div>
+        <div className="nd-tools">
+          <button type="button" className="nd-link" onClick={() => setPulseModalOpen(true)}>Nhận bản tin định kỳ</button>
+          <button type="button" className="nd-link" onClick={() => setSnapshotModalOpen(true)}>Chia sẻ ảnh chụp số liệu</button>
         </div>
-
-        <div className="card" style={{ marginBottom: 0 }}>
-          <div className="card-header">
-            <h2 className="card-title">
-              <Icon name="globe" size={16} />
-              <span>Nhịp đập Kinh tế Vĩ mô</span>
-            </h2>
-            <button type="button" className="btn ghost xs" onClick={() => onNavigate('jobs', 'macro')}>
-              Chi tiết
-            </button>
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {macroSnapshots.map((m) => (
-              <div key={m.id} style={{ padding: '9px 11px', borderRadius: 9, border: '1px solid var(--border)', background: 'var(--surface-subtle)' }}>
-                <div className="row" style={{ justifyContent: 'space-between' }}>
-                  <span style={{ fontWeight: 700, fontSize: 12.5 }}>{m.countryCode} · {m.indicatorCode}</span>
-                  <span className="badge info mono">{m.value} {m.unit}</span>
-                </div>
-                <div className="muted" style={{ fontSize: 11.5, marginTop: 3 }}>{m.summary}</div>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        <div className="card" style={{ marginBottom: 0 }}>
-          <div className="card-header">
-            <h2 className="card-title">
-              <Icon name="pin" size={16} />
-              <span>Ghi chú &amp; Checklist ghim</span>
-            </h2>
-            <button type="button" className="btn ghost xs" onClick={() => onNavigate('utilities', 'notes')}>
-              Quản lý
-            </button>
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {pinnedNotes.map((n) => (
-              <div key={n.id} style={{ padding: '9px 11px', borderRadius: 9, border: '1px solid var(--brand-border)', background: 'var(--brand-soft)' }}>
-                <div className="row" style={{ justifyContent: 'space-between' }}>
-                  <strong style={{ fontSize: 12.5, color: 'var(--brand)' }}>{n.title}</strong>
-                  <span className="badge secondary">{n.category}</span>
-                </div>
-                <div style={{ fontSize: 11.8, color: 'var(--text-secondary)', marginTop: 4, whiteSpace: 'pre-line' }}>
-                  {n.content.length > 130 ? `${n.content.slice(0, 130)}...` : n.content}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
+      </section>
 
       <SubscribePulseModal
         open={pulseModalOpen}
@@ -777,7 +490,7 @@ export default function DashboardPage({ subView, data, onRefresh, onNavigate, no
         onClose={() => setSnapshotModalOpen(false)}
         defaultTitle="Ảnh chụp Tổng quan PersonalOps Hub"
         scope="dashboard"
-        filters={{ subView, crossFilter }}
+        filters={{ subView }}
         payload={{ kpis, channelStats }}
         notify={notify}
       />
@@ -788,7 +501,6 @@ export default function DashboardPage({ subView, data, onRefresh, onNavigate, no
         metric={drilldownState.metric}
         dimension={drilldownState.dimension}
         value={drilldownState.value}
-        onSelectCrossFilter={(cf) => setCrossFilter(cf)}
         notify={notify}
       />
     </div>

@@ -71,23 +71,28 @@ public sealed class ConsentController : ControllerBase
             });
         }
 
-        AcceptConsentRequest normalizedReq;
-        if (HttpContext.User.Identity?.IsAuthenticated == true)
-        {
-            var (claimUid, claimEmail) = ResolveAuthenticatedIdentity(HttpContext);
-            normalizedReq = request with
-            {
-                UserId = claimUid ?? claimEmail ?? request.UserId,
-                Email = !string.IsNullOrWhiteSpace(claimEmail) ? claimEmail : request.Email
-            };
-        }
-        else
-        {
-            normalizedReq = request;
-        }
-
         var ip = ExtractClientIp(HttpContext);
         var ua = HttpContext.Request.Headers.UserAgent.ToString();
+
+        // Chưa đăng nhập thì email chưa xác minh: không ghi đè đồng thuận đã có, chỉ trả lại đúng những gì vừa gửi.
+        if (HttpContext.User.Identity?.IsAuthenticated != true)
+        {
+            await _store.AcceptGuestAsync(request, ip, ua, ct);
+            return Ok(new
+            {
+                email = request.Email.Trim().ToLowerInvariant(),
+                fullName = request.FullName.Trim(),
+                request.ConsentProfileAndLogin,
+                request.ConsentPreferencesAndAiHistory
+            });
+        }
+
+        var (claimUid, claimEmail) = ResolveAuthenticatedIdentity(HttpContext);
+        var normalizedReq = request with
+        {
+            UserId = claimUid ?? claimEmail ?? request.UserId,
+            Email = !string.IsNullOrWhiteSpace(claimEmail) ? claimEmail : request.Email
+        };
         var saved = await _store.AcceptAsync(normalizedReq, ip, ua, ct);
         return Ok(saved);
     }

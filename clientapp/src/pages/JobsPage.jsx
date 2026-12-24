@@ -340,7 +340,7 @@ export default function JobsPage({ subView, notify, onAnyChange }) {
                       <td>
                         <div className="row">
                           <span className={`badge ${j.lastStatus === 'Success' ? 'success' : j.lastStatus === 'Warning' ? 'warning' : j.lastStatus === 'Failed' ? 'danger' : 'secondary'}`}>
-                            {j.lastStatus}
+                            {j.lastStatus === 'Running' ? 'Đang chạy' : j.lastStatus}
                           </span>
                           <span className={`badge ${j.isEnabled ? 'primary' : 'secondary'}`}>
                             {j.isEnabled ? 'Bật' : 'Tạm dừng'}

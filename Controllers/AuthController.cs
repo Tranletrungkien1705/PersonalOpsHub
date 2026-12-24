@@ -134,6 +134,13 @@ public class AuthController : ControllerBase
         }
 
         var normalizedEmail = req.Email.Trim().ToLowerInvariant();
+        // Email chưa xác minh: không cho đăng ký đè lên người đã đồng thuận bằng tài khoản khác, vì phiên mới sẽ đọc được hồ sơ của họ.
+        var known = await _consentStore.GetHistoryAsync(null, normalizedEmail, ct);
+        if (known.Any(r => !string.Equals(r.UserId, normalizedEmail, StringComparison.OrdinalIgnoreCase)))
+        {
+            return Conflict(new { message = "Email này đã có tài khoản VinaCore. Vui lòng đăng nhập bằng MiniSSO." });
+        }
+
         var regResult = await _authService.RegisterLocalUserAsync(
             req.FullName,
             normalizedEmail,

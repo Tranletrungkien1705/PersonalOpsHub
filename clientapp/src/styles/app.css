@@ -1,11 +1,11 @@
 @import url('https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap');
 
 :root {
-  --brand: #00703c;
-  --brand-hover: #005a30;
-  --brand-soft: #ecfdf5;
-  --brand-border: #a7f3d0;
-  --accent: #059669;
+  --brand: #483a9a;
+  --brand-hover: #382c7c;
+  --brand-soft: #f1effa;
+  --brand-border: #c5bee6;
+  --accent: #6a58c4;
 
   --bg: #f3f6f5;
   --surface: #ffffff;
@@ -857,20 +857,22 @@ svg { max-width: 100%; }
   .kpi-grid { grid-template-columns: 1fr !important; }
   .ops-top-btn-label, .vc-tb-btn-label { display: none; }
   .ops-admin-pill { display: none; }
+  /* chừa chỗ cho nút Đăng xuất, trước đó bị đẩy khỏi màn */
+  html body .vsky-topbar .vefx-trigger-btn { display: none !important; }
 }
 
-/* ── Topbar trắng (chữ #0e223d, nhấn #00703c) ─────────────────────────────── */
+/* ── Topbar trắng (chữ #0e223d, nhấn var(--brand)) ─────────────────────────────── */
 .ops-brand, .ops-top-crumb-title, .ops-mobile-menu-btn { color: #0e223d; }
 .ops-brand:hover { background: #f1f5f9; }
-.ops-brand-mark { background: #00703c; border-color: #00703c; color: #fff; }
+.ops-brand-mark { background: var(--brand); border-color: var(--brand); color: #fff; }
 .ops-brand-sub, .ops-top-crumb-group { color: #475569; }
 .ops-top-crumb-sep { color: #94a3b8; }
 .ops-top-btn, .ops-mobile-menu-btn { background: #fff; border-color: #e2e8f0; color: #0e223d; }
-.ops-top-btn:hover, .ops-mobile-menu-btn:hover { background: #f1f5f9; color: #00703c; }
+.ops-top-btn:hover, .ops-mobile-menu-btn:hover { background: #f1f5f9; color: var(--brand); }
 .ops-kbd { background: #f1f5f9; color: #0e223d; }
-.ops-admin-pill { background: #f0fdf4; color: #00703c; border: 1px solid #bbf7d0; }
-.ops-login-cta { background: #00703c !important; color: #fff !important; border-color: #00703c !important; }
-.ops-login-cta:hover { background: #005a30 !important; color: #fff !important; }
+.ops-admin-pill { background: #f0fdf4; color: var(--brand); border: 1px solid #bbf7d0; }
+.ops-login-cta { background: var(--brand) !important; color: #fff !important; border-color: var(--brand) !important; }
+.ops-login-cta:hover { background: var(--brand-hover) !important; color: #fff !important; }
 
 /* ── B2B Customer Discovery & VinaCore Lead Finder ────────────────────────── */
 .b2b-wrap { max-width: 100%; min-width: 0; overflow-x: clip; }
@@ -1424,3 +1426,8 @@ tr.b2b-row-selected td {
     font-size: 16px !important;
   }
 }
+
+html:root { --vc-brand: #483a9a; --vsky-brand: var(--vc-brand); --vsky-brand-hover: color-mix(in srgb, var(--vc-brand) 82%, #000); --vsky-brand-soft: color-mix(in srgb, var(--vc-brand) 9%, #fff); --vsky-brand-border: color-mix(in srgb, var(--vc-brand) 32%, #fff); }
+.vsky-main:has(.nd) { padding: 0; max-width: none; }
+.vsky-main:has(.nd) .ops-subbar { margin: 0; padding: 8px 20px; border-width: 0 0 1px; border-radius: 0; box-shadow: none; }
+.vsky-main:has(.nd) .content-body { padding: 0; }

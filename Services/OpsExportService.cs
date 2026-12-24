@@ -1043,7 +1043,7 @@ public sealed class OpsExportService
             SetVndCell(ws3.Cell(r3, 9), d.InvoicedAmountVnd);
             SetVndCell(ws3.Cell(r3, 10), d.PaidAmountVnd);
             SetVndCell(ws3.Cell(r3, 11), d.TaxReserve7PctVnd);
-            ws3.Cell(r3, 12).Value = d.InvoiceNumber;
+            ws3.Cell(r3, 12).Value = d.InvoiceNumber == $"INV-{d.DealCode}" ? $"{d.InvoiceNumber} (Mã nội bộ)" : d.InvoiceNumber;
             StyleBodyRow(ws3, r3, cols3.Length);
             r3++;
         }

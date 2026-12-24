@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
@@ -15,7 +14,10 @@ namespace PersonalOpsHub.Services;
 /// </summary>
 public class JobRunnerService : IJobRunnerService
 {
-    private static readonly ConcurrentDictionary<int, SemaphoreSlim> _jobLocks = new();
+    public const string AutoTrigger = "Tự động";
+    public const string RunningStatus = "Running";
+    /// <summary>Lần chạy dừng giữa chừng (deploy, sập) quá mức này thì được chạy lại. Việc dài nhất hiện nay khoảng 6 phút.</summary>
+    public static readonly TimeSpan AbandonedAfter = TimeSpan.FromMinutes(30);
 
     private readonly AppDbContext _db;
     private readonly IHttpClientFactory _httpClientFactory;
@@ -40,127 +42,169 @@ public class JobRunnerService : IJobRunnerService
         _b2bLeadFinderService = b2bLeadFinderService ?? new B2bLeadFinderService(httpClientFactory, NullLogger<B2bLeadFinderService>.Instance);
     }
 
+    /// <summary>
+    /// Lượt chạy dở của tiến trình đã chết: chuyển sang lỗi, ghi rõ tiến độ cuối vào nhật ký để người dùng thấy ở dashboard và màn Tác vụ.
+    /// </summary>
+    public static async Task CloseAbandonedAsync(AppDbContext db, DateTime utcNow, CancellationToken ct = default)
+    {
+        var before = utcNow - AbandonedAfter;
+        var dead = await db.ScheduledJobs.AsNoTracking()
+            .Where(j => j.LastStatus == RunningStatus && (j.LastRunAt == null || j.LastRunAt < before)).ToListAsync(ct);
+        foreach (var job in dead)
+        {
+            var summary = $"Dừng giữa chừng vì máy chủ khởi động lại. Tiến độ cuối: {job.LastSummary} Phần còn lại chưa chạy; xem nhật ký gửi trước khi bấm chạy lại.";
+            if (summary.Length > 490) summary = summary[..490];
+            await DbUtil.ExecuteInTransactionAsync(db, async token =>
+            {
+                var mine = await db.ScheduledJobs
+                    .Where(j => j.Id == job.Id && j.LastStatus == RunningStatus && (j.LastRunAt == null || j.LastRunAt < before))
+                    .ExecuteUpdateAsync(s => s.SetProperty(j => j.LastStatus, "Failed").SetProperty(j => j.LastSummary, summary), token);
+                if (mine == 1)
+                {
+                    db.JobExecutionLogs.Add(new JobExecutionLog
+                    {
+                        JobId = job.Id, JobName = job.Name, Trigger = AutoTrigger, StartedAt = job.LastRunAt ?? utcNow,
+                        Status = "Failed", Summary = summary, DetailJson = "{}"
+                    });
+                    await db.SaveChangesAsync(token);
+                }
+                return mine;
+            }, ct);
+        }
+    }
+
     public async Task<JobExecutionLog> RunJobAsync(int jobId, string trigger = "Thủ công", CancellationToken ct = default)
     {
-        var gate = _jobLocks.GetOrAdd(jobId, _ => new SemaphoreSlim(1, 1));
-        if (!await gate.WaitAsync(0, ct))
+        var job = await _db.ScheduledJobs.AsNoTracking().FirstOrDefaultAsync(j => j.Id == jobId, ct)
+                  ?? throw new KeyNotFoundException($"Không tìm thấy Job có Id = {jobId}.");
+
+        // Nhận việc bằng một câu lệnh trên chính dòng việc: hai tiến trình cùng sống khi deploy thì chỉ một bên chạy.
+        // LastRunAt ghi ngay lúc nhận, nên lượt tự động chết giữa chừng chờ tới kỳ sau chứ không gửi email lại từ đầu.
+        var claimedAt = DateTime.UtcNow;
+        await CloseAbandonedAsync(_db, claimedAt, ct);
+        var claim = _db.ScheduledJobs.Where(j => j.Id == jobId && j.LastStatus != RunningStatus);
+        if (trigger == AutoTrigger)
+        {
+            var dueBefore = claimedAt.AddMinutes(-job.IntervalMinutes);
+            claim = claim.Where(j => j.LastRunAt == null || j.LastRunAt <= dueBefore);
+        }
+        var claimed = await claim.ExecuteUpdateAsync(s => s
+            .SetProperty(j => j.LastStatus, RunningStatus)
+            .SetProperty(j => j.LastSummary, "Đang chạy.")
+            .SetProperty(j => j.LastRunAt, claimedAt), ct);
+        if (claimed == 0)
         {
             throw new InvalidOperationException($"Job #{jobId} đang được thực thi, vui lòng đợi hoàn tất.");
         }
 
+        // Ghi tiến độ sau từng email: tiến trình chết giữa chừng thì vẫn biết đợt này gửi được bao nhiêu.
+        Task Progress(string text) => _db.ScheduledJobs.Where(j => j.Id == jobId)
+            .ExecuteUpdateAsync(s => s.SetProperty(j => j.LastSummary, text), CancellationToken.None);
+
+        var sw = Stopwatch.StartNew();
+        var status = "Success";
+        var itemsProcessed = 0;
+        var summary = string.Empty;
+        object detailObj;
+
         try
         {
-            var job = await _db.ScheduledJobs.AsNoTracking().FirstOrDefaultAsync(j => j.Id == jobId, ct)
-                      ?? throw new KeyNotFoundException($"Không tìm thấy Job có Id = {jobId}.");
-
-            var sw = Stopwatch.StartNew();
-            var status = "Success";
-            var itemsProcessed = 0;
-            var summary = string.Empty;
-            object detailObj;
-
-            try
+            switch (job.JobType)
             {
-                switch (job.JobType)
+                case "PartTimeJobHunter":
                 {
-                    case "PartTimeJobHunter":
-                    {
-                        var keywords = ExtractConfigString(job.ConfigJson, "keywords", ".NET,C#,React,Fullstack,Remote,Part-time,Backend,Frontend");
-                        var (added, scanned, srcSummary, leads) = await ScanPartTimeLeadsAsync(keywords, ct);
-                        itemsProcessed = added > 0 ? added : scanned;
-                        summary = $"Quét {scanned} tin từ {srcSummary}; lưu mới {added} cơ hội phù hợp.";
-                        detailObj = new { keywords, scanned, added, sample = leads.Take(5).Select(x => new { x.Title, x.Company, x.Source, x.MatchScore }) };
-                        break;
-                    }
-                    case "CustomerEmailCampaign":
-                    {
-                        var req = ParseEmailConfig(job.ConfigJson, job.Name);
-                        var (processed, emailSummary, emailStatus) = await _emailCampaignService.ExecuteCampaignAsync(req, ct);
-                        itemsProcessed = processed;
-                        summary = emailSummary;
-                        status = emailStatus;
-                        detailObj = new { req.TemplateCode, req.SegmentFilter, req.Provider, processed };
-                        break;
-                    }
-                    case "MacroEconomyScan":
-                    {
-                        var (saved, macroSummary, macroStatus, details) = await RunMacroScanAsync(ct);
-                        itemsProcessed = saved;
-                        summary = macroSummary;
-                        status = macroStatus;
-                        detailObj = details;
-                        break;
-                    }
-                    case "CustomHttpWebhook":
-                    {
-                        var (code, latency, webhookSummary, webhookStatus, targetUrl) = await RunWebhookAsync(job.ConfigJson, ct);
-                        itemsProcessed = code > 0 ? 1 : 0;
-                        summary = webhookSummary;
-                        status = webhookStatus;
-                        detailObj = new { targetUrl = HttpReadHelper.StripQueryString(targetUrl), httpStatus = code, latencyMs = latency };
-                        break;
-                    }
-                    case B2bLeadFinderService.AutoScheduleJobType:
-                    {
-                        var (processedCount, outreachSummary, outreachStatus, outreachDetails) =
-                            await _b2bLeadFinderService.RunAutoScheduleOutreachAsync(_db, job.ConfigJson, ct);
-                        itemsProcessed = processedCount;
-                        summary = outreachSummary;
-                        status = outreachStatus;
-                        detailObj = outreachDetails;
-                        break;
-                    }
-                    default:
-                        status = "Warning";
-                        summary = $"Loại JobType '{job.JobType}' chưa được định nghĩa executor.";
-                        detailObj = new { job.JobType };
-                        break;
+                    var keywords = ExtractConfigString(job.ConfigJson, "keywords", ".NET,C#,React,Fullstack,Remote,Part-time,Backend,Frontend");
+                    var (added, scanned, srcSummary, leads) = await ScanPartTimeLeadsAsync(keywords, ct);
+                    itemsProcessed = added > 0 ? added : scanned;
+                    summary = $"Quét {scanned} tin từ {srcSummary}; lưu mới {added} cơ hội phù hợp.";
+                    detailObj = new { keywords, scanned, added, sample = leads.Take(5).Select(x => new { x.Title, x.Company, x.Source, x.MatchScore }) };
+                    break;
                 }
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Lỗi thực thi Job {JobCode}", job.Code);
-                status = "Failed";
-                summary = $"Lỗi thực thi: {ex.Message}";
-                detailObj = new { error = ex.Message };
-            }
-
-            sw.Stop();
-
-            var log = await DbUtil.ExecuteInTransactionAsync(_db, async token =>
-            {
-                var trackedJob = await _db.ScheduledJobs.FirstOrDefaultAsync(j => j.Id == jobId, token)
-                                 ?? throw new KeyNotFoundException($"Không tìm thấy Job có Id = {jobId}.");
-
-                trackedJob.LastRunAt = DateTime.UtcNow;
-                trackedJob.LastStatus = status;
-                trackedJob.LastSummary = summary.Length > 490 ? summary[..490] : summary;
-                trackedJob.TotalRuns += 1;
-
-                var entry = new JobExecutionLog
+                case "CustomerEmailCampaign":
                 {
-                    JobId = trackedJob.Id,
-                    JobName = trackedJob.Name,
-                    Trigger = trigger,
-                    StartedAt = DateTime.UtcNow,
-                    DurationMs = (int)sw.ElapsedMilliseconds,
-                    Status = status,
-                    ItemsProcessed = itemsProcessed,
-                    Summary = summary.Length > 590 ? summary[..590] : summary,
-                    DetailJson = JsonSerializer.Serialize(detailObj)
-                };
-
-                _db.JobExecutionLogs.Add(entry);
-                await _db.SaveChangesAsync(token);
-                return entry;
-            }, ct);
-
-            return log;
+                    var req = ParseEmailConfig(job.ConfigJson, job.Name);
+                    req.OnProgress = Progress;
+                    var (processed, emailSummary, emailStatus) = await _emailCampaignService.ExecuteCampaignAsync(req, ct);
+                    itemsProcessed = processed;
+                    summary = emailSummary;
+                    status = emailStatus;
+                    detailObj = new { req.TemplateCode, req.SegmentFilter, req.Provider, processed };
+                    break;
+                }
+                case "MacroEconomyScan":
+                {
+                    var (saved, macroSummary, macroStatus, details) = await RunMacroScanAsync(ct);
+                    itemsProcessed = saved;
+                    summary = macroSummary;
+                    status = macroStatus;
+                    detailObj = details;
+                    break;
+                }
+                case "CustomHttpWebhook":
+                {
+                    var (code, latency, webhookSummary, webhookStatus, targetUrl) = await RunWebhookAsync(job.ConfigJson, ct);
+                    itemsProcessed = code > 0 ? 1 : 0;
+                    summary = webhookSummary;
+                    status = webhookStatus;
+                    detailObj = new { targetUrl = HttpReadHelper.StripQueryString(targetUrl), httpStatus = code, latencyMs = latency };
+                    break;
+                }
+                case B2bLeadFinderService.AutoScheduleJobType:
+                {
+                    var (processedCount, outreachSummary, outreachStatus, outreachDetails) =
+                        await _b2bLeadFinderService.RunAutoScheduleOutreachAsync(_db, job.ConfigJson, ct, Progress);
+                    itemsProcessed = processedCount;
+                    summary = outreachSummary;
+                    status = outreachStatus;
+                    detailObj = outreachDetails;
+                    break;
+                }
+                default:
+                    status = "Warning";
+                    summary = $"Loại JobType '{job.JobType}' chưa được định nghĩa executor.";
+                    detailObj = new { job.JobType };
+                    break;
+            }
         }
-        finally
+        catch (Exception ex)
         {
-            gate.Release();
+            _logger.LogError(ex, "Lỗi thực thi Job {JobCode}", job.Code);
+            status = "Failed";
+            summary = $"Lỗi thực thi: {ex.Message}";
+            detailObj = new { error = ex.Message };
         }
+
+        sw.Stop();
+
+        var log = await DbUtil.ExecuteInTransactionAsync(_db, async token =>
+        {
+            var trackedJob = await _db.ScheduledJobs.FirstOrDefaultAsync(j => j.Id == jobId, token)
+                             ?? throw new KeyNotFoundException($"Không tìm thấy Job có Id = {jobId}.");
+
+            trackedJob.LastRunAt = DateTime.UtcNow;
+            trackedJob.LastStatus = status;
+            trackedJob.LastSummary = summary.Length > 490 ? summary[..490] : summary;
+            trackedJob.TotalRuns += 1;
+
+            var entry = new JobExecutionLog
+            {
+                JobId = trackedJob.Id,
+                JobName = trackedJob.Name,
+                Trigger = trigger,
+                StartedAt = DateTime.UtcNow,
+                DurationMs = (int)sw.ElapsedMilliseconds,
+                Status = status,
+                ItemsProcessed = itemsProcessed,
+                Summary = summary.Length > 590 ? summary[..590] : summary,
+                DetailJson = JsonSerializer.Serialize(detailObj)
+            };
+
+            _db.JobExecutionLogs.Add(entry);
+            await _db.SaveChangesAsync(token);
+            return entry;
+        }, CancellationToken.None); // app đang tắt vẫn phải trả việc về trạng thái thật
+
+        return log;
     }
 
     public async Task<(int AddedCount, int TotalScanned, string SourceSummary, List<PartTimeJobLead> NewLeads)> ScanPartTimeLeadsAsync(string keywords, CancellationToken ct = default)

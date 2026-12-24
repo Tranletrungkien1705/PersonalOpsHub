@@ -45,6 +45,9 @@ public class DashboardController : ControllerBase
         var activeJobs = await _db.ScheduledJobs.CountAsync(j => j.IsEnabled, ct);
         var totalJobRuns = await _db.ScheduledJobs.SumAsync(j => j.TotalRuns, ct);
 
+        var now = DateTime.UtcNow;
+        var overdueDeals = await _db.FreelanceContractDeals.CountAsync(d => d.DueDateUtc < now && d.PipelineStage != "Paid" && d.PipelineStage != "Cancelled", ct);
+
         var totalLeads = await _db.PartTimeJobLeads.CountAsync(ct);
         var highMatchLeads = await _db.PartTimeJobLeads.CountAsync(l => l.MatchScore >= 85 && l.Status != "Bỏ qua", ct);
 
@@ -128,6 +131,7 @@ public class DashboardController : ControllerBase
                 totalJobRuns,
                 totalLeads,
                 highMatchLeads,
+                overdueDeals,
                 activeWorkflows,
                 totalWorkflowRuns,
                 totalRevenue,

@@ -56,7 +56,9 @@ public sealed class Tt78HiloXmlService
         var grossUnitPrice = batch.ExpectedUnitSalePriceVnd > 0m ? batch.ExpectedUnitSalePriceVnd : 100_000m;
         var preTaxUnitPrice = Math.Round(grossUnitPrice / (1m + vatRatePct / 100m), 0, MidpointRounding.AwayFromZero);
 
-        var invoiceNumber = FormatEightDigitInvoiceNo(batch.InvoiceNumber, 1000 + batch.Id);
+        // Chưa có số thật thì để 00000000, không mượn mã lô làm số hóa đơn.
+        var hasRealNumber = !string.IsNullOrWhiteSpace(batch.InvoiceNumber) && !batch.InvoiceNumberIsTemporary;
+        var invoiceNumber = FormatEightDigitInvoiceNo(hasRealNumber ? batch.InvoiceNumber : null, 0);
         var issueDate = DateOnly.FromDateTime(batch.UpdatedAtUtc == default ? DateTime.UtcNow : batch.UpdatedAtUtc);
         var isCorp = batch.TaxEntityType.Contains("CORP", StringComparison.OrdinalIgnoreCase);
 

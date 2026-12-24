@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Icon from '../components/Icons';
 import PaginationBar from '../components/PaginationBar';
+import { useVinaI18n } from '../vinacore-ui';
+import { crmSyncButton, crmSyncLabel, crmSyncTone, crmSyncToast } from '../crmSync';
 import { api, fmtDate } from '../api/client';
 import {
   VinaAuditDiffDrawer,
@@ -165,6 +167,8 @@ function StepProgressPills({ currentStep = 0, replied = false, unsubscribed = fa
 }
 
 export default function B2bDripPage({ subView = 'drip-enrollments', onSelectSubView, onOpenLeadFinder, notify, onAnyChange }) {
+  const { lang } = useVinaI18n();
+  const [crmState, setCrmState] = useState({});
   const activeTab = subView === 'drip-sequences' ? 'sequences' : 'enrollments';
 
   const [summary, setSummary] = useState(null);
@@ -489,7 +493,8 @@ export default function B2bDripPage({ subView = 'drip-enrollments', onSelectSubV
         targetCrm,
         note: enrollment.replyNote || `Đồng bộ từ Chuỗi Drip ${enrollment.appCode} (${enrollment.networkCode || 'VC-ALL'})`
       });
-      notify?.(res?.message || `Đã đồng bộ ${enrollment.companyName} sang ${targetCrm}.`, 'ok');
+      setCrmState((prev) => ({ ...prev, [`${enrollment.id}-${targetCrm}`]: res.status }));
+      notify?.(crmSyncToast(res, enrollment.companyName, targetCrm, lang), res.status === 'Synced' ? 'ok' : res.status === 'Failed' ? 'err' : 'info');
       await loadAll(true);
       onAnyChange?.();
     } catch (err) {
@@ -744,7 +749,7 @@ export default function B2bDripPage({ subView = 'drip-enrollments', onSelectSubV
             </h1>
             <span className="badge primary">Tự dừng khi khách phản hồi</span>
             <span className={`badge ${summary?.brevoConfigured ? 'success' : 'info'}`}>
-              {summary?.brevoConfigured ? 'Brevo API Trực tiếp' : 'Mô phỏng An toàn + Tracking Live'}
+              {summary?.brevoConfigured ? 'Brevo API Trực tiếp' : 'Chưa cấu hình Brevo: email sẽ không được gửi'}
             </span>
           </div>
           <p className="muted" style={{ margin: '6px 0 0', fontSize: 13 }}>
@@ -1013,7 +1018,7 @@ export default function B2bDripPage({ subView = 'drip-enrollments', onSelectSubV
                                 target="_blank"
                                 rel="noreferrer"
                                 className="mono"
-                                style={{ fontSize: 11, color: '#00703c', fontWeight: 700, textDecoration: 'underline', wordBreak: 'break-all' }}
+                                style={{ fontSize: 11, color: 'var(--vc-brand)', fontWeight: 700, textDecoration: 'underline', wordBreak: 'break-all' }}
                                 title={`Link tracking riêng của ${row.companyName} (${row.networkCode || 'VC-ALL'}) -> chuyển hướng về ${row.appLiveUrl}`}
                                 data-testid="b2b-drip-unique-tracking-link"
                               >
@@ -1093,6 +1098,14 @@ export default function B2bDripPage({ subView = 'drip-enrollments', onSelectSubV
                                 </span>
                               </div>
                             ) : null}
+                            {['MiniCSKH', 'MiniDMS'].map((t) => {
+                              const st = crmState[`${row.id}-${t}`];
+                              return st && st !== 'Synced' ? (
+                                <div key={t} style={{ marginTop: 4 }} role="status" data-no-translate="true">
+                                  <span className={`badge ${crmSyncTone(st)}`} style={{ fontSize: 10.5, padding: '1px 6px' }}>{t}: {crmSyncLabel(st, lang)}</span>
+                                </div>
+                              ) : null;
+                            })}
                             {row.repliedAtUtc ? (
                               <div className="muted" style={{ fontSize: 11, marginTop: 4 }}>
                                 Dừng lúc: {fmtDate(row.repliedAtUtc)}
@@ -1159,7 +1172,7 @@ export default function B2bDripPage({ subView = 'drip-enrollments', onSelectSubV
                                 title="Đồng bộ khách hàng từ Chuỗi Drip sang MiniCSKH"
                                 data-testid="b2b-drip-sync-cskh-btn"
                               >
-                                {busyId === `crm-${row.id}-MiniCSKH` ? '...' : '→ CSKH'}
+                                {busyId === `crm-${row.id}-MiniCSKH` ? '...' : crmState[`${row.id}-MiniCSKH`] === 'Failed' ? crmSyncButton('Failed', 'CSKH', lang) : '→ CSKH'}
                               </button>
                               <button
                                 type="button"
@@ -1169,7 +1182,7 @@ export default function B2bDripPage({ subView = 'drip-enrollments', onSelectSubV
                                 title="Đồng bộ khách hàng từ Chuỗi Drip sang MiniDMS"
                                 data-testid="b2b-drip-sync-dms-btn"
                               >
-                                {busyId === `crm-${row.id}-MiniDMS` ? '...' : '→ DMS'}
+                                {busyId === `crm-${row.id}-MiniDMS` ? '...' : crmState[`${row.id}-MiniDMS`] === 'Failed' ? crmSyncButton('Failed', 'DMS', lang) : '→ DMS'}
                               </button>
                               <button
                                 type="button"
@@ -1253,7 +1266,7 @@ export default function B2bDripPage({ subView = 'drip-enrollments', onSelectSubV
                       href={seq.appLiveUrl}
                       target="_blank"
                       rel="noreferrer"
-                      style={{ fontSize: 12.5, color: '#00703c', fontWeight: 600, wordBreak: 'break-all' }}
+                      style={{ fontSize: 12.5, color: 'var(--vc-brand)', fontWeight: 600, wordBreak: 'break-all' }}
                     >
                       {seq.appLiveUrl}
                     </a>

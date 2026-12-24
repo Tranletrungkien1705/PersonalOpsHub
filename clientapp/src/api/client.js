@@ -62,7 +62,9 @@ async function request(path, options = {}) {
 
   if (!res.ok) {
     const firstFieldError = data?.errors ? Object.values(data.errors).flat().find(Boolean) : null;
-    const errMsg = firstFieldError || data?.message || data?.title || `HTTP ${res.status}`;
+    // máy chủ chặn mọi lệnh POST của vai chỉ xem, kể cả mô phỏng chỉ tính toán
+    const viewOnlySimulation = data?.error === 'FORBIDDEN_BY_RBAC' && /Chỉ xem/.test(data.message || '') && /\/(simulate|compare-regimes|dry-run)/.test(path);
+    const errMsg = viewOnlySimulation ? 'Vai chỉ xem chưa chạy được mô phỏng' : firstFieldError || data?.message || data?.title || `HTTP ${res.status}`;
     if (res.status === 401 && typeof window !== 'undefined' && !String(path).startsWith('/api/v1/auth/')) {
       window.dispatchEvent(new CustomEvent('ops:unauthorized', { detail: { path, message: errMsg } }));
     }

@@ -90,7 +90,7 @@ public class ExportController : ControllerBase
     }
 
     [HttpGet("ledger.xlsx")]
-    [AllowAnonymous]
+    [Authorize(Roles = "Admin")]
     public async Task<IActionResult> ExportLedgerExcel(
         [FromQuery] int? stage = null,
         [FromQuery] string? taxEntity = null,
@@ -109,7 +109,7 @@ public class ExportController : ControllerBase
     }
 
     [HttpGet("batches/{id:int}/pnl.pdf")]
-    [AllowAnonymous]
+    [Authorize(Roles = "Admin")]
     public async Task<IActionResult> ExportBatchPnlPdf(int id, CancellationToken ct = default)
     {
         if (!_readyState.IsReady)
@@ -129,7 +129,7 @@ public class ExportController : ControllerBase
     }
 
     [HttpGet("batches/{id:int}/tt78-hilo.xml")]
-    [AllowAnonymous]
+    [Authorize(Roles = "Admin")]
     public async Task<IActionResult> ExportBatchTt78HiloXml(int id, CancellationToken ct = default)
     {
         if (!_readyState.IsReady)
@@ -149,7 +149,7 @@ public class ExportController : ControllerBase
     }
 
     [HttpGet("batches/{id:int}/tt78-hilo-preview")]
-    [AllowAnonymous]
+    [Authorize(Roles = "Admin")]
     public async Task<IActionResult> PreviewBatchTt78Hilo(int id, CancellationToken ct = default)
     {
         if (!_readyState.IsReady)

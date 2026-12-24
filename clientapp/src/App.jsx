@@ -146,6 +146,7 @@ function AppContent() {
   const [ssoSession, setSsoSession] = useState(null);
   const [authChecked, setAuthChecked] = useState(false);
   const [dashData, setDashData] = useState(null);
+  const [dashFailed, setDashFailed] = useState(false);
   const [pendingAiVideo, setPendingAiVideo] = useState(null);
   const [snapshotToken] = useState(() => parseSnapshotTokenFromUrl());
   const [publicSnapshot, setPublicSnapshot] = useState({ loading: false, data: null, error: '' });
@@ -181,8 +182,10 @@ function AppContent() {
       }
       const d = await api.dashboard();
       if (d) setDashData(d);
+      setDashFailed(false);
       return { h, d };
     } catch (err) {
+      setDashFailed(true);
       notify(err.message, 'err');
       return null;
     }
@@ -202,6 +205,7 @@ function AppContent() {
           if (authenticatedFlag) {
             const d = await api.dashboard();
             if (!cancelled && d) setDashData(d);
+          if (!cancelled) setDashFailed(!d);
           }
           return;
         }
@@ -241,8 +245,10 @@ function AppContent() {
         if (h) setHealth(h);
 
         if (resolvedSession.authenticated) {
+          if (window.location.pathname === '/') { setActiveTab('dashboard'); setSubView('overview'); }
           const d = await api.dashboard().catch(() => null);
           if (!cancelled && d) setDashData(d);
+          if (!cancelled) setDashFailed(!d);
         } else {
           setDashData(null);
           setActiveTab('sourcing');
@@ -932,6 +938,7 @@ function AppContent() {
                   <DashboardPage
                     subView={subView}
                     data={dashData}
+                    failed={dashFailed}
                     onRefresh={() => refreshDashboard(true)}
                     onNavigate={handleSelectTab}
                     notify={notify}

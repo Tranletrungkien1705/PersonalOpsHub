@@ -181,7 +181,7 @@ export default function Tt78XmlPreviewModal({
                 <div>
                   <div className="muted" style={{ fontSize: 11 }}>Mẫu / Ký hiệu / Số HĐ</div>
                   <div className="mono" style={{ fontWeight: 800, fontSize: 13 }}>
-                    1 · {data.invoiceSerial} · {data.invoiceNumber}
+                    1 · {data.invoiceSerial} · {data.invoiceNumber === '00000000' ? 'Chưa phát hành' : data.invoiceNumber}
                   </div>
                 </div>
                 <div>

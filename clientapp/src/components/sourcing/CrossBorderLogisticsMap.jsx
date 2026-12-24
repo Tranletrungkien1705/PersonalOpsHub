@@ -222,7 +222,7 @@ export default function CrossBorderLogisticsMap({
         iconAnchor: [size / 2, size / 2],
         popupAnchor: [0, -size / 2 - 4],
         html: `
-          <div style="position:relative;width:${size}px;height:${size}px;border-radius:999px;background:${st.bg};color:#fff;font-weight:800;font-size:${active ? 13 : 11.5}px;display:flex;align-items:center;justify-content:center;border:2.5px solid #fff;box-shadow:0 4px 12px ${st.ring},0 2px 5px rgba(15,23,42,0.28);font-family:'Be Vietnam Pro',sans-serif;">
+          <div style="position:relative;width:${size}px;height:${size}px;border-radius:999px;background:${st.bg};color:#fff;font-weight:800;font-size:${active ? 13 : 11.5}px;display:flex;align-items:center;justify-content:center;border:2.5px solid #fff;box-shadow:0 4px 12px ${st.ring},0 2px 5px rgba(15,23,42,0.28);font-family:'Be Vietnam Pro', system-ui, sans-serif;">
             ${pulseRing}
             <span>${pt.order}</span>
           </div>
@@ -231,11 +231,11 @@ export default function CrossBorderLogisticsMap({
 
       const marker = L.marker([pt.lat, pt.lng], { icon }).addTo(group);
       marker.bindTooltip(
-        `<div style="font-family:'Be Vietnam Pro',sans-serif;font-size:11.5px;line-height:1.35;"><strong>${escHtml(st.tag)}:</strong> ${escHtml(pt.name)}</div>`,
+        `<div style="font-family:'Be Vietnam Pro', system-ui, sans-serif;font-size:11.5px;line-height:1.35;"><strong>${escHtml(st.tag)}:</strong> ${escHtml(pt.name)}</div>`,
         { direction: 'top', offset: [0, -14], opacity: 0.96 }
       );
       marker.bindPopup(`
-        <div style="font-family:'Be Vietnam Pro',sans-serif;min-width:190px;line-height:1.45;">
+        <div style="font-family:'Be Vietnam Pro', system-ui, sans-serif;min-width:190px;line-height:1.45;">
           <div style="font-size:11px;font-weight:700;color:${st.bg};text-transform:uppercase;letter-spacing:0.03em;">${escHtml(pt.role)}</div>
           <div style="font-size:13.5px;font-weight:800;color:#0f172a;margin:2px 0 4px;">${escHtml(pt.name)}</div>
           <div style="font-size:11.5px;color:#334155;">Trạng thái: <strong>${escHtml(pt.status)}</strong></div>
@@ -352,7 +352,7 @@ export default function CrossBorderLogisticsMap({
                 fontSize: 11,
                 fontWeight: 700,
                 cursor: 'pointer',
-                background: layerKey === k ? '#00703c' : 'transparent',
+                background: layerKey === k ? 'var(--vc-brand)' : 'transparent',
                 color: layerKey === k ? '#ffffff' : '#334155'
               }}
             >

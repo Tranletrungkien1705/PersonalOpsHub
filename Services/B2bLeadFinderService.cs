@@ -1311,7 +1311,7 @@ public sealed class B2bLeadFinderService
 
     /// <summary>
     /// Gửi email giới thiệu CHỈ ĐỊNH 1 app VinaCore + link demo qua Brevo API v3 (khi có BREVO_API_KEY)
-    /// hoặc ghi log Simulated sạch, luôn đính kèm chân trang hủy đăng ký chuẩn NĐ 13/2023 và chuyển stage new -> contacted.
+    /// hoặc ghi "Chưa gửi", luôn đính kèm chân trang hủy đăng ký chuẩn NĐ 13/2023 và chuyển stage new -> contacted.
     /// </summary>
     public async Task<(B2bOutreachLog Log, B2bLead UpdatedLead, TargetedSingleAppPitchDto Pitch)> SendOutreachAsync(
         AppDbContext db,
@@ -1350,14 +1350,14 @@ public sealed class B2bLeadFinderService
             }
             else
             {
-                status = "Simulated";
-                externalRef = $"SIM-BRV-{pitch.AppCode}-{DateTime.UtcNow:yyyyMMddHHmmss}-{lead.Id}";
+                status = "NotSent";
+                externalRef = $"NOTSENT-BRV-{pitch.AppCode}-{DateTime.UtcNow:yyyyMMddHHmmss}-{lead.Id}";
             }
         }
         else
         {
-            status = "Simulated";
-            externalRef = $"SIM-ZNS-{pitch.AppCode}-{DateTime.UtcNow:yyyyMMddHHmmss}-{lead.Id}";
+            status = "NotSent";
+            externalRef = $"NOTSENT-ZNS-{pitch.AppCode}-{DateTime.UtcNow:yyyyMMddHHmmss}-{lead.Id}";
         }
 
         var now = DateTime.UtcNow;
@@ -1374,11 +1374,14 @@ public sealed class B2bLeadFinderService
 
         db.B2bOutreachLogs.Add(log);
 
-        lead.LastContactedAt = now;
-        lead.UpdatedAt = now;
-        if (string.Equals(lead.Stage, "new", StringComparison.OrdinalIgnoreCase))
+        if (status == "Sent")
         {
-            lead.Stage = "contacted";
+            lead.LastContactedAt = now;
+            lead.UpdatedAt = now;
+            if (string.Equals(lead.Stage, "new", StringComparison.OrdinalIgnoreCase))
+            {
+                lead.Stage = "contacted";
+            }
         }
 
         await db.SaveChangesAsync(ct);
@@ -1394,7 +1397,8 @@ public sealed class B2bLeadFinderService
     public async Task<B2bBatchOutreachResponse> SendBatchOutreachAsync(
         AppDbContext db,
         B2bBatchOutreachRequest req,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        Func<string, Task>? onProgress = null)
     {
         var distinctIds = (req.LeadIds ?? new List<int>())
             .Where(id => id > 0)
@@ -1455,7 +1459,7 @@ public sealed class B2bLeadFinderService
                 ct);
 
             if (string.Equals(log.Status, "Sent", StringComparison.OrdinalIgnoreCase)) response.Sent++;
-            else if (string.Equals(log.Status, "Simulated", StringComparison.OrdinalIgnoreCase)) response.Simulated++;
+            else if (string.Equals(log.Status, "NotSent", StringComparison.OrdinalIgnoreCase)) response.Simulated++;
             else response.Failed++;
 
             response.Results.Add(new B2bBatchOutreachItemResult
@@ -1473,6 +1477,8 @@ public sealed class B2bLeadFinderService
                 LogId = log.Id,
                 Error = string.Equals(log.Status, "Failed", StringComparison.OrdinalIgnoreCase) ? log.ExternalRef : null
             });
+            if (onProgress != null)
+                await onProgress($"Đã xử lý {response.Results.Count}/{distinctIds.Count} khách, {response.Sent} đã gửi, {response.Simulated} chưa gửi, {response.Failed} lỗi.");
         }
 
         return response;
@@ -1484,7 +1490,8 @@ public sealed class B2bLeadFinderService
     public async Task<B2bBatchOutreachResponse> SendAllOutreachAsync(
         AppDbContext db,
         B2bSendAllOutreachRequest req,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        Func<string, Task>? onProgress = null)
     {
         var query = db.B2bLeads.AsNoTracking().AsQueryable();
 
@@ -1583,7 +1590,7 @@ public sealed class B2bLeadFinderService
                 CustomNote = req.CustomNote,
                 Channel = string.IsNullOrWhiteSpace(req.Channel) ? "BrevoEmail" : req.Channel.Trim()
             },
-            ct);
+            ct, onProgress);
 
         batchResult.MatchedTotal = matchedTotal;
         batchResult.SkippedCount = skipped;
@@ -1593,9 +1600,14 @@ public sealed class B2bLeadFinderService
     public async Task<(int ProcessedCount, string Summary, string Status, object Details)> RunAutoScheduleOutreachAsync(
         AppDbContext db,
         string configJson,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        Func<string, Task>? onProgress = null)
     {
         var cfg = ParseAutoScheduleConfig(configJson);
+        if (!CanDeliver(cfg.Channel))
+        {
+            return (0, "Chưa gửi: chưa cấu hình kênh gửi email Brevo, không khách nào bị đổi trạng thái.", "Warning", new { sent = 0, channel = cfg.Channel });
+        }
         var res = await SendAllOutreachAsync(
             db,
             new B2bSendAllOutreachRequest
@@ -1608,7 +1620,7 @@ public sealed class B2bLeadFinderService
                 Channel = cfg.Channel,
                 MaxBatch = cfg.MaxPerRun
             },
-            ct);
+            ct, onProgress);
 
         if (res.Total == 0)
         {
@@ -1624,7 +1636,7 @@ public sealed class B2bLeadFinderService
             ? "Failed"
             : (res.Failed > 0 ? "Warning" : "Success");
 
-        var summary = $"Tự động gửi outreach cho {res.Total}/{res.MatchedTotal} khách (Gửi thật: {res.Sent} · Mô phỏng: {res.Simulated} · Lỗi: {res.Failed}).";
+        var summary = $"Tự động gửi outreach cho {res.Total}/{res.MatchedTotal} khách (Gửi thật: {res.Sent} · Chưa gửi: {res.Simulated} · Lỗi: {res.Failed}).";
         return (
             res.Total,
             summary,
@@ -1717,8 +1729,9 @@ public sealed class B2bLeadFinderService
 
     /// <summary>
     /// Đồng bộ khách hàng doanh nghiệp sang MiniCSKH hoặc MiniDMS và lưu nhật ký đồng bộ.
+    /// Status: Synced (app nhận đã xác nhận) | Pending (đã nhận yêu cầu, chưa xác nhận) | Failed | Disabled (chưa bật gửi, không ghi gì).
     /// </summary>
-    public async Task<(B2bOutreachLog Log, B2bLead UpdatedLead, object SyncPayload)> SyncToCrmAsync(
+    public async Task<(B2bOutreachLog? Log, B2bLead UpdatedLead, object SyncPayload, string Status, int? HttpStatus)> SyncToCrmAsync(
         AppDbContext db,
         B2bLead lead,
         B2bSyncCrmRequest req,
@@ -1754,60 +1767,116 @@ public sealed class B2bLeadFinderService
         };
 
         var externalRef = $"{(target == "MiniDMS" ? "DMS" : "CSKH")}-SYNC-{(string.IsNullOrWhiteSpace(lead.TaxCode) ? lead.Id.ToString() : lead.TaxCode)}-{DateTime.UtcNow:HHmmss}";
-        var status = "Synced";
+        var endpoint = CrmSyncEndpoint(target);
+        if (endpoint == null) return (null, lead, payload, "Disabled", null);
 
-        // Optional live HTTP push only when explicitly enabled via env var
-        if (string.Equals(Environment.GetEnvironmentVariable("B2B_LIVE_CRM_SYNC"), "true", StringComparison.OrdinalIgnoreCase))
-        {
-            var endpoint = target == "MiniDMS"
-                ? (Environment.GetEnvironmentVariable("MINIDMS_SYNC_URL") ?? "https://minidms.onrender.com/api/v1/leads/sync")
-                : (Environment.GetEnvironmentVariable("MINICSKH_SYNC_URL") ?? "https://minicskh.onrender.com/api/v1/customers/sync");
-            try
-            {
-                var client = _httpFactory.CreateClient("EcosystemBridge");
-                using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                timeoutCts.CancelAfter(TimeSpan.FromSeconds(4));
-                using var httpReq = new HttpRequestMessage(HttpMethod.Post, endpoint)
-                {
-                    Content = new StringContent(JsonSerializer.Serialize(payload, JsonOpts), Encoding.UTF8, "application/json")
-                };
-                using var resp = await client.SendAsync(httpReq, HttpCompletionOption.ResponseHeadersRead, timeoutCts.Token);
-                externalRef = $"{target}-HTTP{(int)resp.StatusCode}-{DateTime.UtcNow:HHmmss}";
-            }
-            catch (Exception ex)
-            {
-                _logger.LogInformation("Live CRM sync {Target} chuyển sang ghi nhận cầu nối nội bộ: {Msg}", target, ex.Message);
-            }
-        }
-
-        var now = DateTime.UtcNow;
         var log = new B2bOutreachLog
         {
             LeadId = lead.Id,
             Channel = channel,
             Subject = $"Đồng bộ DN {lead.CompanyName} sang {target}",
-            BodyPreview = $"Đã đẩy hồ sơ B2B (MST: {(string.IsNullOrWhiteSpace(lead.TaxCode) ? "—" : lead.TaxCode)} · {lead.Industry} · Điểm AI {lead.AiScore}/100 · Gói {string.Join(", ", apps.Take(3))} · Cơ hội {lead.EstimatedDealVnd:N0}đ) sang {target}.",
-            Status = status,
+            BodyPreview = $"Hồ sơ B2B (MST: {(string.IsNullOrWhiteSpace(lead.TaxCode) ? "—" : lead.TaxCode)} · {lead.Industry} · Điểm AI {lead.AiScore}/100 · Gói {string.Join(", ", apps.Take(3))} · Cơ hội {lead.EstimatedDealVnd:N0}đ) gửi sang {target}.",
+            Status = "Pending",
             ExternalRef = externalRef,
-            CreatedAt = now
+            CreatedAt = DateTime.UtcNow
         };
 
-        db.B2bOutreachLogs.Add(log);
-
-        lead.SyncedToCrm = true;
-        var existingTargets = (lead.SyncedCrmTarget ?? string.Empty)
-            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .ToList();
-        if (!existingTargets.Contains(target, StringComparer.OrdinalIgnoreCase))
+        // Khóa dòng hồ sơ khi ghi "đang chờ": bấm tay và quy tắc tự động cùng lúc, kể cả ở hai tiến trình, chỉ một bên gửi.
+        var inFlightAfter = DateTime.UtcNow.AddMinutes(-1);
+        var inFlight = await DbUtil.ExecuteInTransactionAsync(db, async token =>
         {
-            existingTargets.Add(target);
-        }
-        lead.SyncedCrmTarget = string.Join(", ", existingTargets);
-        lead.UpdatedAt = now;
+            await db.B2bLeads.Where(l => l.Id == lead.Id).ExecuteUpdateAsync(s => s.SetProperty(l => l.SyncedToCrm, l => l.SyncedToCrm), token);
+            var other = await db.B2bOutreachLogs.AsNoTracking().FirstOrDefaultAsync(x => x.LeadId == lead.Id && x.Channel == channel
+                && x.Status == "Pending" && x.ExternalRef.Contains("-SYNC-") && x.CreatedAt > inFlightAfter, token);
+            if (other != null) return other;
+            if (db.Entry(lead).State == EntityState.Detached) db.Attach(lead);
+            db.B2bOutreachLogs.Add(log);
+            await db.SaveChangesAsync(token);
+            return null;
+        }, ct);
+        if (inFlight != null) return (inFlight, lead, payload, "Pending", null);
 
-        await db.SaveChangesAsync(ct);
-        return (log, lead, payload);
+        int? httpStatus = null;
+        try
+        {
+            var client = _httpFactory.CreateClient("EcosystemBridge");
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeoutCts.CancelAfter(TimeSpan.FromSeconds(4));
+            using var httpReq = new HttpRequestMessage(HttpMethod.Post, endpoint)
+            {
+                Content = new StringContent(JsonSerializer.Serialize(payload, JsonOpts), Encoding.UTF8, "application/json")
+            };
+            using var resp = await client.SendAsync(httpReq, HttpCompletionOption.ResponseHeadersRead, timeoutCts.Token);
+            httpStatus = (int)resp.StatusCode;
+            log.ExternalRef = $"{target}-HTTP{httpStatus}-{DateTime.UtcNow:HHmmss}";
+            // shortcut: 202 dừng ở "Đang chờ gửi", người dùng bấm gửi lại; nối gọi ngược khi app nhận có API báo kết quả
+            log.Status = resp.StatusCode == System.Net.HttpStatusCode.Accepted ? "Pending"
+                : await IsCrmReceiptAsync(resp, timeoutCts.Token) ? "Synced"
+                : "Failed";
+        }
+        catch (Exception ex)
+        {
+            log.Status = "Failed";
+            _logger.LogWarning("Đồng bộ CRM {Target} lỗi: {Msg}", target, ex.Message);
+        }
+
+        if (log.Status == "Synced")
+        {
+            lead.SyncedToCrm = true;
+            var existingTargets = (lead.SyncedCrmTarget ?? string.Empty)
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .ToList();
+            if (!existingTargets.Contains(target, StringComparer.OrdinalIgnoreCase))
+            {
+                existingTargets.Add(target);
+            }
+            lead.SyncedCrmTarget = string.Join(", ", existingTargets);
+            lead.UpdatedAt = DateTime.UtcNow;
+        }
+
+        // Yêu cầu đã rời app: người dùng đóng trang vẫn phải lưu kết quả thật.
+        await db.SaveChangesAsync(CancellationToken.None);
+        return (log, lead, payload, log.Status, httpStatus);
     }
+
+    /// <summary>Địa chỉ nhận của CRM; null khi chưa bật gửi hoặc chưa khai địa chỉ https hợp lệ.</summary>
+    public static Uri? CrmSyncEndpoint(string target)
+    {
+        if (!string.Equals(Environment.GetEnvironmentVariable("B2B_LIVE_CRM_SYNC"), "true", StringComparison.OrdinalIgnoreCase)) return null;
+        var raw = Environment.GetEnvironmentVariable(target == "MiniDMS" ? "MINIDMS_SYNC_URL" : "MINICSKH_SYNC_URL")?.Trim();
+        return Uri.TryCreate(raw, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps ? uri : null;
+    }
+
+    /// <summary>Chỉ tin 204 hoặc 2xx kèm JSON không báo lỗi; trang HTML đăng nhập trả 200 không phải là xác nhận.</summary>
+    private static async Task<bool> IsCrmReceiptAsync(HttpResponseMessage resp, CancellationToken ct)
+    {
+        if (!resp.IsSuccessStatusCode) return false;
+        if (resp.StatusCode == System.Net.HttpStatusCode.NoContent) return true;
+        try
+        {
+            using var doc = JsonDocument.Parse(await HttpReadHelper.ReadBoundedStringAsync(resp, ct: ct));
+            return doc.RootElement.ValueKind == JsonValueKind.Object && !doc.RootElement.EnumerateObject().Any(p =>
+                (p.Name.Equals("ok", StringComparison.OrdinalIgnoreCase) || p.Name.Equals("success", StringComparison.OrdinalIgnoreCase))
+                && p.Value.ValueKind == JsonValueKind.False);
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    public static string CrmSyncMessage(string status, int? httpStatus, string company, string target) => status switch
+    {
+        "Synced" => $"{target} đã xác nhận nhận hồ sơ {company}.",
+        "Pending" => $"Đang chờ gửi: {target} chưa xác nhận hồ sơ {company}.",
+        "Disabled" => $"Chưa bật đồng bộ sang {target}. Hồ sơ {company} chưa được gửi và không thay đổi.",
+        _ => $"Gửi hồ sơ {company} sang {target} bị lỗi ({(httpStatus.HasValue ? $"HTTP {httpStatus}" : "không kết nối được")}). Bấm gửi lại để thử lần nữa."
+    };
+
+    /// <summary>Kênh này có đường gửi thật hay không: hiện chỉ email Brevo khi đã có khóa.</summary>
+    public static bool CanDeliver(string? channel) =>
+        string.Equals(string.IsNullOrWhiteSpace(channel) ? "BrevoEmail" : channel.Trim(), "BrevoEmail", StringComparison.OrdinalIgnoreCase)
+        && !string.IsNullOrWhiteSpace(EmailCampaignService.ResolveBrevoEnvConfig(null, null).ApiKey);
 
     public static (string Subject, string Body) BuildIndustryEmailTemplate(
         string industry,

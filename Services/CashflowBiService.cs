@@ -333,6 +333,8 @@ public sealed class CashflowBiService
         return results;
     }
 
+    public static bool IsValidStage(string? raw) => ValidPipelineStages.Contains((raw ?? "Lead").Trim(), StringComparer.OrdinalIgnoreCase);
+
     public static string NormalizeStage(string? raw)
     {
         var trimmed = (raw ?? "Lead").Trim();

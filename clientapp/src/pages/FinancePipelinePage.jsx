@@ -211,7 +211,7 @@ export default function FinancePipelinePage({ subView, notify, onAnyChange, onOp
         title: 'Pipeline Ứng tuyển & Hợp đồng Freelance 6 Chặng',
         subtitle: `Tổng ${dealsData.totalCount ?? items.length} hồ sơ hợp đồng`,
         columns: ['Mã Deal', 'Dự án', 'Khách hàng', 'Nguồn', 'Giai đoạn', 'Mô hình', 'Đơn giá', 'Đã thu (VND)', 'Số Invoice'],
-        rows: items.map((d) => [d.dealCode, d.projectTitle, d.clientName, d.platformSource, d.pipelineStage, d.billingModel, `${d.hourlyOrFixedRate} ${d.currency}`, d.paidAmountVnd || 0, d.invoiceNumber || '—'])
+        rows: items.map((d) => [d.dealCode, d.projectTitle, d.clientName, d.platformSource, d.pipelineStage, d.billingModel, `${d.hourlyOrFixedRate} ${d.currency}`, d.paidAmountVnd || 0, d.invoiceNumber === `INV-${d.dealCode}` ? `${d.invoiceNumber} (Mã nội bộ)` : d.invoiceNumber || '—'])
       };
       return {
         title: payload.title,
@@ -810,7 +810,7 @@ export default function FinancePipelinePage({ subView, notify, onAnyChange, onOp
                           <div className="mono" style={{ fontWeight: 700, color: d.paidAmountVnd > 0 ? 'var(--ok)' : 'var(--text-muted)' }}>
                             {fmtMoney(d.paidAmountVnd)}
                           </div>
-                          {d.invoiceNumber && <div className="mono muted" style={{ fontSize: 11 }}>{d.invoiceNumber}</div>}
+                          {d.invoiceNumber && <div className="mono muted" style={{ fontSize: 11 }}>{d.invoiceNumber}{d.invoiceNumber === `INV-${d.dealCode}` && ' (Mã nội bộ)'}</div>}
                         </td>
                         <td className="right mono muted">{fmtMoney(d.taxReserve7PctVnd)}</td>
                         <td onClick={(e) => e.stopPropagation()}>

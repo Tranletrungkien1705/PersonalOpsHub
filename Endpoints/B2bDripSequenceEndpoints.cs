@@ -1189,7 +1189,7 @@ INSERT INTO ""B2bDripEnrollments"" (
             skippedCompleted,
             failed,
             results,
-            message = $"Đã chạy bước tiếp theo cho {advanced}/{ids.Count} khách hàng (Bỏ qua do Auto-Stop phản hồi: {skippedReplied} · Hủy NĐ 13: {skippedUnsub} · Đã đủ 3 bước: {skippedCompleted})."
+            message = $"Đã chạy bước tiếp theo cho {advanced}/{ids.Count} khách hàng (Bỏ qua do Auto-Stop phản hồi: {skippedReplied} · Hủy NĐ 13: {skippedUnsub} · Đã đủ 3 bước: {skippedCompleted} · Chưa gửi hoặc lỗi: {failed})."
         });
     }
 
@@ -1384,6 +1384,17 @@ WHERE ""Id"" = @Id",
             ? "MiniDMS"
             : "MiniCSKH";
 
+        if (B2bLeadFinderService.CrmSyncEndpoint(target) == null)
+        {
+            return Results.Ok(new
+            {
+                enrollment = current,
+                targetCrm = target,
+                status = "Disabled",
+                message = B2bLeadFinderService.CrmSyncMessage("Disabled", null, current.CompanyName, target)
+            });
+        }
+
         Models.B2bLead? lead = null;
         if (current.LeadId.HasValue)
         {
@@ -1451,7 +1462,7 @@ WHERE ""Id"" = @Id",
             await db.SaveChangesAsync(ct);
         }
 
-        var (log, updatedLead, _) = await leadService.SyncToCrmAsync(
+        var (log, updatedLead, _, syncStatus, httpStatus) = await leadService.SyncToCrmAsync(
             db,
             lead,
             new Models.B2bSyncCrmRequest
@@ -1465,7 +1476,7 @@ WHERE ""Id"" = @Id",
 
         var actor = ResolveActorName(user);
         var now = DateTime.UtcNow.ToString("O");
-        var mergedTarget = string.IsNullOrWhiteSpace(updatedLead.SyncedCrmTarget) ? target : updatedLead.SyncedCrmTarget;
+        var mergedTarget = updatedLead.SyncedCrmTarget ?? string.Empty;
 
         await ExecuteNonQueryAsync(conn, @"
 UPDATE ""B2bDripEnrollments""
@@ -1484,14 +1495,14 @@ WHERE ""Id"" = @Id",
         await InsertEventAsync(conn, isPostgres, new DripEventInsert(
             EnrollmentId: id,
             SequenceId: current.SequenceId,
-            EventType: "crm_synced",
+            EventType: syncStatus switch { "Synced" => "crm_synced", "Pending" => "crm_sync_pending", _ => "crm_sync_failed" },
             StepNumber: current.CurrentStep,
             DeliveryMode: target,
             Actor: actor,
-            ActionLabel: $"Đồng bộ hồ sơ sang {target} ({current.NetworkCode})",
-            Note: $"Lead #{updatedLead.Id} · Mã tham chiếu: {log.ExternalRef}",
+            ActionLabel: syncStatus switch { "Synced" => $"Đồng bộ hồ sơ sang {target} ({current.NetworkCode})", "Pending" => $"Đang chờ gửi hồ sơ sang {target} ({current.NetworkCode})", _ => $"Gửi hồ sơ sang {target} bị lỗi ({current.NetworkCode})" },
+            Note: $"Lead #{updatedLead.Id} · Mã tham chiếu: {log?.ExternalRef}",
             BeforeJson: JsonSerializer.Serialize(new { leadId = current.LeadId, syncedCrmTarget = current.SyncedCrmTarget }, JsonOpts),
-            AfterJson: JsonSerializer.Serialize(new { leadId = updatedLead.Id, syncedCrmTarget = mergedTarget, externalRef = log.ExternalRef, networkCode = current.NetworkCode }, JsonOpts),
+            AfterJson: JsonSerializer.Serialize(new { leadId = updatedLead.Id, syncedCrmTarget = mergedTarget, externalRef = log?.ExternalRef, networkCode = current.NetworkCode }, JsonOpts),
             CreatedAtUtc: now
         ), ct);
 
@@ -1501,8 +1512,10 @@ WHERE ""Id"" = @Id",
             enrollment = updated,
             leadId = updatedLead.Id,
             targetCrm = target,
-            externalRef = log.ExternalRef,
-            message = $"Đã đồng bộ {current.CompanyName} ({current.NetworkCode}) sang {target} ({log.ExternalRef})."
+            externalRef = log?.ExternalRef,
+            status = syncStatus,
+            httpStatus,
+            message = B2bLeadFinderService.CrmSyncMessage(syncStatus, httpStatus, current.CompanyName, target)
         });
     }
 
@@ -1637,6 +1650,8 @@ WHERE ""Id"" = @Id",
 
     // ==================== CORE ADVANCE ENGINE ====================
 
+    private const int MaxSendFailuresPerDay = 3;
+
     private static async Task<AdvanceOutcome> AdvanceSingleEnrollmentAsync(
         DbConnection conn,
         bool isPostgres,
@@ -1715,12 +1730,54 @@ WHERE ""Id"" = @Id",
 
         var htmlBody = BuildTrackedHtmlEmail(current.CompanyName, seq.AppDisplayName, seq.AppLiveUrl, clickTrackUrl, openPixelUrl, bodyText);
 
-        var deliveryMode = "Simulated";
-        var deliveryRef = $"SIM-DRIP-{seq.AppCode.ToUpperInvariant()}-S{nextStep}-{DateTime.UtcNow:yyyyMMddHHmmss}";
+        // Chỉ sang bước sau khi Brevo đã nhận email; mọi trường hợp khác giữ nguyên bước và ghi lại lý do.
+        async Task<AdvanceOutcome> StayAsync(string eventType, string code, string mode, string message)
+        {
+            await InsertEventAsync(conn, isPostgres, new DripEventInsert(
+                EnrollmentId: current.Id,
+                SequenceId: seq.Id,
+                EventType: eventType,
+                StepNumber: nextStep,
+                DeliveryMode: mode,
+                Actor: actor,
+                ActionLabel: $"{(mode == "Failed" ? "Gửi lỗi" : "Chưa gửi")} {stepLabel} · {seq.AppCode}",
+                Note: message,
+                BeforeJson: "{}",
+                AfterJson: "{}",
+                CreatedAtUtc: DateTime.UtcNow.ToString("O")), CancellationToken.None);
+            return new AdvanceOutcome(false, false, code, message, current, current.CurrentStep, mode, subject, bodyText);
+        }
+
+        var deliveryMode = "BrevoSent";
+        var deliveryRef = string.Empty;
 
         var (brevoKey, senderEmail, senderName) = EmailCampaignService.ResolveBrevoEnvConfig(null, null);
-        if (!string.IsNullOrWhiteSpace(brevoKey) && current.RecipientEmail.Contains('@'))
+        if (string.IsNullOrWhiteSpace(brevoKey) || !current.RecipientEmail.Contains('@'))
         {
+            return await StayAsync("not_sent", "NOT_SENT", "NotSent",
+                $"Chưa gửi cho {current.CompanyName}: {(string.IsNullOrWhiteSpace(brevoKey) ? "chưa cấu hình Brevo" : "email người nhận không hợp lệ")}. Chuỗi giữ nguyên bước {current.CurrentStep}.");
+        }
+
+        await using (var failCmd = conn.CreateCommand())
+        {
+            failCmd.CommandText = @"SELECT COUNT(*) FROM ""B2bDripEvents"" WHERE ""EnrollmentId"" = @Id AND ""StepNumber"" = @Step AND ""EventType"" = 'send_failed' AND ""CreatedAtUtc"" > @Since";
+            foreach (var (name, value) in new (string, object)[] { ("@Id", current.Id), ("@Step", nextStep), ("@Since", DateTime.UtcNow.AddHours(-24).ToString("O")) })
+            {
+                var p = failCmd.CreateParameter();
+                p.ParameterName = name;
+                p.Value = value;
+                failCmd.Parameters.Add(p);
+            }
+            if (Convert.ToInt64(await failCmd.ExecuteScalarAsync(ct)) >= MaxSendFailuresPerDay)
+            {
+                return new AdvanceOutcome(false, false, "SEND_RETRY_LIMIT",
+                    $"Bước {nextStep} của {current.CompanyName} đã gửi lỗi {MaxSendFailuresPerDay} lần trong 24 giờ. Kiểm tra Brevo và email người nhận rồi thử lại sau.",
+                    current, current.CurrentStep, "Failed", subject, bodyText);
+            }
+        }
+
+        {
+            string failReason;
             try
             {
                 var client = httpClientFactory.CreateClient("ExternalOps");
@@ -1738,17 +1795,25 @@ WHERE ""Id"" = @Id",
                 using var resp = await client.SendAsync(msg, ct);
                 if (resp.IsSuccessStatusCode)
                 {
-                    deliveryMode = "BrevoSent";
+                    failReason = string.Empty;
                     deliveryRef = $"BREVO-S{nextStep}-{(int)resp.StatusCode}";
                 }
                 else
                 {
-                    logger.LogWarning("Brevo trả về HTTP {Status} khi gửi drip #{Id}, chuyển về log Simulated.", (int)resp.StatusCode, current.Id);
+                    failReason = $"HTTP {(int)resp.StatusCode}";
+                    logger.LogWarning("Brevo trả về HTTP {Status} khi gửi drip #{Id}.", (int)resp.StatusCode, current.Id);
                 }
             }
             catch (Exception ex)
             {
-                logger.LogWarning(ex, "Lỗi kết nối Brevo khi gửi drip #{Id}, ghi nhận Simulated.", current.Id);
+                failReason = "không kết nối được";
+                logger.LogWarning(ex, "Lỗi kết nối Brevo khi gửi drip #{Id}.", current.Id);
+            }
+
+            if (failReason.Length > 0)
+            {
+                return await StayAsync("send_failed", "SEND_FAILED", "Failed",
+                    $"Brevo chưa nhận email gửi {current.CompanyName} ({failReason}). Chuỗi giữ nguyên bước {current.CurrentStep}, bấm chạy lại để gửi lần nữa.");
             }
         }
 
@@ -1815,9 +1880,7 @@ WHERE ""Id"" = @Id",
         ), ct);
 
         var updated = await GetEnrollmentByIdAsync(conn, current.Id, ct);
-        var msgText = deliveryMode == "BrevoSent"
-            ? $"Đã gửi thật qua Brevo {stepLabel} ({seq.AppCode}) tới {current.CompanyName}."
-            : $"Đã ghi nhận gửi {stepLabel} ({seq.AppCode} · Mô phỏng an toàn) tới {current.CompanyName} kèm tracking Open/Click & chân trang NĐ 13/2023.";
+        var msgText = $"Đã gửi qua Brevo {stepLabel} ({seq.AppCode}) tới {current.CompanyName}.";
 
         return new AdvanceOutcome(true, false, null, msgText, updated, nextStep, deliveryMode, subject, bodyText);
     }

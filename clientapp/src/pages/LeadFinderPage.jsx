@@ -6,7 +6,8 @@ import PaginationBar from '../components/PaginationBar';
 import DuplicateScannerBanner from '../components/DuplicateScannerBanner';
 import SideBySideMergeModal, { EnrichCompanyButton } from '../components/SideBySideMergeModal';
 import { api, fmtDate, fmtMoney } from '../api/client';
-import { VinaFloatingBulkBar, VinaSavedViewsBar, useVinaPageExport } from '../vinacore-ui';
+import { VinaFloatingBulkBar, VinaSavedViewsBar, useVinaI18n, useVinaPageExport } from '../vinacore-ui';
+import { CrmSyncConfig, crmSyncButton, crmSyncLabel, crmSyncTone, crmSyncToast } from '../crmSync';
 
 const INDUSTRIES = [
   'Ô tô & Đại lý',
@@ -94,8 +95,10 @@ const CHANNEL_META = {
 
 const STATUS_META = {
   Sent: { label: 'Đã gửi thật', cls: 'success' },
-  Simulated: { label: 'Mô phỏng an toàn', cls: 'info' },
+  NotSent: { label: 'Chưa gửi', cls: 'secondary' },
+  Simulated: { label: 'Chưa gửi', cls: 'secondary' },
   Synced: { label: 'Đã đồng bộ CRM', cls: 'primary' },
+  Pending: { label: 'Đang chờ gửi', cls: 'warning' },
   Failed: { label: 'Gửi lỗi', cls: 'danger' }
 };
 
@@ -127,6 +130,8 @@ function fmtMillions(vnd) {
 }
 
 export default function LeadFinderPage({ subView = 'scanner', onSelectSubView, onOpenDrip, onOpenAiFreeRouter, notify, onAnyChange }) {
+  const { lang } = useVinaI18n();
+  const [crmOff, setCrmOff] = useState('');
   const activeTab = ['scanner', 'leads', 'kanban', 'campaigns'].includes(subView) ? subView : 'scanner';
 
   const [summary, setSummary] = useState(null);
@@ -1018,6 +1023,11 @@ export default function LeadFinderPage({ subView = 'scanner', onSelectSubView, o
     }
   }
 
+  // Trạng thái lần gửi gần nhất của hồ sơ đang mở, lấy từ nhật ký thật (mới nhất trước).
+  function lastCrmStatus(targetCrm) {
+    return logs.find((x) => x.leadId === selectedLead?.id && x.channel === `Sync${targetCrm}`)?.status;
+  }
+
   async function handleSyncCrm(targetCrm) {
     if (!selectedLead) return;
     setDrawerBusy(`sync-${targetCrm}`);
@@ -1025,8 +1035,9 @@ export default function LeadFinderPage({ subView = 'scanner', onSelectSubView, o
       const res = await api.leadFinder.syncCrm(selectedLead.id, { targetCrm });
       setLeads((prev) => prev.map((x) => (x.id === res.lead.id ? res.lead : x)));
       setSelectedLead(res.lead);
-      setLogs((prev) => [res.log, ...prev]);
-      notify?.(res.message || `Đã đồng bộ sang ${targetCrm}.`, 'ok');
+      if (res.log) setLogs((prev) => [res.log, ...prev]);
+      setCrmOff(res.status === 'Disabled' ? targetCrm : '');
+      notify?.(crmSyncToast(res, res.lead.companyName, targetCrm, lang), res.status === 'Synced' ? 'ok' : res.status === 'Failed' ? 'err' : 'info');
       const sumRes = await api.leadFinder.summary();
       setSummary(sumRes);
       onAnyChange?.();
@@ -1954,9 +1965,10 @@ export default function LeadFinderPage({ subView = 'scanner', onSelectSubView, o
                   <span>Mẫu Email Chào bán 40 App VinaCore theo Ngành</span>
                 </h2>
                 <span className={`badge ${templatesData?.brevoConfigured ? 'success' : 'info'}`}>
-                  {templatesData?.brevoConfigured ? 'Brevo API Sẵn sàng' : 'Chế độ Mô phỏng An toàn (Chưa gắn Brevo Key)'}
+                  {templatesData?.brevoConfigured ? 'Brevo API Sẵn sàng' : 'Chưa cấu hình Brevo: email sẽ không được gửi'}
                 </span>
               </div>
+              <CrmSyncConfig config={templatesData?.crmSync} lang={lang} />
 
               <div className="pill-tabs">
                 {INDUSTRIES.map((ind) => (
@@ -2280,7 +2292,7 @@ export default function LeadFinderPage({ subView = 'scanner', onSelectSubView, o
                     data-testid="b2b-sync-minicskh-btn"
                   >
                     <Icon name="externalLink" size={14} />
-                    <span>{drawerBusy === 'sync-MiniCSKH' ? 'Đang đồng bộ...' : 'Đồng bộ MiniCSKH'}</span>
+                    <span data-no-translate="true">{crmSyncButton(drawerBusy === 'sync-MiniCSKH' ? 'busy' : lastCrmStatus('MiniCSKH'), 'MiniCSKH', lang)}</span>
                   </button>
                   <button
                     type="button"
@@ -2290,7 +2302,7 @@ export default function LeadFinderPage({ subView = 'scanner', onSelectSubView, o
                     data-testid="b2b-sync-minidms-btn"
                   >
                     <Icon name="externalLink" size={14} />
-                    <span>{drawerBusy === 'sync-MiniDMS' ? 'Đang đồng bộ...' : 'Đồng bộ MiniDMS'}</span>
+                    <span data-no-translate="true">{crmSyncButton(drawerBusy === 'sync-MiniDMS' ? 'busy' : lastCrmStatus('MiniDMS'), 'MiniDMS', lang)}</span>
                   </button>
                   <EnrichCompanyButton
                     leadId={selectedLead.id}
@@ -2307,6 +2319,16 @@ export default function LeadFinderPage({ subView = 'scanner', onSelectSubView, o
                   <span className="badge info">Đã làm giàu MST/Domain ({fmtDate(selectedLead.enrichedAtUtc)})</span>
                 </div>
               )}
+
+              {['MiniCSKH', 'MiniDMS'].map((t) => {
+                const st = crmOff === t ? 'Disabled' : lastCrmStatus(t);
+                if (!st || st === 'Synced') return null;
+                return (
+                  <div key={t} style={{ marginTop: 8 }} role="status" data-no-translate="true">
+                    <span className={`badge ${crmSyncTone(st)}`}>{t}: {crmSyncLabel(st, lang)}</span>
+                  </div>
+                );
+              })}
 
               {selectedLead.syncedToCrm && (
                 <div style={{ marginTop: 8 }}>
@@ -2557,7 +2579,7 @@ export default function LeadFinderPage({ subView = 'scanner', onSelectSubView, o
               </div>
 
               <div className="b2b-nd13-box">
-                Tự động gửi qua <strong>Brevo API v3</strong> (hoặc lưu log Mô phỏng an toàn nếu chưa cấu hình khóa), đính kèm chân trang hủy đăng ký chuẩn <strong>NĐ 13/2023/NĐ-CP</strong> và tự chuyển giai đoạn <em>Mới quét → Đã tiếp cận</em>.
+                Tự động gửi qua <strong>Brevo API v3</strong> (chưa cấu hình khóa thì ghi Chưa gửi), đính kèm chân trang hủy đăng ký chuẩn <strong>NĐ 13/2023/NĐ-CP</strong> và tự chuyển giai đoạn <em>Mới quét → Đã tiếp cận</em>.
               </div>
 
               <div className="row" style={{ justifyContent: 'flex-end', gap: 8, marginTop: 2 }}>
@@ -2623,7 +2645,7 @@ export default function LeadFinderPage({ subView = 'scanner', onSelectSubView, o
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 <div className="b2b-app-summary-strip" data-testid="b2b-batch-report-summary">
                   <strong>
-                    Hoàn tất {batchReport.total} khách · Gửi thật: {batchReport.sent} · Mô phỏng: {batchReport.simulated} · Lỗi: {batchReport.failed}
+                    Hoàn tất {batchReport.total} khách · Gửi thật: {batchReport.sent} · Chưa gửi: {batchReport.simulated} · Lỗi: {batchReport.failed}
                   </strong>
                 </div>
                 <div className="b2b-batch-list">
@@ -2951,7 +2973,7 @@ export default function LeadFinderPage({ subView = 'scanner', onSelectSubView, o
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 <div className="b2b-app-summary-strip" data-testid="b2b-send-all-report">
                   <strong>
-                    Đã xử lý {sendAllReport.total}/{sendAllReport.matchedTotal} khách · Bỏ qua: {sendAllReport.skippedCount} · Gửi thật: {sendAllReport.sent} · Mô phỏng: {sendAllReport.simulated} · Lỗi: {sendAllReport.failed}
+                    Đã xử lý {sendAllReport.total}/{sendAllReport.matchedTotal} khách · Bỏ qua: {sendAllReport.skippedCount} · Gửi thật: {sendAllReport.sent} · Chưa gửi: {sendAllReport.simulated} · Lỗi: {sendAllReport.failed}
                   </strong>
                 </div>
                 {sendAllReport.results?.length > 0 && (

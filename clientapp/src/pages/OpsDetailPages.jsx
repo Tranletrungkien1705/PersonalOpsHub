@@ -583,7 +583,7 @@ export function FinanceDealDetailPage({ dealId, onBack, notify, onAnyChange }) {
               <span className={`badge ${PIPELINE_STAGES[stageIdx]?.tone || 'primary'}`}>{deal.pipelineStage}</span>
             </div>
             <div className="muted" style={{ marginTop: 4 }}>
-              Khách hàng: <strong>{deal.clientName}</strong> · Mô hình: {deal.billingModel} ({deal.hourlyOrFixedRate} {deal.currency} × {deal.estimatedHours}h) · Invoice: {deal.invoiceNumber || 'Chưa xuất'}
+              Khách hàng: <strong>{deal.clientName}</strong> · Mô hình: {deal.billingModel} ({deal.hourlyOrFixedRate} {deal.currency} × {deal.estimatedHours}h) · Invoice: {deal.invoiceNumber || 'Chưa xuất'}{deal.invoiceNumber === `INV-${deal.dealCode}` && ' (Mã nội bộ)'}
             </div>
           </div>
           <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
@@ -638,7 +638,7 @@ export function FinanceDealDetailPage({ dealId, onBack, notify, onAnyChange }) {
 
       <div className="kpi-grid">
         <KpiCard label="Giá trị Hợp đồng (VND)" value={fmtMoney(deal.contractValueVnd)} sub={`${deal.hourlyOrFixedRate} ${deal.currency} · FX ${Number(deal.fxRateToVnd || 1).toLocaleString('vi-VN')}`} delta={deal.billingModel} iconName="briefcase" tone="brand" />
-        <KpiCard label="Đã xuất Invoice" value={fmtMoney(deal.invoicedAmountVnd)} sub={`Số HĐ: ${deal.invoiceNumber || 'Chưa phát hành'}`} delta="Invoiced" iconName="stickyNote" tone="info" />
+        <KpiCard label="Đã xuất Invoice" value={fmtMoney(deal.invoicedAmountVnd)} sub={`Số HĐ: ${deal.invoiceNumber || 'Chưa phát hành'}${deal.invoiceNumber === `INV-${deal.dealCode}` ? ' (Mã nội bộ)' : ''}`} delta="Invoiced" iconName="stickyNote" tone="info" />
         <KpiCard label="Đã thực thu (Paid)" value={fmtMoney(deal.paidAmountVnd)} sub={`Hoàn tất ${paidPct}% giá trị hợp đồng`} delta={`${paidPct}%`} iconName="wallet" tone="ok" />
         <KpiCard label="Quỹ dự phòng Thuế 7%" value={fmtMoney(deal.taxReserve7PctVnd)} sub="5% GTGT + 2% TNCN / NĐ 141-2026" delta="Tax 7%" iconName="calculator" tone="warn" />
       </div>

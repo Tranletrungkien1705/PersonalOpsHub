@@ -34,6 +34,7 @@ public class ScheduledJobBackgroundService : BackgroundService
                 var runner = scope.ServiceProvider.GetRequiredService<IJobRunnerService>();
 
                 var now = DateTime.UtcNow;
+                await JobRunnerService.CloseAbandonedAsync(db, now, stoppingToken);
                 var candidateJobs = await db.ScheduledJobs
                     .AsNoTracking()
                     .Where(j => j.IsEnabled && j.IntervalMinutes > 0)
@@ -51,7 +52,7 @@ public class ScheduledJobBackgroundService : BackgroundService
                         try
                         {
                             _logger.LogInformation("Tự động chạy Job đến hạn: {Code} ({Name})", job.Code, job.Name);
-                            await runner.RunJobAsync(job.Id, "Tự động", stoppingToken);
+                            await runner.RunJobAsync(job.Id, JobRunnerService.AutoTrigger, stoppingToken);
                         }
                         catch (InvalidOperationException ex)
                         {

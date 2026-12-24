@@ -299,6 +299,7 @@ public class SourcingController : ControllerBase
 
     [HttpPost("video/ai-studio")]
     [AllowAnonymous]
+    [EnableRateLimiting("public-scan")] // mỗi lượt gọi AI tốn hạn mức, khách không đăng nhập chỉ được vài lượt mỗi phút
     public async Task<IActionResult> GenerateAiVideoStudio(
         [FromBody] AiVideoStudioRequest req,
         CancellationToken ct = default)

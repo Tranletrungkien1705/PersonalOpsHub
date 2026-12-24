@@ -272,6 +272,10 @@ public class UpsertTemplateRequest
 /// <summary>DTO chạy chiến dịch Email (Dry-Run hoặc gửi qua Brevo/Resend/SMTP).</summary>
 public class RunEmailCampaignRequest
 {
+    /// <summary>Nhận câu tiến độ sau mỗi email; chỉ dùng trong máy chủ.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Func<string, Task>? OnProgress { get; set; }
+
     [Required, MaxLength(80)]
     public string TemplateCode { get; set; } = "TPL_VOUCHER_RETURN";
 

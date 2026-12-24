@@ -62,7 +62,7 @@ public sealed class EcosystemBlueprintService
             Domain = "sourcing_supply",
             DomainLabel = "Tìm nguồn, Hải quan & Kho vận",
             RoleSummary = "Quản trị danh mục sản phẩm chuẩn hóa (SKU, thuộc tính kỹ thuật, mã HS Code, nhãn phụ NĐ 43).",
-            LiveUrl = "https://minipim.onrender.com",
+            LiveUrl = "https://minipim-26na.onrender.com",
             HealthPath = "/healthz",
             SupportsDirectSync = false
         },
@@ -73,7 +73,7 @@ public sealed class EcosystemBlueprintService
             Domain = "sourcing_supply",
             DomainLabel = "Tìm nguồn, Hải quan & Kho vận",
             RoleSummary = "Động cơ định giá bán lẻ/đại lý, kiểm soát biên lãi gộp theo Landed Cost và ngưỡng hoàn COD.",
-            LiveUrl = "https://minipricing.onrender.com",
+            LiveUrl = "https://minipricing-8wsn.onrender.com",
             HealthPath = "/healthz",
             SupportsDirectSync = false
         },
@@ -95,7 +95,7 @@ public sealed class EcosystemBlueprintService
             Domain = "sourcing_supply",
             DomainLabel = "Tìm nguồn, Hải quan & Kho vận",
             RoleSummary = "Ghi nhận chuỗi sự kiện truy xuất nguồn gốc (CTE) từ xưởng sản xuất, cửa khẩu thông quan đến kho VN.",
-            LiveUrl = "https://minitrace.onrender.com",
+            LiveUrl = "https://minitrace-pfb4.onrender.com",
             HealthPath = "/healthz",
             SupportsDirectSync = false
         },
@@ -106,7 +106,7 @@ public sealed class EcosystemBlueprintService
             Domain = "sourcing_supply",
             DomainLabel = "Tìm nguồn, Hải quan & Kho vận",
             RoleSummary = "Quản lý kho thông minh: phiếu nhập kho PNK, xuất bán PXK, hoàn COD nhập lại, xuất hủy lỗi & điều chuyển kho.",
-            LiveUrl = "https://miniwms.onrender.com",
+            LiveUrl = "https://miniwms-iegk.onrender.com",
             HealthPath = "/healthz",
             SupportsDirectSync = true
         },
@@ -117,7 +117,7 @@ public sealed class EcosystemBlueprintService
             Domain = "sourcing_supply",
             DomainLabel = "Tìm nguồn, Hải quan & Kho vận",
             RoleSummary = "Cấp phát dải tem QR chống giả và cổng tra cứu xác thực nguồn gốc / kích hoạt bảo hành điện tử công khai.",
-            LiveUrl = "https://ministamp.onrender.com",
+            LiveUrl = "https://ministamp-adcz.onrender.com",
             HealthPath = "/healthz",
             SupportsDirectSync = true
         },
@@ -141,7 +141,7 @@ public sealed class EcosystemBlueprintService
             Domain = "sales_distribution",
             DomainLabel = "Bán hàng, Đại lý & Showroom",
             RoleSummary = "Hệ thống quản trị bán hàng lõi doanh nghiệp (7 phân hệ, 952 màn hình nghiệp vụ từ báo giá đến bàn giao).",
-            LiveUrl = "https://minihtc.onrender.com",
+            LiveUrl = "https://minihtc-vbx1.onrender.com",
             HealthPath = "/healthz",
             SupportsDirectSync = true
         },
@@ -163,7 +163,7 @@ public sealed class EcosystemBlueprintService
             Domain = "sales_distribution",
             DomainLabel = "Bán hàng, Đại lý & Showroom",
             RoleSummary = "Quản lý đơn hàng bán lẻ/B2B, phiếu đặt cọc, giữ hàng và theo dõi tiến độ bàn giao.",
-            LiveUrl = "https://minisales.onrender.com",
+            LiveUrl = "https://minisales-v2.onrender.com",
             HealthPath = "/healthz",
             SupportsDirectSync = false
         },
@@ -174,7 +174,7 @@ public sealed class EcosystemBlueprintService
             Domain = "sales_distribution",
             DomainLabel = "Bán hàng, Đại lý & Showroom",
             RoleSummary = "Trải nghiệm Showroom 360°, đặt lịch xem mẫu / lái thử và chuyển đổi lead trực tiếp sang đơn đặt cọc.",
-            LiveUrl = "https://minishowroom.onrender.com",
+            LiveUrl = "https://minishowroom-b4f4.onrender.com",
             HealthPath = "/healthz",
             SupportsDirectSync = false
         },
@@ -185,7 +185,7 @@ public sealed class EcosystemBlueprintService
             Domain = "sales_distribution",
             DomainLabel = "Bán hàng, Đại lý & Showroom",
             RoleSummary = "Quản lý chương trình khuyến mãi, mã giảm giá, chiết khấu thương mại tuân thủ NĐ 81/2018/NĐ-CP.",
-            LiveUrl = "https://minipromo-zoq3.onrender.com",
+            LiveUrl = "https://minipromo.onrender.com",
             HealthPath = "/healthz",
             SupportsDirectSync = false
         },
@@ -198,7 +198,7 @@ public sealed class EcosystemBlueprintService
             Domain = "aftersales_warranty",
             DomainLabel = "Dịch vụ Sau bán, Phụ tùng & Bảo hiểm",
             RoleSummary = "Lệnh sửa chữa đa dòng RO (Công việc + Phụ tùng -> FNS), bảo hành NPP/Hãng và quyết toán sau bán.",
-            LiveUrl = "https://miniservice-hytf.onrender.com",
+            LiveUrl = "https://miniservice-ev12.onrender.com",
             HealthPath = "/healthz",
             SupportsDirectSync = true
         },
@@ -209,7 +209,7 @@ public sealed class EcosystemBlueprintService
             Domain = "aftersales_warranty",
             DomainLabel = "Dịch vụ Sau bán, Phụ tùng & Bảo hiểm",
             RoleSummary = "Đặt lịch hẹn xưởng dịch vụ, điều phối khoang sửa chữa và nhắc lịch bảo dưỡng định kỳ.",
-            LiveUrl = "https://minibooking.onrender.com",
+            LiveUrl = "https://minibooking-v2.onrender.com",
             HealthPath = "/healthz",
             SupportsDirectSync = false
         },
@@ -220,7 +220,7 @@ public sealed class EcosystemBlueprintService
             Domain = "aftersales_warranty",
             DomainLabel = "Dịch vụ Sau bán, Phụ tùng & Bảo hiểm",
             RoleSummary = "Kho phụ tùng thay thế, cấp phát linh kiện theo lệnh RO và luân chuyển phụ tùng giữa các trạm dịch vụ.",
-            LiveUrl = "https://miniparts.onrender.com",
+            LiveUrl = "https://miniparts-yzv3.onrender.com",
             HealthPath = "/healthz",
             SupportsDirectSync = false
         },
@@ -231,7 +231,7 @@ public sealed class EcosystemBlueprintService
             Domain = "aftersales_warranty",
             DomainLabel = "Dịch vụ Sau bán, Phụ tùng & Bảo hiểm",
             RoleSummary = "Hồ sơ tài sản / số khung VIN / số serial thiết bị xuyên suốt vòng đời sử dụng và lịch sử sửa chữa.",
-            LiveUrl = "https://minivehicle.onrender.com",
+            LiveUrl = "https://minivehicle-x8ln.onrender.com",
             HealthPath = "/healthz",
             SupportsDirectSync = false
         },
@@ -242,7 +242,7 @@ public sealed class EcosystemBlueprintService
             Domain = "aftersales_warranty",
             DomainLabel = "Dịch vụ Sau bán, Phụ tùng & Bảo hiểm",
             RoleSummary = "Tiếp nhận hồ sơ tổn thất, giám định bồi thường bảo hiểm vật chất và đối soát chi trả công ty bảo hiểm.",
-            LiveUrl = "https://miniinsurance.onrender.com",
+            LiveUrl = "https://miniinsurance-n1vy.onrender.com",
             HealthPath = "/healthz",
             SupportsDirectSync = false
         },
@@ -277,7 +277,7 @@ public sealed class EcosystemBlueprintService
             Domain = "finance_tax_legal",
             DomainLabel = "Tài chính, Hóa đơn, Ký số & Kế toán",
             RoleSummary = "Dịch vụ ký số tập trung RSA/XAdES/OTP cho hợp đồng điện tử, chứng từ kho và hóa đơn điện tử.",
-            LiveUrl = "https://minisign-9tjk.onrender.com",
+            LiveUrl = "https://minisign.onrender.com",
             HealthPath = "/healthz",
             SupportsDirectSync = false
         },
@@ -288,7 +288,7 @@ public sealed class EcosystemBlueprintService
             Domain = "finance_tax_legal",
             DomainLabel = "Tài chính, Hóa đơn, Ký số & Kế toán",
             RoleSummary = "Cổng thu hộ không tiền mặt VietQR / VNPay / MoMo đảm bảo điều kiện khấu trừ VAT đầu vào.",
-            LiveUrl = "https://minipay-mje6.onrender.com",
+            LiveUrl = "https://minipay-yvvf.onrender.com",
             HealthPath = "/healthz",
             SupportsDirectSync = false
         },
@@ -299,7 +299,7 @@ public sealed class EcosystemBlueprintService
             Domain = "finance_tax_legal",
             DomainLabel = "Tài chính, Hóa đơn, Ký số & Kế toán",
             RoleSummary = "Đối soát tự động sao kê ngân hàng, tiền giải ngân sàn TMĐT (Shopee/TikTok) và đối soát cước COD.",
-            LiveUrl = "https://minireconcile.onrender.com",
+            LiveUrl = "https://minireconcile-v2.onrender.com",
             HealthPath = "/healthz",
             SupportsDirectSync = false
         },
@@ -321,7 +321,7 @@ public sealed class EcosystemBlueprintService
             Domain = "finance_tax_legal",
             DomainLabel = "Tài chính, Hóa đơn, Ký số & Kế toán",
             RoleSummary = "Tổ chức truyền nhận dữ liệu Hóa đơn điện tử chuẩn thông điệp 202 trực tiếp tới Tổng cục Thuế.",
-            LiveUrl = "https://minitvan-tk.onrender.com",
+            LiveUrl = "https://minitvan.onrender.com",
             HealthPath = "/healthz",
             SupportsDirectSync = false
         },
@@ -332,7 +332,7 @@ public sealed class EcosystemBlueprintService
             Domain = "finance_tax_legal",
             DomainLabel = "Tài chính, Hóa đơn, Ký số & Kế toán",
             RoleSummary = "Sổ cái kế toán kép chuẩn TT 200 / TT 133 / TT 88, kết chuyển giá vốn, khấu trừ VAT TK 1331 và báo cáo P&L.",
-            LiveUrl = "https://miniaccounting.onrender.com",
+            LiveUrl = "https://miniaccounting-ezw7.onrender.com",
             HealthPath = "/healthz",
             SupportsDirectSync = true
         },
@@ -345,7 +345,7 @@ public sealed class EcosystemBlueprintService
             Domain = "crm_loyalty",
             DomainLabel = "Khách hàng, CSKH & Loyalty",
             RoleSummary = "Hồ sơ khách hàng 360° tuân thủ NĐ 13/2023, chấm điểm chống bom COD và gọi khảo sát 24h/72h/MACE.",
-            LiveUrl = "https://minicskh-4pir.onrender.com",
+            LiveUrl = "https://minicskh-2afa.onrender.com",
             HealthPath = "/healthz",
             SupportsDirectSync = false
         },
@@ -356,7 +356,7 @@ public sealed class EcosystemBlueprintService
             Domain = "crm_loyalty",
             DomainLabel = "Khách hàng, CSKH & Loyalty",
             RoleSummary = "Chương trình tích điểm thành viên, nâng hạng VIP/B2B và phát hành voucher giữ chân khách mua lại.",
-            LiveUrl = "https://miniloyalty-pj9w.onrender.com",
+            LiveUrl = "https://miniloyalty-28im.onrender.com",
             HealthPath = "/healthz",
             SupportsDirectSync = false
         },
@@ -391,7 +391,7 @@ public sealed class EcosystemBlueprintService
             Domain = "governance_infra",
             DomainLabel = "Quản trị, Nhân sự & Hạ tầng",
             RoleSummary = "Ma trận phân quyền theo vai trò (Công khai vs Quản trị, Sales, KTV, Kế toán) bảo vệ dữ liệu nhạy cảm.",
-            LiveUrl = "https://minirbac.onrender.com",
+            LiveUrl = "https://minirbac-0tip.onrender.com",
             HealthPath = "/healthz",
             SupportsDirectSync = false
         },
@@ -402,7 +402,7 @@ public sealed class EcosystemBlueprintService
             Domain = "governance_infra",
             DomainLabel = "Quản trị, Nhân sự & Hạ tầng",
             RoleSummary = "Quản trị nhân sự, chấm công, tính hoa hồng Sales & KTV, thuế TNCN và BHXH theo Luật BHXH 2024.",
-            LiveUrl = "https://minihr-kz1i.onrender.com",
+            LiveUrl = "https://minihr-yukw.onrender.com",
             HealthPath = "/healthz",
             SupportsDirectSync = false
         },
@@ -413,7 +413,7 @@ public sealed class EcosystemBlueprintService
             Domain = "governance_infra",
             DomainLabel = "Quản trị, Nhân sự & Hạ tầng",
             RoleSummary = "Bản đồ hành chính VN 2025, tọa độ tuyến vận chuyển TQ-VN, cửa khẩu và phân vùng phí vận tải.",
-            LiveUrl = "https://minigeo-fz3y.onrender.com",
+            LiveUrl = "https://minigeo.onrender.com",
             HealthPath = "/healthz",
             SupportsDirectSync = false
         },
@@ -424,7 +424,7 @@ public sealed class EcosystemBlueprintService
             Domain = "governance_infra",
             DomainLabel = "Quản trị, Nhân sự & Hạ tầng",
             RoleSummary = "Thiết kế biểu mẫu động và luồng phê duyệt nội bộ (tạm ứng, chi phí nhập khẩu, chiết khấu đại lý).",
-            LiveUrl = "https://miniform.onrender.com",
+            LiveUrl = "https://miniform-v2.onrender.com",
             HealthPath = "/healthz",
             SupportsDirectSync = false
         },
@@ -435,7 +435,7 @@ public sealed class EcosystemBlueprintService
             Domain = "governance_infra",
             DomainLabel = "Quản trị, Nhân sự & Hạ tầng",
             RoleSummary = "API Gateway định tuyến lưu lượng, giới hạn tốc độ (Rate Limiting) và quan sát sức khỏe 35 dịch vụ.",
-            LiveUrl = "https://minigate-pasj.onrender.com",
+            LiveUrl = "https://minigate-iskv.onrender.com",
             HealthPath = "/healthz",
             SupportsDirectSync = false
         }
@@ -507,7 +507,7 @@ public sealed class EcosystemBlueprintService
                     Step(2, "minipricing", "Chốt giá bán & biên lãi sàn", "Cài đặt giá bán lẻ bù đủ phí sàn 10–14% và tỷ lệ hoàn COD"),
                     Step(3, "minisales", "Tổng hợp đơn hàng đa kênh", "Đồng bộ đơn thành công từ Shopee, TikTok Shop và đơn trực tiếp"),
                     Step(4, "minipay", "Thu hộ thanh toán không tiền mặt", "Ghi nhận giao dịch VietQR/VNPay/ví điện tử"),
-                    Step(5, "qinvoicelite", "Xuất HĐĐT Máy tính tiền", "Phát hành hóa đơn 1C26TVC-... theo thời điểm bàn giao"),
+                    Step(5, "qinvoicelite", "Xuất HĐĐT Máy tính tiền", "Phát hành hóa đơn theo thời điểm bàn giao"),
                     Step(6, "minireconcile", "Đối soát sao kê & ví sàn", "Khớp tiền sàn giải ngân sau khi trừ phí sàn và thuế NĐ 117/2025"),
                     Step(7, "miniaccounting", "Khóa sổ doanh thu & thuế", "Kết chuyển lãi lỗ thực từng lô hàng")
                 }

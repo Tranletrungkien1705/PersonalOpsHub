@@ -20,11 +20,13 @@ public sealed class AutomationRuleService
 
     private readonly AppDbContext _db;
     private readonly ILogger<AutomationRuleService> _logger;
+    private readonly B2bLeadFinderService _leadService;
 
-    public AutomationRuleService(AppDbContext db, ILogger<AutomationRuleService> logger)
+    public AutomationRuleService(AppDbContext db, ILogger<AutomationRuleService> logger, B2bLeadFinderService leadService)
     {
         _db = db;
         _logger = logger;
+        _leadService = leadService;
     }
 
     public static List<RuleConditionItem> ParseConditions(string? json)
@@ -86,7 +88,8 @@ public sealed class AutomationRuleService
         int? specificRuleId = null,
         bool dryRun = false,
         B2bLead? targetLead = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        TimeSpan? skipIfRunWithin = null)
     {
         var ruleQuery = _db.AutomationRules.AsQueryable();
         if (specificRuleId.HasValue)
@@ -106,6 +109,20 @@ public sealed class AutomationRuleService
             .OrderBy(r => r.Priority)
             .ThenBy(r => r.Id)
             .ToListAsync(ct);
+
+        // Lượt nền nhận từng quy tắc trên chính dòng dữ liệu: hai tiến trình cùng sống khi deploy không chạy trùng.
+        if (skipIfRunWithin.HasValue && !dryRun)
+        {
+            var claimedAt = DateTime.UtcNow;
+            var before = claimedAt - skipIfRunWithin.Value;
+            var mine = new List<AutomationRule>();
+            foreach (var rule in rules)
+            {
+                if (await _db.AutomationRules.Where(r => r.Id == rule.Id && (r.LastRunUtc == null || r.LastRunUtc <= before))
+                        .ExecuteUpdateAsync(s => s.SetProperty(r => r.LastRunUtc, claimedAt), ct) == 1) mine.Add(rule);
+            }
+            rules = mine;
+        }
 
         if (rules.Count == 0) return new List<RuleEvaluationResult>();
 
@@ -128,6 +145,7 @@ public sealed class AutomationRuleService
         var now = DateTime.UtcNow;
         var results = new List<RuleEvaluationResult>();
         var anyMutation = false;
+        var stoppedTargets = new HashSet<string>();
 
         foreach (var rule in rules)
         {
@@ -149,9 +167,17 @@ public sealed class AutomationRuleService
 
                 var idleHours = Math.Round(Math.Max(0, (now - (lead.LastContactedAt ?? lead.UpdatedAt)).TotalHours), 1);
                 var actionLabels = new List<string>();
+                var sendFailed = false;
 
                 foreach (var act in actions)
                 {
+                    if (!dryRun && string.Equals(act.Type?.Trim(), "sync_crm", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var (syncLabel, failed) = await SyncLeadByRuleAsync(lead, act, stoppedTargets, ct);
+                        actionLabels.Add(syncLabel);
+                        sendFailed |= failed;
+                        continue;
+                    }
                     var label = FormatActionLabel(act);
                     actionLabels.Add(label);
                     if (!dryRun)
@@ -184,7 +210,7 @@ public sealed class AutomationRuleService
                         EntityId = lead.Id,
                         EntityLabel = lead.CompanyName,
                         IsDryRun = false,
-                        Status = "Success",
+                        Status = sendFailed ? "Failed" : "Success",
                         MatchedConditionsJson = rule.ConditionsJson,
                         ExecutedActionsJson = JsonSerializer.Serialize(actionLabels, JsonOpts),
                         Summary = $"Khớp quy tắc '{rule.Name}' (Chờ {idleHours:0.0}h): {string.Join("; ", actionLabels)}",
@@ -229,85 +255,93 @@ public sealed class AutomationRuleService
         var policies = await policyQuery.OrderBy(p => p.EscalationLevel).ThenBy(p => p.Id).ToListAsync(ct);
         if (policies.Count == 0) return (0, 0, new List<RuleExecutionLog>());
 
-        var leads = await _db.B2bLeads
-            .AsNoTracking()
-            .Where(l => l.Stage != "merged" && l.MergedIntoLeadId == null && l.Stage != "won" && l.Stage != "lost")
-            .ToListAsync(ct);
-
-        var now = DateTime.UtcNow;
-        var recentThreshold = now.AddHours(-12);
-        var recentLogKeys = await _db.RuleExecutionLogs
-            .AsNoTracking()
-            .Where(l => !l.IsDryRun && l.ExecutedAtUtc >= recentThreshold && l.EntityId != null)
-            .Select(l => new { l.RuleId, l.EntityId, l.TriggerEvent })
-            .ToListAsync(ct);
-
-        var existingSet = recentLogKeys
-            .Select(x => $"{x.RuleId}:{x.EntityId}:{x.TriggerEvent}")
-            .ToHashSet(StringComparer.Ordinal);
-
-        var newLogs = new List<RuleExecutionLog>();
-        var totalBreached = 0;
-
-        foreach (var policy in policies)
+        return await DbUtil.ExecuteInTransactionAsync(_db, async token =>
         {
-            var matchedLeads = leads.Where(l =>
+            // Giữ khóa một dòng tới khi ghi xong: lượt song song phải chờ, rồi mới đọc và thấy các cảnh báo vừa ghi.
+            var lockId = await _db.SlaEscalationPolicies.MinAsync(p => p.Id, token);
+            await _db.SlaEscalationPolicies.Where(p => p.Id == lockId)
+                .ExecuteUpdateAsync(s => s.SetProperty(p => p.IsActive, p => p.IsActive), token);
+
+            var leads = await _db.B2bLeads
+                .AsNoTracking()
+                .Where(l => l.Stage != "merged" && l.MergedIntoLeadId == null && l.Stage != "won" && l.Stage != "lost")
+                .ToListAsync(token);
+
+            var now = DateTime.UtcNow;
+            var recentThreshold = now.AddHours(-12);
+            var recentLogKeys = await _db.RuleExecutionLogs
+                .AsNoTracking()
+                .Where(l => !l.IsDryRun && l.ExecutedAtUtc >= recentThreshold && l.EntityId != null)
+                .Select(l => new { l.RuleId, l.EntityId, l.TriggerEvent })
+                .ToListAsync(token);
+
+            var existingSet = recentLogKeys
+                .Select(x => $"{x.RuleId}:{x.EntityId}:{x.TriggerEvent}")
+                .ToHashSet(StringComparer.Ordinal);
+
+            var newLogs = new List<RuleExecutionLog>();
+            var totalBreached = 0;
+
+            foreach (var policy in policies)
             {
-                if (!string.IsNullOrWhiteSpace(policy.TargetStage) &&
-                    !string.Equals(policy.TargetStage, "all", StringComparison.OrdinalIgnoreCase) &&
-                    !string.Equals(l.Stage, policy.TargetStage, StringComparison.OrdinalIgnoreCase))
+                var matchedLeads = leads.Where(l =>
                 {
-                    return false;
+                    if (!string.IsNullOrWhiteSpace(policy.TargetStage) &&
+                        !string.Equals(policy.TargetStage, "all", StringComparison.OrdinalIgnoreCase) &&
+                        !string.Equals(l.Stage, policy.TargetStage, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return false;
+                    }
+                    var idleHours = (now - (l.LastContactedAt ?? l.UpdatedAt)).TotalHours;
+                    return idleHours >= policy.ThresholdHours;
+                }).ToList();
+
+                totalBreached += matchedLeads.Count;
+
+                foreach (var lead in matchedLeads)
+                {
+                    var refRuleId = policy.RuleId ?? -policy.Id;
+                    var key = $"{refRuleId}:{lead.Id}:SlaBreach";
+                    if (existingSet.Contains(key)) continue;
+
+                    var idleHours = Math.Round((now - (lead.LastContactedAt ?? lead.UpdatedAt)).TotalHours, 1);
+                    var log = new RuleExecutionLog
+                    {
+                        RuleId = refRuleId,
+                        RuleName = policy.PolicyName,
+                        TriggerEvent = "SlaBreach",
+                        EntityType = policy.EntityScope,
+                        EntityId = lead.Id,
+                        EntityLabel = lead.CompanyName,
+                        IsDryRun = false,
+                        Status = "Escalated",
+                        MatchedConditionsJson = JsonSerializer.Serialize(new
+                        {
+                            targetStage = policy.TargetStage,
+                            thresholdHours = policy.ThresholdHours,
+                            actualIdleHours = idleHours
+                        }, JsonOpts),
+                        ExecutedActionsJson = JsonSerializer.Serialize(new[]
+                        {
+                            $"Leo thang cấp {policy.EscalationLevel} tới {policy.EscalateToRole} ({policy.NotifyChannel})"
+                        }, JsonOpts),
+                        Summary = $"Vi phạm SLA {policy.ThresholdHours}h (thực tế {idleHours:0.0}h) tại chặng '{lead.Stage}' -> Leo thang cấp {policy.EscalationLevel} tới {policy.EscalateToRole}.",
+                        ExecutedAtUtc = now
+                    };
+                    newLogs.Add(log);
+                    existingSet.Add(key);
                 }
-                var idleHours = (now - (l.LastContactedAt ?? l.UpdatedAt)).TotalHours;
-                return idleHours >= policy.ThresholdHours;
-            }).ToList();
-
-            totalBreached += matchedLeads.Count;
-
-            foreach (var lead in matchedLeads)
-            {
-                var refRuleId = policy.RuleId ?? -policy.Id;
-                var key = $"{refRuleId}:{lead.Id}:SlaBreach";
-                if (existingSet.Contains(key)) continue;
-
-                var idleHours = Math.Round((now - (lead.LastContactedAt ?? lead.UpdatedAt)).TotalHours, 1);
-                var log = new RuleExecutionLog
-                {
-                    RuleId = refRuleId,
-                    RuleName = policy.PolicyName,
-                    TriggerEvent = "SlaBreach",
-                    EntityType = policy.EntityScope,
-                    EntityId = lead.Id,
-                    EntityLabel = lead.CompanyName,
-                    IsDryRun = false,
-                    Status = "Escalated",
-                    MatchedConditionsJson = JsonSerializer.Serialize(new
-                    {
-                        targetStage = policy.TargetStage,
-                        thresholdHours = policy.ThresholdHours,
-                        actualIdleHours = idleHours
-                    }, JsonOpts),
-                    ExecutedActionsJson = JsonSerializer.Serialize(new[]
-                    {
-                        $"Leo thang cấp {policy.EscalationLevel} tới {policy.EscalateToRole} ({policy.NotifyChannel})"
-                    }, JsonOpts),
-                    Summary = $"Vi phạm SLA {policy.ThresholdHours}h (thực tế {idleHours:0.0}h) tại chặng '{lead.Stage}' -> Leo thang cấp {policy.EscalationLevel} tới {policy.EscalateToRole}.",
-                    ExecutedAtUtc = now
-                };
-                newLogs.Add(log);
-                existingSet.Add(key);
             }
-        }
 
-        if (newLogs.Count > 0)
-        {
-            _db.RuleExecutionLogs.AddRange(newLogs);
-            await _db.SaveChangesAsync(ct);
-            _logger.LogInformation("SlaEscalation: Đã ghi nhận {Count} cảnh báo vi phạm SLA.", newLogs.Count);
-        }
+            if (newLogs.Count > 0)
+            {
+                _db.RuleExecutionLogs.AddRange(newLogs);
+                await _db.SaveChangesAsync(token);
+                _logger.LogInformation("SlaEscalation: Đã ghi nhận {Count} cảnh báo vi phạm SLA.", newLogs.Count);
+            }
 
-        return (policies.Count, totalBreached, newLogs);
+            return (policies.Count, totalBreached, newLogs);
+        }, ct);
     }
 
     private static bool MatchesAllConditions(B2bLead lead, List<RuleConditionItem> conditions, DateTime now)
@@ -370,6 +404,31 @@ public sealed class AutomationRuleService
         };
     }
 
+    /// <summary>
+    /// Quy tắc gửi CRM qua đúng một hàm với nút bấm. Worker chạy lặp nên không gửi lại hồ sơ đã được xác nhận hoặc đang chờ,
+    /// tối đa 3 lần lỗi mỗi 24 giờ, và dừng app nhận đó trong lượt này sau lần lỗi đầu tiên.
+    /// </summary>
+    private async Task<(string Label, bool Failed)> SyncLeadByRuleAsync(B2bLead lead, RuleActionItem act, HashSet<string> stoppedTargets, CancellationToken ct)
+    {
+        var target = string.Equals(act.Target?.Trim(), "MiniDMS", StringComparison.OrdinalIgnoreCase) ? "MiniDMS" : "MiniCSKH";
+        if (stoppedTargets.Contains(target)) return ($"Chưa gửi sang {target}: {target} vừa lỗi trong lượt này", false);
+
+        var channel = $"Sync{target}";
+        var confirmedRef = $"{target}-HTTP2";
+        var since = DateTime.UtcNow.AddHours(-24);
+        var past = await _db.B2bOutreachLogs.AsNoTracking()
+            .Where(x => x.LeadId == lead.Id && x.Channel == channel)
+            .Select(x => new { x.Status, x.ExternalRef, x.CreatedAt })
+            .ToListAsync(ct);
+        if (past.Any(x => x.Status == "Synced" && x.ExternalRef.StartsWith(confirmedRef))) return ($"{target} đã xác nhận hồ sơ từ trước", false);
+        if (past.Any(x => x.Status == "Pending" && x.CreatedAt > since)) return ($"Đang chờ {target} xác nhận", false);
+        if (past.Count(x => x.Status == "Failed" && x.CreatedAt > since) >= 3) return ($"Chưa gửi sang {target}: đã lỗi 3 lần trong 24 giờ", false);
+
+        var res = await _leadService.SyncToCrmAsync(_db, lead, new B2bSyncCrmRequest { TargetCrm = target }, ct);
+        if (res.Status == "Failed") stoppedTargets.Add(target);
+        return (B2bLeadFinderService.CrmSyncMessage(res.Status, res.HttpStatus, lead.CompanyName, target), res.Status == "Failed");
+    }
+
     private void ApplyActionToLead(B2bLead lead, RuleActionItem act, AutomationRule rule, DateTime now)
     {
         var type = (act.Type ?? string.Empty).Trim().ToLowerInvariant();
@@ -381,12 +440,6 @@ public sealed class AutomationRuleService
                     lead.Stage = B2bLeadFinderService.NormalizeStage(act.Value);
                     lead.UpdatedAt = now;
                 }
-                break;
-
-            case "sync_crm":
-                lead.SyncedToCrm = true;
-                lead.SyncedCrmTarget = string.IsNullOrWhiteSpace(act.Target) ? "MiniCSKH" : act.Target.Trim();
-                lead.UpdatedAt = now;
                 break;
 
             case "escalate_sla":

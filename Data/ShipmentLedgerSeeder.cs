@@ -10,6 +10,11 @@ public static class ShipmentLedgerSeeder
 {
     public static async Task SeedAsync(AppDbContext db, CancellationToken ct = default)
     {
+        // Địa chỉ MiniStamp cũ không còn máy chủ: chỉ đổi tên máy chủ ở bản ghi còn giữ đúng địa chỉ đó.
+        const string deadHost = "https://ministamp.onrender.com/", liveHost = "https://ministamp-adcz.onrender.com/";
+        await db.ShipmentBatches.Where(x => x.MiniStampVerifyUrl.StartsWith(deadHost))
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.MiniStampVerifyUrl, x => x.MiniStampVerifyUrl.Replace(deadHost, liveHost)), ct);
+
         var existingCodes = new HashSet<string>(
             await db.ShipmentBatches.AsNoTracking().Select(x => x.BatchCode).ToListAsync(ct),
             StringComparer.OrdinalIgnoreCase);
@@ -148,9 +153,9 @@ public static class ShipmentLedgerSeeder
                     CustomsDeclarationNo = "TK-106819044120",
                     MiniStampBatchCode = "MS-2026-LB01",
                     MiniStampQuantity = 200,
-                    MiniStampVerifyUrl = "https://ministamp.onrender.com/Verify?batch=MS-2026-LB01",
-                    InvoiceNumber = "1C26TVC-00001842",
-                    InvoiceStatus = "Đã ký số & Cấp mã CQT",
+                    MiniStampVerifyUrl = "https://ministamp-adcz.onrender.com/Verify?batch=MS-2026-LB01",
+                    InvoiceNumber = "",
+                    InvoiceStatus = "Chờ phát hành hóa đơn",
                     OrderDateUtc = now.AddDays(-24),
                     CustomsDeadlineUtc = now.AddDays(-17),
                     WarehouseDeadlineUtc = now.AddDays(-14),
@@ -218,9 +223,9 @@ public static class ShipmentLedgerSeeder
                     CustomsDeclarationNo = "TK-106820118902",
                     MiniStampBatchCode = "MS-2026-B2B2",
                     MiniStampQuantity = 150,
-                    MiniStampVerifyUrl = "https://ministamp.onrender.com/Verify?batch=MS-2026-B2B2",
-                    InvoiceNumber = "1C26TVC-00001879",
-                    InvoiceStatus = "Đã ký số & Cấp mã CQT",
+                    MiniStampVerifyUrl = "https://ministamp-adcz.onrender.com/Verify?batch=MS-2026-B2B2",
+                    InvoiceNumber = "",
+                    InvoiceStatus = "Chờ phát hành hóa đơn",
                     OrderDateUtc = now.AddDays(-20),
                     CustomsDeadlineUtc = now.AddDays(-13),
                     WarehouseDeadlineUtc = now.AddDays(-10),
@@ -285,7 +290,7 @@ public static class ShipmentLedgerSeeder
                     CustomsDeclarationNo = "TK-106825991204",
                     MiniStampBatchCode = "MS-2026-QI03",
                     MiniStampQuantity = 297,
-                    MiniStampVerifyUrl = "https://ministamp.onrender.com/Verify?batch=MS-2026-QI03",
+                    MiniStampVerifyUrl = "https://ministamp-adcz.onrender.com/Verify?batch=MS-2026-QI03",
                     InvoiceNumber = "",
                     InvoiceStatus = "Chờ xuất hóa đơn B2C",
                     OrderDateUtc = now.AddDays(-15),
@@ -612,9 +617,9 @@ public static class ShipmentLedgerSeeder
                     CustomsDeclarationNo = "TK-106811209874",
                     MiniStampBatchCode = "MS-2026-PET8",
                     MiniStampQuantity = 496,
-                    MiniStampVerifyUrl = "https://ministamp.onrender.com/Verify?batch=MS-2026-PET8",
-                    InvoiceNumber = "HKD26-00000915",
-                    InvoiceStatus = "Đã kê khai HKD 1.5%",
+                    MiniStampVerifyUrl = "https://ministamp-adcz.onrender.com/Verify?batch=MS-2026-PET8",
+                    InvoiceNumber = "",
+                    InvoiceStatus = "Chờ phát hành hóa đơn",
                     OrderDateUtc = now.AddDays(-28),
                     CustomsDeadlineUtc = now.AddDays(-21),
                     WarehouseDeadlineUtc = now.AddDays(-18),

@@ -44,7 +44,7 @@ public sealed class EcosystemBridgeService
             TargetKey = "stamp",
             TargetName = "MiniStamp",
             Cluster = ClusterA,
-            LiveUrl = "https://ministamp.onrender.com",
+            LiveUrl = "https://ministamp-adcz.onrender.com",
             SyncPath = "/api/v1/batches",
             HealthPath = "/healthz",
             Title = "Đồng bộ Lô Tem QR Chống giả & Bảo hành",
@@ -55,7 +55,7 @@ public sealed class EcosystemBridgeService
             TargetKey = "wms",
             TargetName = "MiniWMS",
             Cluster = ClusterA,
-            LiveUrl = "https://miniwms.onrender.com",
+            LiveUrl = "https://miniwms-iegk.onrender.com",
             SyncPath = "/api/v1/movements",
             HealthPath = "/healthz",
             Title = "Đồng bộ Phiếu Nhập/Xuất Kho (PNK/PXK)",
@@ -77,7 +77,7 @@ public sealed class EcosystemBridgeService
             TargetKey = "accounting",
             TargetName = "MiniAccounting",
             Cluster = ClusterA,
-            LiveUrl = "https://miniaccounting.onrender.com",
+            LiveUrl = "https://miniaccounting-ezw7.onrender.com",
             SyncPath = "/api/v1/entries",
             HealthPath = "/healthz",
             Title = "Đồng bộ 7 Bút toán Kế toán Kép (TT 200/133)",
@@ -99,7 +99,7 @@ public sealed class EcosystemBridgeService
             TargetKey = "htc",
             TargetName = "MiniHTC",
             Cluster = ClusterB,
-            LiveUrl = "https://minihtc.onrender.com",
+            LiveUrl = "https://minihtc-vbx1.onrender.com",
             SyncPath = "/api/v1/orders/sync",
             HealthPath = "/healthz",
             Title = "Đồng bộ Đơn hàng Lõi & Biên lãi Bán hàng",
@@ -110,7 +110,7 @@ public sealed class EcosystemBridgeService
             TargetKey = "service",
             TargetName = "MiniService",
             Cluster = ClusterB,
-            LiveUrl = "https://miniservice-hytf.onrender.com",
+            LiveUrl = "https://miniservice-ev12.onrender.com",
             SyncPath = "/api/v1/warranty-lots",
             HealthPath = "/healthz",
             Title = "Đồng bộ Lô Bảo hành & Dịch vụ Sau bán",
@@ -396,7 +396,7 @@ public sealed class EcosystemBridgeService
                 importMode = batch.ImportMode,
                 hasCoFormE = batch.HasCoFormE,
                 coFormEDutySavingsVnd = b.CoFormEDutySavingsVnd,
-                customsDeclarationNo = batch.CustomsDeclarationNo,
+                customsDeclarationNo = batch.CustomsNumberIsTemporary ? string.Empty : batch.CustomsDeclarationNo,
                 quantityOrdered = batch.QuantityOrdered,
                 cifValueVnd = b.CifValueVnd,
                 kde = new
@@ -431,7 +431,7 @@ public sealed class EcosystemBridgeService
                     ? batch.MiniStampQuantity
                     : Math.Max(1, batch.QuantityOrdered - batch.QuantityDamaged),
                 verifyUrl = string.IsNullOrWhiteSpace(batch.MiniStampVerifyUrl)
-                    ? $"https://ministamp.onrender.com/Verify?batch=MS-{DateTime.UtcNow:yyyy}-{batch.Id:D4}"
+                    ? $"https://ministamp-adcz.onrender.com/Verify?batch=MS-{DateTime.UtcNow:yyyy}-{batch.Id:D4}"
                     : batch.MiniStampVerifyUrl,
                 warrantyMonths = 12,
                 originLotCode = batch.BatchCode,
@@ -517,9 +517,7 @@ public sealed class EcosystemBridgeService
             {
                 sourceApp = "PersonalOpsHub",
                 standard = "TT78/2021 & ND70/2025",
-                invoiceNumber = string.IsNullOrWhiteSpace(batch.InvoiceNumber)
-                    ? $"1C{DateTime.UtcNow:yy}TVC-{batch.Id:D8}"
-                    : batch.InvoiceNumber,
+                invoiceNumber = batch.InvoiceNumberIsTemporary ? string.Empty : batch.InvoiceNumber,
                 invoiceStatus = batch.InvoiceStatus,
                 batchCode = batch.BatchCode,
                 skuCode = batch.SkuCode,

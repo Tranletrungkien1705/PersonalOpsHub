@@ -70,12 +70,12 @@ public class ShipmentLedgerService : IShipmentLedgerService
     private static readonly (int Stage, string Code, string Title, string PartnerApp, string PartnerUrl)[] StageDefinitions =
     {
         (1, "STAGE_1_ORDER", "Đặt hàng xưởng & Ký HĐ 1688", "PersonalOps Sourcing", "https://personalopshub.onrender.com/"),
-        (2, "STAGE_2_TRANSIT", "Vận chuyển TQ -> Biên giới (GPS)", "MiniGeo & GPS Tracker", "https://minigeo-fz3y.onrender.com/"),
+        (2, "STAGE_2_TRANSIT", "Vận chuyển TQ -> Biên giới (GPS)", "MiniGeo & GPS Tracker", "https://minigeo.onrender.com/"),
         (3, "STAGE_3_CUSTOMS", "Thông quan C/O Form E & Tờ khai HQ", "MiniOrigin & C/O Form E", "https://miniorigin-huug.onrender.com/"),
-        (4, "STAGE_4_WAREHOUSE", "Nhập kho & Quản lý tồn kho", "MiniWMS", "https://miniwms.onrender.com/"),
-        (5, "STAGE_5_MINISTAMP", "Cấp tem QR truy xuất nguồn gốc", "MiniStamp & MiniTrace", "https://ministamp.onrender.com/Verify"),
+        (4, "STAGE_4_WAREHOUSE", "Nhập kho & Quản lý tồn kho", "MiniWMS", "https://miniwms-iegk.onrender.com/"),
+        (5, "STAGE_5_MINISTAMP", "Cấp tem QR truy xuất nguồn gốc", "MiniStamp & MiniTrace", "https://ministamp-adcz.onrender.com/Verify"),
         (6, "STAGE_6_QINVOICE", "Phát hành Hóa đơn điện tử", "QinvoiceLite & MiniTVAN", "https://qinvoicelite.onrender.com/"),
-        (7, "STAGE_7_ACCOUNTING", "Khấu trừ thuế, Hạch toán kép & P&L", "MiniAccounting", "https://miniaccounting.onrender.com/")
+        (7, "STAGE_7_ACCOUNTING", "Khấu trừ thuế, Hạch toán kép & P&L", "MiniAccounting", "https://miniaccounting-ezw7.onrender.com/")
     };
 
     private sealed record RegimeMeta(
@@ -484,7 +484,7 @@ public class ShipmentLedgerService : IShipmentLedgerService
                 Summary = "Nắm chắc sơ đồ định khoản Nợ/Có chuẩn cho lô hàng nhập khẩu & bán TMĐT (TK 156, 1331, 331, 3333, 33312, 511, 33311, 632, 641, 8211), điều kiện hợp lệ hóa chi phí Ads Meta/TikTok qua FCT và xử lý thanh toán không tiền mặt.",
                 QuickFormulaOrRule = "Nhập kho: Nợ 156 / Có 331 | VAT NK DN: Nợ 1331 / Có 33312 | Bán: Nợ 112 / Có 511, 33311 | Ads ngoại chưa VAT VN => FCT 5% GTGT + 5% TNDN",
                 EcosystemAppName = "MiniAccounting",
-                EcosystemAppUrl = "https://miniaccounting.onrender.com/",
+                EcosystemAppUrl = "https://miniaccounting-ezw7.onrender.com/",
                 Steps = new()
                 {
                     new()
@@ -582,7 +582,7 @@ public class ShipmentLedgerService : IShipmentLedgerService
                 Summary = "Đảm bảo 100% hàng nhập khẩu lưu thông hợp pháp tại VN với Tem nhãn phụ tiếng Việt chuẩn NĐ 43, kích hoạt Tem QR chống giả & Bảo hành điện tử qua MiniStamp, và tuân thủ nghĩa vụ hậu mãi theo Luật Bảo vệ NTD 2023.",
                 QuickFormulaOrRule = "Nhãn phụ NĐ 43 bắt buộc: Tên hàng + Xuất xứ (Trung Quốc) + Tổ chức NK + Thông số/HDSD + Cảnh báo an toàn + QR MiniStamp",
                 EcosystemAppName = "MiniStamp",
-                EcosystemAppUrl = "https://ministamp.onrender.com/Verify",
+                EcosystemAppUrl = "https://ministamp-adcz.onrender.com/Verify",
                 Steps = new()
                 {
                     new()
@@ -599,7 +599,7 @@ public class ShipmentLedgerService : IShipmentLedgerService
                         Title = "Cấp lô Tem QR Chống giả & Kích hoạt Bảo hành Điện tử (MiniStamp)",
                         Explanation = "Mỗi lô hàng sau nhập kho được cấp một dải mã QR duy nhất (VD: MS-2026-LB01) giúp khách hàng quét xác thực hàng chính hãng và kích hoạt bảo hành 12 tháng trực tuyến.",
                         LawReference = "Luật Bảo vệ Quyền lợi Người tiêu dùng 2023",
-                        PracticalExample = "Khách quét QR trên hộp Đèn màn hình tại https://ministamp.onrender.com/Verify?batch=MS-2026-LB01."
+                        PracticalExample = "Khách quét QR trên hộp Đèn màn hình tại https://ministamp-adcz.onrender.com/Verify?batch=MS-2026-LB01."
                     },
                     new()
                     {
@@ -648,7 +648,7 @@ public class ShipmentLedgerService : IShipmentLedgerService
                         Title = "Xuất Hóa đơn Điện tử Đầu ra (QinvoiceLite) theo thời điểm chuyển giao hàng",
                         Explanation = "Khi giao hàng cho đơn vị vận chuyển/khách B2B, xuất hóa đơn điện tử ký số có mã CQT (hoặc hóa đơn máy tính tiền với bán lẻ). NĐ 70/2025 quy định rõ thời điểm lập hóa đơn với TMĐT và xuất trả lại hàng.",
                         LawReference = "NĐ 70/2025/NĐ-CP (Sửa đổi Điều 9, Điều 19 NĐ 123)",
-                        PracticalExample = "LOT-202612-002 xuất hóa đơn B2B số 1C26TVC-00001879 ngay khi bàn giao 120 set quà."
+                        PracticalExample = "LOT-202612-002 xuất hóa đơn B2B ngay khi bàn giao 120 set quà."
                     },
                     new()
                     {
@@ -680,7 +680,7 @@ public class ShipmentLedgerService : IShipmentLedgerService
                 Summary = "Xây dựng quy trình thu thập, bảo mật dữ liệu khách hàng đúng Nghị định 13/2023, chấm điểm rủi ro bom hàng COD trước khi đóng gói, tự động hóa chăm sóc sau bán qua ZNS/Email và nâng tỷ lệ mua lại nhóm VIP/B2B.",
                 QuickFormulaOrRule = "Tối ưu ROI = Giảm tỷ lệ hoàn COD (tiết kiệm 28.000đ/đơn hoàn) + Tăng tỷ lệ tái mua VIP/B2B (Ads = 0đ)",
                 EcosystemAppName = "MiniCSKH",
-                EcosystemAppUrl = "https://minicskh-4pir.onrender.com/",
+                EcosystemAppUrl = "https://minicskh-2afa.onrender.com/",
                 Steps = new()
                 {
                     new()
@@ -729,7 +729,7 @@ public class ShipmentLedgerService : IShipmentLedgerService
                 Summary = "Chuẩn hóa chuỗi thương mại từ danh mục sản phẩm (MiniPIM), định giá biên lãi (MiniPricing), khuyến mãi (MiniPromo), trải nghiệm Showroom 360° & lái thử (MiniShowroom), đơn hàng đặt cọc (MiniSales) tới bán hàng lõi MiniHTC và phân phối đại lý MiniDMS theo luồng SOR/DC/VIN/LXX.",
                 QuickFormulaOrRule = "MiniPIM + MiniPricing -> MiniShowroom/MiniPromo -> MiniSales (Đặt cọc) -> MiniHTC / MiniDMS (SOR->DC->VIN->LXX) -> Xuất HĐĐT khi bàn giao",
                 EcosystemAppName = "MiniHTC & MiniDMS",
-                EcosystemAppUrl = "https://minihtc.onrender.com/",
+                EcosystemAppUrl = "https://minihtc-vbx1.onrender.com/",
                 Steps = new()
                 {
                     new()
@@ -778,7 +778,7 @@ public class ShipmentLedgerService : IShipmentLedgerService
                 Summary = "Vận hành khép kín dịch vụ sau bán: đặt lịch xưởng (MiniBooking, MiniMobile), quản lý hồ sơ VIN/tài sản (MiniVehicle), xuất kho & luân chuyển phụ tùng (MiniParts), xử lý lệnh sửa chữa đa dòng RO (Công việc + Phụ tùng -> FNS) và bảo hành NPP/Hãng (MiniService), giám định bảo hiểm (MiniInsurance), CSKH 24h/72h/MACE & cộng điểm (MiniLoyalty).",
                 QuickFormulaOrRule = "MiniBooking/MiniMobile -> MiniVehicle (VIN) -> MiniService RO (Công việc + MiniParts -> FNS) -> MiniInsurance / Bảo hành TK 352 -> CSKH 24h/72h/MACE + MiniLoyalty",
                 EcosystemAppName = "MiniService",
-                EcosystemAppUrl = "https://miniservice-hytf.onrender.com/",
+                EcosystemAppUrl = "https://miniservice-ev12.onrender.com/",
                 Steps = new()
                 {
                     new()
@@ -827,7 +827,7 @@ public class ShipmentLedgerService : IShipmentLedgerService
                 Summary = "Đảm bảo 100% dòng tiền minh bạch và hợp lệ thuế: thu hộ VietQR/VNPay/MoMo qua MiniPay, đối soát tự động sao kê ngân hàng & tiền sàn/COD trên MiniReconcile, ký số tập trung RSA/XAdES/OTP trên MiniSign và truyền nhận thông điệp 202 trực tiếp Tổng cục Thuế qua MiniTVAN.",
                 QuickFormulaOrRule = "MiniPay (VietQR/VNPay/MoMo) -> MiniReconcile (Khớp sao kê & COD) -> MiniSign (RSA/XAdES) -> MiniTVAN (Thông điệp 202 CQT)",
                 EcosystemAppName = "MiniPay & MiniReconcile",
-                EcosystemAppUrl = "https://minipay-mje6.onrender.com/",
+                EcosystemAppUrl = "https://minipay-yvvf.onrender.com/",
                 Steps = new()
                 {
                     new()
@@ -981,11 +981,13 @@ public class ShipmentLedgerService : IShipmentLedgerService
             CarrierName = batch.CarrierName,
             TrackingCode = batch.TrackingCode,
             CustomsDeclarationNo = batch.CustomsDeclarationNo,
+            CustomsNumberIsTemporary = IsTemporaryCustomsNumber(batch.Id, batch.CustomsDeclarationNo),
             MiniStampBatchCode = batch.MiniStampBatchCode,
             MiniStampQuantity = batch.MiniStampQuantity,
             MiniStampVerifyUrl = batch.MiniStampVerifyUrl,
             InvoiceNumber = batch.InvoiceNumber,
-            InvoiceStatus = batch.InvoiceStatus,
+            InvoiceStatus = InvoiceStatusOf(batch),
+            InvoiceNumberIsTemporary = IsTemporaryInvoiceNumber(batch),
             OrderDateUtc = batch.OrderDateUtc,
             CustomsDeadlineUtc = batch.CustomsDeadlineUtc,
             WarehouseDeadlineUtc = batch.WarehouseDeadlineUtc,
@@ -1239,7 +1241,7 @@ public class ShipmentLedgerService : IShipmentLedgerService
 
             batch.CurrentStage = Math.Max(batch.CurrentStage, nextStage);
 
-            if (!string.IsNullOrWhiteSpace(req?.CustomsDeclarationNo))
+            if (!string.IsNullOrWhiteSpace(req?.CustomsDeclarationNo) && !IsTemporaryCustomsNumber(batch.Id, req.CustomsDeclarationNo.Trim()))
             {
                 batch.CustomsDeclarationNo = req.CustomsDeclarationNo.Trim();
             }
@@ -1247,9 +1249,10 @@ public class ShipmentLedgerService : IShipmentLedgerService
             {
                 batch.MiniStampBatchCode = req.MiniStampBatchCode.Trim();
             }
-            if (!string.IsNullOrWhiteSpace(req?.InvoiceNumber))
+            if (!string.IsNullOrWhiteSpace(req?.InvoiceNumber) && !IsTemporaryInvoiceNumber(batch.Id, batch.BatchCode, req.InvoiceNumber.Trim()))
             {
                 batch.InvoiceNumber = req.InvoiceNumber.Trim();
+                batch.InvoiceStatus = "Đã phát hành";
             }
 
             if (batch.CurrentStage == 2 && string.IsNullOrWhiteSpace(req?.CurrentLocationName))
@@ -1261,10 +1264,6 @@ public class ShipmentLedgerService : IShipmentLedgerService
 
             if (batch.CurrentStage >= 3)
             {
-                if (string.IsNullOrWhiteSpace(batch.CustomsDeclarationNo))
-                {
-                    batch.CustomsDeclarationNo = $"TK-{now:yyyyMMdd}{batch.Id:D4}";
-                }
                 if (batch.CurrentStage == 3 && string.IsNullOrWhiteSpace(req?.CurrentLocationName))
                 {
                     batch.CurrentLocationName = batch.BorderGateName;
@@ -1297,7 +1296,7 @@ public class ShipmentLedgerService : IShipmentLedgerService
                         Quantity = batch.QuantityReceived,
                         ReferenceCode = $"PNK-{now:yyMM}-{batch.Id:D3}",
                         Note = string.IsNullOrWhiteSpace(req?.Note)
-                            ? $"Tự động nhập kho {batch.DestinationWarehouse} sau thông quan {batch.CustomsDeclarationNo}"
+                            ? $"Tự động nhập kho {batch.DestinationWarehouse} sau bước thông quan ({CustomsNumberText(batch)})"
                             : req.Note.Trim(),
                         MovedAtUtc = now
                     });
@@ -1316,25 +1315,13 @@ public class ShipmentLedgerService : IShipmentLedgerService
                 }
                 if (string.IsNullOrWhiteSpace(batch.MiniStampVerifyUrl))
                 {
-                    batch.MiniStampVerifyUrl = $"https://ministamp.onrender.com/Verify?batch={Uri.EscapeDataString(batch.MiniStampBatchCode)}";
+                    batch.MiniStampVerifyUrl = $"https://ministamp-adcz.onrender.com/Verify?batch={Uri.EscapeDataString(batch.MiniStampBatchCode)}";
                 }
             }
 
             if (batch.CurrentStage >= 6)
             {
-                var regime = NormalizeTaxEntity(batch.TaxEntityType);
-                var isCorp = IsCorporateRegime(regime);
-                if (string.IsNullOrWhiteSpace(batch.InvoiceNumber))
-                {
-                    batch.InvoiceNumber = isCorp
-                        ? $"1C{now:yy}TVC-{batch.Id:D8}"
-                        : $"HKD{now:yy}-{batch.Id:D8}";
-                }
-                batch.InvoiceStatus = isCorp
-                    ? "Đã ký số & Cấp mã CQT"
-                    : regime == "INDIVIDUAL_EXEMPT_1B"
-                        ? "Hóa đơn cá nhân (<= 1 tỷ miễn thuế)"
-                        : "Đã phát hành HĐĐT Máy tính tiền (NĐ 70/2025)";
+                if (string.IsNullOrWhiteSpace(batch.InvoiceNumber)) batch.InvoiceStatus = "Chờ phát hành hóa đơn";
             }
 
             if (!string.IsNullOrWhiteSpace(req?.CurrentLocationName))
@@ -1718,7 +1705,10 @@ public class ShipmentLedgerService : IShipmentLedgerService
 
         foreach (var def in StageDefinitions)
         {
-            var status = def.Stage < batch.CurrentStage || (batch.CurrentStage == 7 && def.Stage == 7)
+            var status = (def.Stage == 6 && batch.CurrentStage > 6 && (string.IsNullOrWhiteSpace(batch.InvoiceNumber) || IsTemporaryInvoiceNumber(batch)))
+                || (def.Stage == 3 && batch.CurrentStage > 3 && !HasRealCustomsNumber(batch))
+                ? "Chờ xử lý"
+                : def.Stage < batch.CurrentStage || (batch.CurrentStage == 7 && def.Stage == 7)
                 ? "Hoàn tất"
                 : def.Stage == batch.CurrentStage
                     ? "Đang thực hiện"
@@ -1728,10 +1718,10 @@ public class ShipmentLedgerService : IShipmentLedgerService
             {
                 1 => batch.BatchCode,
                 2 => batch.TrackingCode,
-                3 => batch.CustomsDeclarationNo,
+                3 => HasRealCustomsNumber(batch) ? batch.CustomsDeclarationNo : string.Empty,
                 4 => batch.DestinationWarehouse,
                 5 => batch.MiniStampBatchCode,
-                6 => batch.InvoiceNumber,
+                6 => IsTemporaryInvoiceNumber(batch) ? string.Empty : batch.InvoiceNumber,
                 _ => batch.BatchCode
             };
 
@@ -1739,10 +1729,11 @@ public class ShipmentLedgerService : IShipmentLedgerService
             {
                 1 => $"Đặt {batch.QuantityOrdered:N0} sp · Giá xưởng ¥{batch.FactoryUnitPriceCny:0.##}",
                 2 => $"{batch.CarrierName} · {batch.CurrentLocationName}",
-                3 => batch.HasCoFormE ? "C/O Form E miễn thuế NK 0%" : $"Thuế NK {batch.ImportDutyRatePct:0.##}%",
+                3 => (batch.CurrentStage >= 3 && !HasRealCustomsNumber(batch) ? $"{CustomsNumberText(batch)} · " : string.Empty)
+                    + (batch.HasCoFormE ? "C/O Form E miễn thuế NK 0%" : $"Thuế NK {batch.ImportDutyRatePct:0.##}%"),
                 4 => $"Thực nhập {batch.QuantityReceived:N0} · Tồn {Math.Max(0, batch.QuantityReceived - batch.QuantitySold - batch.QuantityDamaged):N0}",
                 5 => string.IsNullOrWhiteSpace(batch.MiniStampBatchCode) ? "Chờ cấp lô tem QR" : $"{batch.MiniStampBatchCode} ({batch.MiniStampQuantity:N0} tem)",
-                6 => string.IsNullOrWhiteSpace(batch.InvoiceNumber) ? batch.InvoiceStatus : $"{batch.InvoiceNumber} ({batch.InvoiceStatus})",
+                6 => string.IsNullOrWhiteSpace(batch.InvoiceNumber) ? InvoiceStatusOf(batch) : $"{batch.InvoiceNumber} ({InvoiceStatusOf(batch)})",
                 _ => meta.Name
             };
 
@@ -1764,6 +1755,32 @@ public class ShipmentLedgerService : IShipmentLedgerService
         }
         return list;
     }
+
+    /// <summary>
+    /// Nhận ra số hóa đơn do bản cũ tự sinh: đúng mẫu "1C{yy}TVC-" hoặc "HKD{yy}-" cộng mã lô 8 chữ số của chính lô đó,
+    /// hoặc đúng số của ba lô dữ liệu mẫu. Số khác là số người dùng nhập, không gắn nhãn.
+    /// </summary>
+    public static bool IsTemporaryInvoiceNumber(int batchId, string batchCode, string? number) =>
+        !string.IsNullOrWhiteSpace(number)
+        && (System.Text.RegularExpressions.Regex.IsMatch(number, $"^(1C[0-9]{{2}}TVC|HKD[0-9]{{2}})-{batchId:D8}$")
+            || (batchCode, number) is ("LOT-202612-001", "1C26TVC-00001842") or ("LOT-202612-002", "1C26TVC-00001879") or ("LOT-202612-008", "HKD26-00000915"));
+
+    /// <summary>Số tờ khai do bản cũ tự sinh: "TK-", ngày 8 chữ số, rồi mã của chính lô đó.</summary>
+    public static bool IsTemporaryCustomsNumber(int batchId, string? number) =>
+        number != null && System.Text.RegularExpressions.Regex.IsMatch(number, $"^TK-[0-9]{{8}}{batchId:D4}$");
+
+    private static bool HasRealCustomsNumber(ShipmentBatch batch) =>
+        !string.IsNullOrWhiteSpace(batch.CustomsDeclarationNo) && !IsTemporaryCustomsNumber(batch.Id, batch.CustomsDeclarationNo);
+
+    private static string CustomsNumberText(ShipmentBatch batch) =>
+        string.IsNullOrWhiteSpace(batch.CustomsDeclarationNo) ? "Chờ số tờ khai"
+        : HasRealCustomsNumber(batch) ? batch.CustomsDeclarationNo
+        : $"{batch.CustomsDeclarationNo} (Số tạm, chưa khai báo)";
+
+    public static bool IsTemporaryInvoiceNumber(ShipmentBatch batch) => IsTemporaryInvoiceNumber(batch.Id, batch.BatchCode, batch.InvoiceNumber);
+
+    public static string InvoiceStatusOf(ShipmentBatch batch) =>
+        IsTemporaryInvoiceNumber(batch) ? "Số tạm, chưa phát hành" : batch.InvoiceStatus;
 
     private static List<RouteWaypointDto> BuildRouteWaypoints(ShipmentBatch batch)
     {

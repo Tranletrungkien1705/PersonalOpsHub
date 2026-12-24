@@ -27,7 +27,7 @@ public class SlaBreachEscalationWorker : BackgroundService
                 using var scope = _scopeFactory.CreateScope();
                 var automationService = scope.ServiceProvider.GetRequiredService<AutomationRuleService>();
                 await automationService.EvaluateSlaPoliciesAsync(null, stoppingToken);
-                await automationService.EvaluateRulesAsync("LeadIdleSla", null, dryRun: false, null, stoppingToken);
+                await automationService.EvaluateRulesAsync("LeadIdleSla", null, dryRun: false, null, stoppingToken, skipIfRunWithin: TimeSpan.FromSeconds(90));
             }
             catch (OperationCanceledException)
             {

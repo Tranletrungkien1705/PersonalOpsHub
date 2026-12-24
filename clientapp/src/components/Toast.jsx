@@ -9,7 +9,7 @@ export default function Toast({ toasts, onDismiss }) {
       {toasts.map((t) => (
         <div key={t.id} className={`toast-item ${t.type === 'err' ? 'err' : 'ok'}`}>
           <span className="row" style={{ gap: 8, flexWrap: 'nowrap' }}>
-            <Icon name={t.type === 'err' ? 'xCircle' : 'checkCircle'} size={16} />
+            <Icon name={t.type === 'err' ? 'xCircle' : t.type === 'info' ? 'clock' : 'checkCircle'} size={16} />
             <span>{t.message}</span>
           </span>
           <button

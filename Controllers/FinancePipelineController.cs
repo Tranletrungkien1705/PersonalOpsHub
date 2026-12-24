@@ -232,6 +232,7 @@ public class FinancePipelineController : ControllerBase
     {
         if (!ModelState.IsValid) return ValidationProblem(ModelState);
 
+        if (!CashflowBiService.IsValidStage(req.PipelineStage)) return BadRequest(new { message = $"Trạng thái '{req.PipelineStage}' không hợp lệ." });
         var stage = CashflowBiService.NormalizeStage(req.PipelineStage);
         var code = string.IsNullOrWhiteSpace(req.DealCode)
             ? $"DEAL-{DateTime.UtcNow:yyyyMMddHHmmss}"
@@ -301,6 +302,7 @@ public class FinancePipelineController : ControllerBase
         var deal = await _db.FreelanceContractDeals.FirstOrDefaultAsync(x => x.Id == id, ct);
         if (deal == null) return NotFound(new { message = "Không tìm thấy hồ sơ hợp đồng." });
 
+        if (!CashflowBiService.IsValidStage(req.PipelineStage)) return BadRequest(new { message = $"Trạng thái '{req.PipelineStage}' không hợp lệ." });
         var stage = CashflowBiService.NormalizeStage(req.PipelineStage);
         var fx = req.Currency.Equals("VND", StringComparison.OrdinalIgnoreCase) ? 1m : Math.Max(1m, req.FxRateToVnd);
         var computedContract = req.ContractValueVnd.HasValue && req.ContractValueVnd.Value > 0

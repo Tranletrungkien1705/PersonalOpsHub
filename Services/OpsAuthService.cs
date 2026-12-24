@@ -68,7 +68,9 @@ public sealed class OpsAuthService
         }
 
         var configuredEmail = (Environment.GetEnvironmentVariable("ADMIN_EMAIL") ?? _config["Auth:AdminEmail"])?.Trim().ToLowerInvariant();
-        if (!string.IsNullOrWhiteSpace(configuredEmail) && string.Equals(normalizedEmail, configuredEmail, StringComparison.OrdinalIgnoreCase))
+        // Mã tài khoản ở app này chính là email, nên không cho tự đăng ký bằng email của quản trị viên.
+        if ((!string.IsNullOrWhiteSpace(configuredEmail) && string.Equals(normalizedEmail, configuredEmail, StringComparison.OrdinalIgnoreCase)) ||
+            GlobalAdmins.Entries.Any(a => string.Equals(a.Email, normalizedEmail, StringComparison.OrdinalIgnoreCase)))
         {
             return (false, true, null, null, "Email này đã được đăng ký.");
         }
@@ -305,7 +307,7 @@ public sealed class OpsAuthService
             var (principal, session) = BuildAdminPrincipal(
                 resolvedEmail,
                 resolvedName,
-                "Admin",
+                hasAdminRole ? "Admin" : "Member",
                 "MiniSSO");
 
             return (true, principal, session, null);

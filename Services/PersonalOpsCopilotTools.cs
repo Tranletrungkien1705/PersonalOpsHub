@@ -21,7 +21,7 @@ public static partial class PersonalOpsCopilotHelper
                 ?? "personalops-admin";
 
             var email = http.User.FindFirstValue("email") ?? http.User.FindFirstValue(ClaimTypes.Email);
-            var fullName = http.User.FindFirstValue("name") ?? http.User.FindFirstValue(ClaimTypes.Name) ?? email ?? "Chủ sở hữu cá nhân";
+            var fullName = http.User.FindFirstValue("name") ?? http.User.FindFirstValue(ClaimTypes.Name) ?? email ?? uid;
             var roles = http.User.FindAll(ClaimTypes.Role)
                 .Concat(http.User.FindAll("role"))
                 .Concat(http.User.FindAll("roles"))
@@ -29,14 +29,8 @@ public static partial class PersonalOpsCopilotHelper
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
-            if (!roles.Contains("Owner", StringComparer.OrdinalIgnoreCase))
-            {
-                roles.Add("Owner");
-            }
-            if (!roles.Contains("Admin", StringComparer.OrdinalIgnoreCase))
-            {
-                roles.Add("Admin");
-            }
+            // Vai lấy đúng từ phiên: người tự đăng ký (Member) không được thành chủ sở hữu.
+            if (roles.Count == 0) roles.Add("User");
 
             return new CopilotActorContext(
                 UserId: uid,

@@ -33,7 +33,6 @@ public class ShipmentLedgerController : ControllerBase
     }
 
     [HttpGet("batches")]
-    [AllowAnonymous]
     public async Task<IActionResult> GetBatches(
         [FromQuery] int? stage,
         [FromQuery] string? taxEntity,
@@ -55,7 +54,6 @@ public class ShipmentLedgerController : ControllerBase
     }
 
     [HttpGet("batches/{id:int}")]
-    [AllowAnonymous]
     public async Task<IActionResult> GetBatchById(int id, CancellationToken ct = default)
     {
         if (!_readyState.IsReady)

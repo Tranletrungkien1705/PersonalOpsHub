@@ -483,9 +483,9 @@ export default function ShipmentLedgerView({
         setSelectedWaypointOrder(detail.currentStage >= 4 ? 4 : 3);
         setAdvanceForm({
           targetStage: String(Math.min(7, Number(detail.currentStage || 1) + 1)),
-          customsDeclarationNo: detail.customsDeclarationNo || '',
+          customsDeclarationNo: detail.customsNumberIsTemporary ? '' : detail.customsDeclarationNo || '',
           miniStampBatchCode: detail.miniStampBatchCode || '',
-          invoiceNumber: detail.invoiceNumber || '',
+          invoiceNumber: detail.invoiceNumberIsTemporary ? '' : detail.invoiceNumber || '',
           currentLocationName: detail.currentLocationName || '',
           note: ''
         });
@@ -1417,7 +1417,7 @@ export default function ShipmentLedgerView({
                         <label htmlFor="adv-tk">Tờ khai HQ</label>
                         <input
                           id="adv-tk"
-                          placeholder="VD: TK-20261207"
+                          placeholder="Số do hải quan cấp"
                           value={advanceForm.customsDeclarationNo}
                           onChange={(e) => setAdvanceForm({ ...advanceForm, customsDeclarationNo: e.target.value })}
                           disabled={!isAdmin}

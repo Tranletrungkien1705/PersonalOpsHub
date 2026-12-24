@@ -76,6 +76,7 @@ builder.Services.AddVinaCorePlatform(opts =>
     opts.ConnectionString = resolvedConn;
     opts.SystemCode = "PersonalOpsHub";
     opts.ResolveActor = PersonalOpsCopilotHelper.ResolveActor;
+    opts.ReadOnlyPostPaths = ["/api/v1/ecommerce/products/simulate-margin", "/api/v1/ledger/simulate-tax-pnl", "/api/v1/ledger/compare-regimes", "/api/v1/automation-rules/{id}/dry-run", "/api/v1/sourcing/workflows/simulate"];
     opts.Persona = new VinaCopilotPersona(
         BotName: "PersonalOpsCopilot",
         SystemCode: "PersonalOpsHub",
@@ -349,6 +350,8 @@ static async Task InitializeDatabaseAsync(IServiceProvider services, ILogger log
 {
     using var scope = services.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+    // Hai tiến trình khởi động cùng lúc (rolling deploy) phải lần lượt tạo bảng và nạp dữ liệu
+    await using var startupLock = await VinaCore.Core.Data.VinaSafeMigrator.LockStartupAsync(Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.GetConnectionString(db.Database) ?? "", "personalopshub");
     var calc = scope.ServiceProvider.GetRequiredService<IProfitCalculatorService>();
     await DbUtil.EnsureDatabaseReadyAsync(db, logger);
     await PersonalOpsSeeder.SeedAsync(db, calc);
@@ -453,6 +456,25 @@ app.MapGet("/healthz", async (AppDbContext db, DatabaseReadyState ready, ILogger
     });
 }).AllowAnonymous();
 app.MapFallbackToFile("index.html");
+
+if (usePostgres)
+{
+    // Khóa phiên được đọc ngay khi host khởi động, trước lúc nạp dữ liệu nền: thiếu bảng thì khóa của lần đầu bị mất
+    // và mọi người bị đăng xuất ở lần khởi động sau; hai tiến trình cùng khởi động phải dùng chung một khóa.
+    try
+    {
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await using var keyLock = await VinaCore.Core.Data.VinaSafeMigrator.LockStartupAsync(db.Database.GetConnectionString() ?? "", "personalopshub:keys");
+        await db.Database.OpenConnectionAsync();
+        await VinaCore.Core.Data.VinaSafeMigrator.ExecuteDdlAsync(db.Database.GetDbConnection(), DbXmlKeyRepository.CreateTablePostgres);
+        app.Services.GetRequiredService<IDataProtectionProvider>().CreateProtector("startup").Protect("khóa");
+    }
+    catch (Exception ex)
+    {
+        app.Logger.LogWarning(ex, "Chưa chuẩn bị được bảng khóa phiên; sẽ thử lại khi nạp dữ liệu nền.");
+    }
+}
 
 app.Run();
 

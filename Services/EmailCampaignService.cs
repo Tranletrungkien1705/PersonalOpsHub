@@ -74,7 +74,6 @@ public class EmailCampaignService : IEmailCampaignService
         var brevoFrom = envBrevoFrom;
         var resendFrom = NormalizeFromEmail(request.FromEmail, "PersonalOps <onboarding@resend.dev>");
 
-        var logs = new List<EmailDeliveryLog>();
         var sentCount = 0;
         var failedCount = 0;
 
@@ -130,19 +129,12 @@ public class EmailCampaignService : IEmailCampaignService
                 sentCount++;
             }
 
-            logs.Add(log);
+            // Lưu ngay từng người: máy chủ dừng giữa chừng thì nhật ký vẫn đủ những ai đã nhận.
+            _db.EmailDeliveryLogs.Add(log);
+            await _db.SaveChangesAsync(CancellationToken.None);
+            if (request.OnProgress != null)
+                await request.OnProgress($"Đã xử lý {sentCount + failedCount}/{recipients.Count} email, {sentCount} thành công, {failedCount} lỗi.");
         }
-
-        await DbUtil.ExecuteInTransactionAsync(_db, async token =>
-        {
-            foreach (var item in logs)
-            {
-                item.Id = 0;
-            }
-            _db.EmailDeliveryLogs.AddRange(logs);
-            await _db.SaveChangesAsync(token);
-            return true;
-        }, ct);
 
         var modeLabel = (hasBrevoKey || hasResendKey || hasSmtp) ? provider : "Dry-Run Preview";
         var status = failedCount == 0 ? "Success" : (sentCount > 0 ? "Warning" : "Failed");

@@ -186,76 +186,83 @@ public sealed class BiPulseService
         bool ignoreCooldown = false,
         CancellationToken ct = default)
     {
-        var rules = await _db.ThresholdAlertRules.OrderBy(r => r.Id).ToListAsync(ct);
-        var metrics = await CollectLiveMetricsAsync(ct);
-        var now = DateTime.UtcNow;
-
-        var results = new List<object>();
-        var createdEvents = new List<ThresholdAlertEvent>();
-
-        foreach (var rule in rules)
+        return await DbUtil.ExecuteInTransactionAsync(_db, async token =>
         {
-            var observed = metrics.TryGetValue(rule.MetricKey, out var val) ? val : 0m;
-            var conditionMet = rule.IsEnabled && Compare(observed, rule.Operator, rule.ThresholdValue);
-            var cooldownReady = ignoreCooldown
-                || !rule.LastTriggeredAtUtc.HasValue
-                || (now - rule.LastTriggeredAtUtc.Value).TotalMinutes >= Math.Max(1, rule.CooldownMinutes);
+            var rules = await _db.ThresholdAlertRules.OrderBy(r => r.Id).ToListAsync(token);
+            var metrics = await CollectLiveMetricsAsync(token);
+            var now = DateTime.UtcNow;
 
-            rule.LastEvalValue = observed;
-            rule.LastEvalAtUtc = now;
-            rule.UpdatedAtUtc = now;
+            var results = new List<object>();
+            var createdEvents = new List<ThresholdAlertEvent>();
 
-            var eventEmitted = false;
-            if (conditionMet && cooldownReady)
+            foreach (var rule in rules)
             {
-                rule.LastTriggeredAtUtc = now;
-                var ev = new ThresholdAlertEvent
+                var observed = metrics.TryGetValue(rule.MetricKey, out var val) ? val : 0m;
+                var conditionMet = rule.IsEnabled && Compare(observed, rule.Operator, rule.ThresholdValue);
+                var cooldownReady = ignoreCooldown
+                    || !rule.LastTriggeredAtUtc.HasValue
+                    || (now - rule.LastTriggeredAtUtc.Value).TotalMinutes >= Math.Max(1, rule.CooldownMinutes);
+
+                rule.LastEvalValue = observed;
+                rule.LastEvalAtUtc = now;
+                rule.UpdatedAtUtc = now;
+
+                var eventEmitted = false;
+                // Giành quyền báo trên chính dòng quy tắc: hai tiến trình cùng đánh giá thì chỉ một bên tạo cảnh báo.
+                var seen = rule.LastTriggeredAtUtc;
+                if (conditionMet && cooldownReady && await _db.ThresholdAlertRules
+                        .Where(r => r.Id == rule.Id && r.LastTriggeredAtUtc == seen)
+                        .ExecuteUpdateAsync(s => s.SetProperty(r => r.LastTriggeredAtUtc, now), token) == 1)
                 {
-                    EventType = "ThresholdTriggered",
-                    RuleId = rule.Id,
-                    RuleOrPulseCode = rule.RuleCode,
-                    Title = $"Cảnh báo ngưỡng: {rule.RuleName}",
-                    MetricKey = rule.MetricKey,
-                    ObservedValue = observed,
-                    ThresholdValue = rule.ThresholdValue,
-                    Severity = rule.Severity,
-                    Channel = rule.Channel,
-                    DeliveryStatus = string.Equals(rule.Channel, "InApp", StringComparison.OrdinalIgnoreCase) ? "Delivered" : "DryRun",
-                    PayloadJson = JsonSerializer.Serialize(new
+                    rule.LastTriggeredAtUtc = now;
+                    var ev = new ThresholdAlertEvent
                     {
-                        ruleCode = rule.RuleCode,
-                        metricKey = rule.MetricKey,
-                        @operator = rule.Operator,
-                        observed,
-                        threshold = rule.ThresholdValue,
-                        recipients = rule.Recipients
-                    }, JsonOpts),
-                    Message = $"Chỉ số {rule.MetricKey} đạt {observed:N2} ({rule.Operator} {rule.ThresholdValue:N2}).",
-                    CreatedAtUtc = now
-                };
-                _db.ThresholdAlertEvents.Add(ev);
-                createdEvents.Add(ev);
-                eventEmitted = true;
+                        EventType = "ThresholdTriggered",
+                        RuleId = rule.Id,
+                        RuleOrPulseCode = rule.RuleCode,
+                        Title = $"Cảnh báo ngưỡng: {rule.RuleName}",
+                        MetricKey = rule.MetricKey,
+                        ObservedValue = observed,
+                        ThresholdValue = rule.ThresholdValue,
+                        Severity = rule.Severity,
+                        Channel = rule.Channel,
+                        DeliveryStatus = string.Equals(rule.Channel, "InApp", StringComparison.OrdinalIgnoreCase) ? "Delivered" : "DryRun",
+                        PayloadJson = JsonSerializer.Serialize(new
+                        {
+                            ruleCode = rule.RuleCode,
+                            metricKey = rule.MetricKey,
+                            @operator = rule.Operator,
+                            observed,
+                            threshold = rule.ThresholdValue,
+                            recipients = rule.Recipients
+                        }, JsonOpts),
+                        Message = $"Chỉ số {rule.MetricKey} đạt {observed:N2} ({rule.Operator} {rule.ThresholdValue:N2}).",
+                        CreatedAtUtc = now
+                    };
+                    _db.ThresholdAlertEvents.Add(ev);
+                    createdEvents.Add(ev);
+                    eventEmitted = true;
+                }
+
+                results.Add(new
+                {
+                    ruleId = rule.Id,
+                    ruleCode = rule.RuleCode,
+                    ruleName = rule.RuleName,
+                    metricKey = rule.MetricKey,
+                    @operator = rule.Operator,
+                    thresholdValue = rule.ThresholdValue,
+                    observedValue = observed,
+                    isTriggered = conditionMet,
+                    eventEmitted,
+                    severity = rule.Severity,
+                    channel = rule.Channel
+                });
             }
 
-            results.Add(new
-            {
-                ruleId = rule.Id,
-                ruleCode = rule.RuleCode,
-                ruleName = rule.RuleName,
-                metricKey = rule.MetricKey,
-                @operator = rule.Operator,
-                thresholdValue = rule.ThresholdValue,
-                observedValue = observed,
-                isTriggered = conditionMet,
-                eventEmitted,
-                severity = rule.Severity,
-                channel = rule.Channel
-            });
-        }
-
-        await _db.SaveChangesAsync(ct);
-        return (results, createdEvents);
+            await _db.SaveChangesAsync(token);
+            return (results, createdEvents);
+        }, ct);
     }
 
     public async Task<int> DispatchDuePulsesAsync(CancellationToken ct = default)
@@ -269,8 +276,15 @@ public sealed class BiPulseService
         var count = 0;
         foreach (var id in dueIds)
         {
-            await SendPulseAsync(id, isTest: false, ct);
-            count++;
+            // Nhận kỳ gửi trên dòng đăng ký, cùng giao dịch với bản tin: gửi hỏng thì kỳ này vẫn còn nguyên.
+            count += await DbUtil.ExecuteInTransactionAsync(_db, async token =>
+            {
+                var claimed = await _db.ReportPulseSubscriptions
+                    .Where(p => p.Id == id && p.IsEnabled && p.NextRunAtUtc <= now)
+                    .ExecuteUpdateAsync(s => s.SetProperty(p => p.NextRunAtUtc, now.AddMinutes(1)), token);
+                if (claimed == 1) await SendPulseAsync(id, isTest: false, token);
+                return claimed;
+            }, ct);
         }
         return count;
     }

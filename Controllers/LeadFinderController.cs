@@ -167,6 +167,7 @@ public class LeadFinderController : ControllerBase
             brevoConfigured = !string.IsNullOrWhiteSpace(brevoKey),
             brevoSenderEmail = brevoSender,
             brevoSenderName = senderName,
+            crmSync = new { miniCskh = B2bLeadFinderService.CrmSyncEndpoint("MiniCSKH") != null, miniDms = B2bLeadFinderService.CrmSyncEndpoint("MiniDMS") != null },
             nd13Footer = B2bLeadFinderService.Nd13OptOutFooter,
             templates = B2bLeadFinderService.GetIndustryEmailTemplates()
         });
@@ -470,8 +471,8 @@ public class LeadFinderController : ControllerBase
             pitch,
             message = log.Status == "Sent"
                 ? $"Đã gửi email Brevo giới thiệu {pitch.AppCode} tới {updatedLead.CompanyName} ({log.ExternalRef})."
-                : log.Status == "Simulated"
-                    ? $"Đã ghi nhận gửi email giới thiệu {pitch.AppCode} ({log.Channel} · Mô phỏng an toàn) tới {updatedLead.CompanyName} kèm link demo & NĐ 13/2023."
+                : log.Status == "NotSent"
+                    ? $"Chưa gửi email giới thiệu {pitch.AppCode} tới {updatedLead.CompanyName}: kênh {log.Channel} chưa được cấu hình. Nội dung đã lưu trong nhật ký."
                     : $"Gửi tiếp cận gặp lỗi: {log.ExternalRef}"
         });
     }
@@ -492,7 +493,7 @@ public class LeadFinderController : ControllerBase
             simulated = result.Simulated,
             failed = result.Failed,
             results = result.Results,
-            message = $"Đã xử lý gửi email chỉ định 1 app cho {result.Total} khách hàng (Gửi thật: {result.Sent} · Mô phỏng: {result.Simulated} · Lỗi: {result.Failed})."
+            message = $"Đã xử lý {result.Total} khách hàng (Gửi thật: {result.Sent} · Chưa gửi: {result.Simulated} · Lỗi: {result.Failed})."
         });
     }
 
@@ -511,7 +512,7 @@ public class LeadFinderController : ControllerBase
             results = result.Results,
             message = result.Total == 0
                 ? $"Không có khách hàng mới nào cần gửi (khớp bộ lọc: {result.MatchedTotal}, đã bỏ qua {result.SkippedCount} khách đã liên hệ/tạm dừng)."
-                : $"Đã gửi email cá nhân hóa 1 app cho {result.Total}/{result.MatchedTotal} khách hàng (Gửi thật: {result.Sent} · Mô phỏng: {result.Simulated} · Lỗi: {result.Failed})."
+                : $"Đã xử lý {result.Total}/{result.MatchedTotal} khách hàng (Gửi thật: {result.Sent} · Chưa gửi: {result.Simulated} · Lỗi: {result.Failed})."
         });
     }
 
@@ -626,15 +627,17 @@ public class LeadFinderController : ControllerBase
         var lead = await _db.B2bLeads.FirstOrDefaultAsync(x => x.Id == id, ct);
         if (lead == null) return NotFound(new { message = "Không tìm thấy doanh nghiệp B2B." });
 
-        var (log, updatedLead, payload) = await _service.SyncToCrmAsync(_db, lead, req ?? new B2bSyncCrmRequest(), ct);
+        var (log, updatedLead, payload, status, httpStatus) = await _service.SyncToCrmAsync(_db, lead, req ?? new B2bSyncCrmRequest(), ct);
         var count = await _db.B2bOutreachLogs.CountAsync(x => x.LeadId == id, ct);
 
         return Ok(new
         {
-            log = ToLogDto(log, updatedLead),
+            log = log == null ? null : ToLogDto(log, updatedLead),
             lead = ToDto(updatedLead, count),
             payload,
-            message = $"Đã đồng bộ hồ sơ {updatedLead.CompanyName} sang {(req?.TargetCrm == "MiniDMS" ? "MiniDMS" : "MiniCSKH")} ({log.ExternalRef})."
+            status,
+            httpStatus,
+            message = B2bLeadFinderService.CrmSyncMessage(status, httpStatus, updatedLead.CompanyName, string.Equals(req?.TargetCrm?.Trim(), "MiniDMS", StringComparison.OrdinalIgnoreCase) ? "MiniDMS" : "MiniCSKH")
         });
     }
 

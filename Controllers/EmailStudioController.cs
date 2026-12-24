@@ -80,8 +80,14 @@ public class EmailStudioController : ControllerBase
         var contact = await _db.CustomerContacts.FirstOrDefaultAsync(c => c.Id == id, ct);
         if (contact == null) return NotFound(new { message = "Không tìm thấy khách hàng." });
 
+        var email = req.Email.Trim().ToLowerInvariant();
+        if (await _db.CustomerContacts.AnyAsync(c => c.Id != id && c.Email.ToLower() == email, ct))
+        {
+            return BadRequest(new { message = $"Email '{email}' đã tồn tại trong danh bạ." });
+        }
+
         contact.FullName = req.FullName.Trim();
-        contact.Email = req.Email.Trim().ToLowerInvariant();
+        contact.Email = email;
         contact.Segment = req.Segment.Trim();
         contact.SourceChannel = req.SourceChannel.Trim();
         contact.LastOrderCode = req.LastOrderCode.Trim();

@@ -1503,6 +1503,13 @@ public class PersonalOpsTests
         Assert.False(resNonAdmin.Success);
         Assert.Contains("quyền quản trị", resNonAdmin.ErrorMessage ?? string.Empty);
 
+        // 1b. Cho phép người không phải quản trị đăng nhập thì họ cũng không thành Admin
+        var openConfig = new ConfigurationBuilder().AddConfiguration(config)
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Auth:SsoRequireAdminRole"] = "false" }).Build();
+        var resOpen = await new OpsAuthService(openConfig, nonAdminFactory, NullLogger<OpsAuthService>.Instance).AuthenticateAsync("user@example.com", "Pass123!");
+        Assert.True(resOpen.Success);
+        Assert.Equal("Member", resOpen.Session!.Role);
+
         // 2. Empty or non-3-segment JWT -> rejected
         var malformedFactory = new StubHttpClientFactory(new StubHttpMessageHandler(_ =>
             new HttpResponseMessage(HttpStatusCode.OK)
@@ -1774,7 +1781,7 @@ public class PersonalOpsTests
     }
 
     [Fact]
-    public async Task ShipmentLedger_PublicGetAndTaxSimulator_WorkAnonymously_AndDifferentiateCoFormEAndTaxRegimes()
+    public async Task ShipmentLedger_NeedsLogin_AndTaxSimulatorWorksAnonymously_AndDifferentiateCoFormEAndTaxRegimes()
     {
         var testDbPath = Path.Combine(Path.GetTempPath(), $"personalops_ledger_pub_{Guid.NewGuid():N}.db");
         try
@@ -1782,8 +1789,12 @@ public class PersonalOpsTests
             await using var factory = CreateTestFactory(testDbPath);
             using var anon = factory.CreateClient();
 
-            // 1. Public GET /api/v1/ledger/batches + /batches/{id}
-            var listResp = await anon.GetAsync("/api/v1/ledger/batches");
+            using var admin = await CreateAuthenticatedClientAsync(factory);
+
+            // 1. Ledger figures and invoices need a login
+            foreach (var url in new[] { "/api/v1/ledger/batches", "/api/v1/ledger/batches/1", "/api/v1/export/ledger.xlsx", "/api/v1/export/batches/1/pnl.pdf", "/api/v1/export/batches/1/tt78-hilo.xml", "/api/v1/export/batches/1/tt78-hilo-preview" })
+                Assert.Equal(HttpStatusCode.Unauthorized, (await anon.GetAsync(url)).StatusCode);
+            var listResp = await admin.GetAsync("/api/v1/ledger/batches");
             Assert.Equal(HttpStatusCode.OK, listResp.StatusCode);
             var overview = await listResp.Content.ReadFromJsonAsync<LedgerOverviewResponse>();
             Assert.NotNull(overview);
@@ -1795,7 +1806,7 @@ public class PersonalOpsTests
             Assert.Contains(overview.Batches, b => b.BatchCode == "LOT-202612-007" && !b.HasCoFormE && b.Breakdown.ImportDutyVnd > 0);
 
             var firstId = overview.Batches[0].Id;
-            var detailResp = await anon.GetAsync($"/api/v1/ledger/batches/{firstId}");
+            var detailResp = await admin.GetAsync($"/api/v1/ledger/batches/{firstId}");
             Assert.Equal(HttpStatusCode.OK, detailResp.StatusCode);
             var detail = await detailResp.Content.ReadFromJsonAsync<ShipmentBatchEvaluatedDto>();
             Assert.NotNull(detail);
@@ -1929,10 +1940,10 @@ public class PersonalOpsTests
             }
 
             // 6. StageDefinitions point to live verified Render URLs
-            Assert.Contains(detail.WorkflowStages, s => s.Stage == 2 && s.PartnerAppUrl.Contains("minigeo-fz3y.onrender.com"));
+            Assert.Contains(detail.WorkflowStages, s => s.Stage == 2 && s.PartnerAppUrl.Contains("minigeo.onrender.com"));
             Assert.Contains(detail.WorkflowStages, s => s.Stage == 3 && s.PartnerAppUrl.Contains("miniorigin-huug.onrender.com"));
-            Assert.Contains(detail.WorkflowStages, s => s.Stage == 4 && s.PartnerAppUrl.Contains("miniwms.onrender.com"));
-            Assert.Contains(detail.WorkflowStages, s => s.Stage == 7 && s.PartnerAppUrl == "https://miniaccounting.onrender.com/");
+            Assert.Contains(detail.WorkflowStages, s => s.Stage == 4 && s.PartnerAppUrl.Contains("miniwms-iegk.onrender.com"));
+            Assert.Contains(detail.WorkflowStages, s => s.Stage == 7 && s.PartnerAppUrl == "https://miniaccounting-ezw7.onrender.com/");
         }
         finally
         {
@@ -2068,7 +2079,8 @@ public class PersonalOpsTests
             var s3 = await (await admin.PostAsJsonAsync($"/api/v1/ledger/batches/{id}/advance-stage", new AdvanceStageRequest { TargetStage = 3 }))
                 .Content.ReadFromJsonAsync<ShipmentBatchEvaluatedDto>();
             Assert.Equal(3, s3!.CurrentStage);
-            Assert.False(string.IsNullOrWhiteSpace(s3.CustomsDeclarationNo));
+            Assert.Equal(string.Empty, s3.CustomsDeclarationNo); // không tự sinh số tờ khai
+            Assert.StartsWith("Chờ số tờ khai", s3.WorkflowStages.Single(x => x.Stage == 3).ActionSummary);
 
             // Advance to Stage 4 (MiniWMS auto inbound log)
             var s4 = await (await admin.PostAsJsonAsync($"/api/v1/ledger/batches/{id}/advance-stage", new AdvanceStageRequest { TargetStage = 4 }))
@@ -2082,19 +2094,30 @@ public class PersonalOpsTests
                 .Content.ReadFromJsonAsync<ShipmentBatchEvaluatedDto>();
             Assert.Equal(5, s5!.CurrentStage);
             Assert.False(string.IsNullOrWhiteSpace(s5.MiniStampBatchCode));
-            Assert.Contains("ministamp.onrender.com/Verify", s5.MiniStampVerifyUrl);
+            Assert.Contains("ministamp-adcz.onrender.com/Verify", s5.MiniStampVerifyUrl);
 
             // Advance to Stage 6 (QinvoiceLite)
             var s6 = await (await admin.PostAsJsonAsync($"/api/v1/ledger/batches/{id}/advance-stage", new AdvanceStageRequest { TargetStage = 6 }))
                 .Content.ReadFromJsonAsync<ShipmentBatchEvaluatedDto>();
             Assert.Equal(6, s6!.CurrentStage);
-            Assert.False(string.IsNullOrWhiteSpace(s6.InvoiceNumber));
+            Assert.Equal("", s6.InvoiceNumber);
+            Assert.Equal("Chờ phát hành hóa đơn", s6.InvoiceStatus);
 
             // Advance to Stage 7 (Final P&L)
             var s7 = await (await admin.PostAsJsonAsync($"/api/v1/ledger/batches/{id}/advance-stage", new AdvanceStageRequest { TargetStage = 7 }))
                 .Content.ReadFromJsonAsync<ShipmentBatchEvaluatedDto>();
             Assert.Equal(7, s7!.CurrentStage);
-            Assert.All(s7.WorkflowStages, st => Assert.Equal("Hoàn tất", st.Status));
+            Assert.All(s7.WorkflowStages, st => Assert.Equal(st.Stage is 3 or 6 ? "Chờ xử lý" : "Hoàn tất", st.Status));
+
+            // Chỉ số hóa đơn người dùng nhập mới chuyển sang đã phát hành; gửi lại số tạm của bản cũ thì không.
+            var temp = await (await admin.PostAsJsonAsync($"/api/v1/ledger/batches/{id}/advance-stage", new AdvanceStageRequest { TargetStage = 7, InvoiceNumber = $"1C26TVC-{id:D8}", CustomsDeclarationNo = $"TK-20261207{id:D4}" }))
+                .Content.ReadFromJsonAsync<ShipmentBatchEvaluatedDto>();
+            Assert.Equal("Chờ phát hành hóa đơn", temp!.InvoiceStatus);
+            Assert.Equal(string.Empty, temp.CustomsDeclarationNo);
+            var issued = await (await admin.PostAsJsonAsync($"/api/v1/ledger/batches/{id}/advance-stage", new AdvanceStageRequest { TargetStage = 7, InvoiceNumber = "1C26TAA-00000077", CustomsDeclarationNo = "106900000077" }))
+                .Content.ReadFromJsonAsync<ShipmentBatchEvaluatedDto>();
+            Assert.Equal("Đã phát hành", issued!.InvoiceStatus);
+            Assert.All(issued.WorkflowStages, st => Assert.Equal("Hoàn tất", st.Status));
         }
         finally
         {
@@ -2153,9 +2176,9 @@ public class PersonalOpsTests
             Assert.Equal(6, bp.Domains.Count);
             Assert.Equal(35, bp.Domains.Sum(d => d.AppCount));
 
-            Assert.Contains(bp.Apps, a => a.Key == "minihtc" && a.LiveUrl == "https://minihtc.onrender.com");
+            Assert.Contains(bp.Apps, a => a.Key == "minihtc" && a.LiveUrl == "https://minihtc-vbx1.onrender.com");
             Assert.Contains(bp.Apps, a => a.Key == "minidms" && a.LiveUrl == "https://minidms-v2.onrender.com");
-            Assert.Contains(bp.Apps, a => a.Key == "miniservice" && a.LiveUrl == "https://miniservice-hytf.onrender.com");
+            Assert.Contains(bp.Apps, a => a.Key == "miniservice" && a.LiveUrl == "https://miniservice-ev12.onrender.com");
             Assert.Contains(bp.Apps, a => a.Key == "macroflowatlas" && a.HealthPath == "/api/v1/health");
             Assert.Contains(bp.Apps, a => a.Key == "personalopshub" && a.HealthPath == "/api/v1/health");
             Assert.Equal(8, bp.Apps.Count(a => a.SupportsDirectSync));
@@ -2282,7 +2305,7 @@ public class PersonalOpsTests
                 capturedUrls.Add(req.RequestUri!.ToString());
                 capturedAuth.Add(req.Headers.Authorization?.ToString());
 
-                if (req.Method == HttpMethod.Post && req.RequestUri.Host == "miniaccounting.onrender.com")
+                if (req.Method == HttpMethod.Post && req.RequestUri.Host == "miniaccounting-ezw7.onrender.com")
                 {
                     return new HttpResponseMessage(HttpStatusCode.OK)
                     {
@@ -2290,7 +2313,7 @@ public class PersonalOpsTests
                     };
                 }
 
-                if (req.Method == HttpMethod.Post && req.RequestUri.Host == "miniservice-hytf.onrender.com")
+                if (req.Method == HttpMethod.Post && req.RequestUri.Host == "miniservice-ev12.onrender.com")
                 {
                     return new HttpResponseMessage(HttpStatusCode.Unauthorized)
                     {
@@ -2320,7 +2343,7 @@ public class PersonalOpsTests
             Assert.True(resOk!.Dispatched);
             Assert.True(resOk.Success);
             Assert.Equal(200, resOk.StatusCode);
-            Assert.Equal("https://miniaccounting.onrender.com/api/v1/entries", capturedUrls[0]);
+            Assert.Equal("https://miniaccounting-ezw7.onrender.com/api/v1/entries", capturedUrls[0]);
             Assert.Equal("Bearer secret-sso-jwt-token", capturedAuth[0]);
             Assert.DoesNotContain("secret-sso-jwt-token", resOk.Summary);
 
@@ -2717,8 +2740,10 @@ public class PersonalOpsTests
             var sku404 = await anon.GetAsync("/api/v1/export/sku/999999/report.pdf");
             Assert.Equal(HttpStatusCode.NotFound, sku404.StatusCode);
 
-            // 3. Public: GET /api/v1/export/ledger.xlsx
-            var ledgerResp = await anon.GetAsync("/api/v1/export/ledger.xlsx");
+            using var admin = await CreateAuthenticatedClientAsync(factory);
+
+            // 3. Admin-only: GET /api/v1/export/ledger.xlsx
+            var ledgerResp = await admin.GetAsync("/api/v1/export/ledger.xlsx");
             Assert.Equal(HttpStatusCode.OK, ledgerResp.StatusCode);
             Assert.Equal(xlsxMime, ledgerResp.Content.Headers.ContentType?.MediaType);
             var ledgerBytes = await ledgerResp.Content.ReadAsByteArrayAsync();
@@ -2738,18 +2763,18 @@ public class PersonalOpsTests
                 Assert.True(wb.Worksheet("ChiPhi_TonKho").RowsUsed().Count() >= 2);
             }
 
-            // 4. Public: GET /api/v1/export/batches/{id}/pnl.pdf (200 on valid, 404 on invalid)
-            var ledgerJson = await anon.GetFromJsonAsync<JsonElement>("/api/v1/ledger/batches");
+            // 4. Admin-only: GET /api/v1/export/batches/{id}/pnl.pdf (200 on valid, 404 on invalid)
+            var ledgerJson = await admin.GetFromJsonAsync<JsonElement>("/api/v1/ledger/batches");
             var firstBatchId = ledgerJson.GetProperty("batches")[0].GetProperty("id").GetInt32();
 
-            var batchPdfResp = await anon.GetAsync($"/api/v1/export/batches/{firstBatchId}/pnl.pdf");
+            var batchPdfResp = await admin.GetAsync($"/api/v1/export/batches/{firstBatchId}/pnl.pdf");
             Assert.Equal(HttpStatusCode.OK, batchPdfResp.StatusCode);
             Assert.Equal(pdfMime, batchPdfResp.Content.Headers.ContentType?.MediaType);
             var batchPdfBytes = await batchPdfResp.Content.ReadAsByteArrayAsync();
             AssertPdfMagic(batchPdfBytes);
             Assert.True(batchPdfBytes.Length > 5000);
 
-            var batch404 = await anon.GetAsync("/api/v1/export/batches/999999/pnl.pdf");
+            var batch404 = await admin.GetAsync("/api/v1/export/batches/999999/pnl.pdf");
             Assert.Equal(HttpStatusCode.NotFound, batch404.StatusCode);
 
             // 5. Public: GET /api/v1/export/playbooks-law.pdf
@@ -2764,7 +2789,6 @@ public class PersonalOpsTests
             var jobsUnauth = await anon.GetAsync("/api/v1/export/jobs.xlsx");
             Assert.Equal(HttpStatusCode.Unauthorized, jobsUnauth.StatusCode);
 
-            using var admin = await CreateAuthenticatedClientAsync(factory);
             var jobsResp = await admin.GetAsync("/api/v1/export/jobs.xlsx");
             Assert.Equal(HttpStatusCode.OK, jobsResp.StatusCode);
             Assert.Equal(xlsxMime, jobsResp.Content.Headers.ContentType?.MediaType);
@@ -2816,13 +2840,13 @@ public class PersonalOpsTests
         try
         {
             await using var factory = CreateTestFactory(testDbPath);
-            using var anon = factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false });
+            using var admin = await CreateAuthenticatedClientAsync(factory);
 
-            var ledgerJson = await anon.GetFromJsonAsync<JsonElement>("/api/v1/ledger/batches");
+            var ledgerJson = await admin.GetFromJsonAsync<JsonElement>("/api/v1/ledger/batches");
             var firstBatchId = ledgerJson.GetProperty("batches")[0].GetProperty("id").GetInt32();
 
             // 1. Batch XML
-            var xmlResp = await anon.GetAsync($"/api/v1/export/batches/{firstBatchId}/tt78-hilo.xml");
+            var xmlResp = await admin.GetAsync($"/api/v1/export/batches/{firstBatchId}/tt78-hilo.xml");
             Assert.Equal(HttpStatusCode.OK, xmlResp.StatusCode);
             Assert.Equal("application/xml", xmlResp.Content.Headers.ContentType?.MediaType);
             var xmlStr = await xmlResp.Content.ReadAsStringAsync();
@@ -2835,10 +2859,10 @@ public class PersonalOpsTests
             var words = xmlDoc.SelectSingleNode("/HDon/DLHDon/NDHDon/TToan/TgTTTBChu")?.InnerText ?? string.Empty;
             Assert.Contains("đồng", words, StringComparison.OrdinalIgnoreCase);
 
-            Assert.Equal(HttpStatusCode.NotFound, (await anon.GetAsync("/api/v1/export/batches/999999/tt78-hilo.xml")).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await admin.GetAsync("/api/v1/export/batches/999999/tt78-hilo.xml")).StatusCode);
 
             // 2. Batch Preview JSON
-            var previewResp = await anon.GetAsync($"/api/v1/export/batches/{firstBatchId}/tt78-hilo-preview");
+            var previewResp = await admin.GetAsync($"/api/v1/export/batches/{firstBatchId}/tt78-hilo-preview");
             Assert.Equal(HttpStatusCode.OK, previewResp.StatusCode);
             using var pDoc = JsonDocument.Parse(await previewResp.Content.ReadAsStringAsync());
             var root = pDoc.RootElement;
@@ -2889,6 +2913,25 @@ public class PersonalOpsTests
             SqliteConnection.ClearAllPools();
             if (File.Exists(testDbPath)) File.Delete(testDbPath);
         }
+    }
+
+    [Fact]
+    public async Task WrongStageAndDuplicateEmail_AreBadRequests_NotServerErrors()
+    {
+        var testDbPath = Path.Combine(Path.GetTempPath(), $"personalops_badreq_{Guid.NewGuid():N}.db");
+        await using var factory = CreateTestFactory(testDbPath);
+        var admin = await CreateAuthenticatedClientAsync(factory);
+        object Deal(string stage) => new { projectTitle = "Dự án thử", clientName = "Khách thử", platformSource = "Upwork", pipelineStage = stage, billingModel = "Fixed", currency = "VND", hourlyOrFixedRate = 1000000, estimatedHours = 1, fxRateToVnd = 1, invoiceNumber = "", notes = "" };
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync("/api/v1/finance/pipeline", Deal("Không có"))).StatusCode);
+        var made = await admin.PostAsJsonAsync("/api/v1/finance/pipeline", Deal("Lead"));
+        Assert.Equal(HttpStatusCode.Created, made.StatusCode);
+        var dealId = (await made.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt32();
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsJsonAsync($"/api/v1/finance/pipeline/{dealId}", Deal("Không có"))).StatusCode);
+
+        object Contact(string email) => new { fullName = "Khách thử", email, segment = "VIP", sourceChannel = "Website", lastOrderCode = "", totalSpent = 0, tags = "", isSubscribed = true };
+        await admin.PostAsJsonAsync("/api/v1/email-studio/contacts", Contact("a.thu@example.com"));
+        var second = await (await admin.PostAsJsonAsync("/api/v1/email-studio/contacts", Contact("b.thu@example.com"))).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsJsonAsync($"/api/v1/email-studio/contacts/{second.GetProperty("id").GetInt32()}", Contact("a.thu@example.com"))).StatusCode);
     }
 
     [Fact]
@@ -3092,6 +3135,15 @@ public class PersonalOpsTests
             Assert.True(regJson.GetProperty("registered").GetBoolean());
             Assert.True(regJson.GetProperty("session").GetProperty("authenticated").GetBoolean());
 
+            // 4a. Người tự đăng ký không phải chủ: Copilot không được trả số liệu tài chính hay tạo hợp đồng
+            foreach (var prompt in new[] { "Tổng hợp dòng tiền đa nguồn, tiết kiệm ròng và số tháng Runway", "Tạo hợp đồng Freelance mới khách hàng Kẻ Lạ giá trị 5 triệu" })
+            {
+                var stolen = await regClient.PostAsJsonAsync("/api/v1/copilot/chat", new { message = prompt });
+                Assert.Equal(HttpStatusCode.Forbidden, stolen.StatusCode);
+            }
+            var memberMeta = await regClient.GetFromJsonAsync<JsonElement>("/api/v1/copilot/meta");
+            Assert.Equal(0, memberMeta.GetProperty("allowedTools").GetArrayLength());
+
             // 4b. Duplicate registration rejected with 409 Conflict
             var regDup = await anon.PostAsJsonAsync("/api/v1/auth/register", new RegisterRequest
             {
@@ -3101,6 +3153,41 @@ public class PersonalOpsTests
                 ConsentProfileAndLogin = true
             });
             Assert.Equal(HttpStatusCode.Conflict, regDup.StatusCode);
+            var regAdminEmail = await anon.PostAsJsonAsync("/api/v1/auth/register", new RegisterRequest
+            {
+                FullName = "Kẻ Giả",
+                Email = "VUN75584@gmail.com",
+                Password = "Password123!",
+                ConsentProfileAndLogin = true
+            });
+            Assert.Equal(HttpStatusCode.Conflict, regAdminEmail.StatusCode);
+
+            // 4b2. Email đã đồng thuận bằng tài khoản khác: không đăng ký đè được
+            var consentStore = factory.Services.GetRequiredService<VinaCore.Core.Consent.VinaConsentStore>();
+            await consentStore.AcceptAsync(new VinaCore.Core.Consent.AcceptConsentRequest(
+                UserId: "sso-owner", Email: "sso.owner@personalops.vn", FullName: "Chủ Thật", Phone: null, Role: "Sales",
+                SystemCode: "PersonalOpsHub", ConsentProfileAndLogin: true, ConsentPreferencesAndAiHistory: false));
+            var regTaken = await anon.PostAsJsonAsync("/api/v1/auth/register", new RegisterRequest
+            {
+                FullName = "Kẻ Giả",
+                Email = "sso.owner@personalops.vn",
+                Password = "Password123!",
+                ConsentProfileAndLogin = true
+            });
+            Assert.Equal(HttpStatusCode.Conflict, regTaken.StatusCode);
+            Assert.Contains("MiniSSO", (await regTaken.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("message").GetString());
+
+            // 4b3. Khách gửi đồng thuận với email đã có: không ghi đè, không lộ hồ sơ
+            var guestAccept = await anon.PostAsJsonAsync("/api/v1/consent/accept", new
+            {
+                email = "sso.owner@personalops.vn",
+                fullName = "Kẻ Giả",
+                consentProfileAndLogin = true,
+                consentPreferencesAndAiHistory = true
+            });
+            Assert.Equal(HttpStatusCode.OK, guestAccept.StatusCode);
+            Assert.DoesNotContain("Chủ Thật", await guestAccept.Content.ReadAsStringAsync());
+            Assert.Equal("Chủ Thật", Assert.Single(await consentStore.GetHistoryAsync(null, "sso.owner@personalops.vn")).FullName);
 
             // 4c. Registered user can subsequently log in with their persisted password
             using var memberClient = factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = true });
@@ -3296,7 +3383,7 @@ public class PersonalOpsTests
             Assert.Equal(HttpStatusCode.Redirect, clickResp.StatusCode);
             Assert.StartsWith("https://vinacore-", clickResp.Headers.Location?.ToString() ?? string.Empty);
 
-            // 7. Drip -> MiniCSKH sync creates/links Lead & logs crm_synced event
+            // 7. Drip -> MiniCSKH khi chưa bật gửi: nói rõ và không ghi crm_synced
             var syncResp = await admin.PostAsJsonAsync($"/api/v1/b2b-drip/enrollments/{manualId}/sync-crm", new
             {
                 targetCrm = "MiniCSKH",
@@ -3305,12 +3392,14 @@ public class PersonalOpsTests
             Assert.Equal(HttpStatusCode.OK, syncResp.StatusCode);
             var syncJson = await syncResp.Content.ReadFromJsonAsync<JsonElement>();
             Assert.Equal("MiniCSKH", syncJson.GetProperty("targetCrm").GetString());
-            Assert.Contains("MiniCSKH", syncJson.GetProperty("enrollment").GetProperty("syncedCrmTarget").GetString());
+            Assert.Equal("Disabled", syncJson.GetProperty("status").GetString());
+            Assert.Contains("Chưa bật đồng bộ", syncJson.GetProperty("message").GetString());
+            Assert.DoesNotContain("MiniCSKH", syncJson.GetProperty("enrollment").GetProperty("syncedCrmTarget").GetString() ?? "");
 
             var eventsJson = await admin.GetFromJsonAsync<JsonElement>($"/api/v1/b2b-drip/enrollments/{manualId}/events");
             var events = eventsJson.GetProperty("entries").EnumerateArray().ToList();
             Assert.Contains(events, ev => ev.GetProperty("eventType").GetString() == "clicked");
-            Assert.Contains(events, ev => ev.GetProperty("eventType").GetString() == "crm_synced");
+            Assert.DoesNotContain(events, ev => ev.GetProperty("eventType").GetString() == "crm_synced");
         }
         finally
         {
@@ -3555,8 +3644,8 @@ VALUES (1, 'Legacy Auto HN', '0109123456', 'sales@legacyautohn.vn', '2026-01-01T
             var runNowResp = await admin.PostAsJsonAsync("/api/v1/lead-finder/auto-schedule/run-now", new { });
             Assert.Equal(HttpStatusCode.OK, runNowResp.StatusCode);
             var runNowJson = await runNowResp.Content.ReadFromJsonAsync<JsonElement>();
-            Assert.Equal("Success", runNowJson.GetProperty("execution").GetProperty("status").GetString());
-            Assert.True(runNowJson.GetProperty("execution").GetProperty("itemsProcessed").GetInt32() >= 1);
+            Assert.Equal("Warning", runNowJson.GetProperty("execution").GetProperty("status").GetString());
+            Assert.Equal(0, runNowJson.GetProperty("execution").GetProperty("itemsProcessed").GetInt32());
 
             // 3. LeadFinder Send-All with filter + excludeAlreadyContacted
             var sendAllResp = await admin.PostAsJsonAsync("/api/v1/lead-finder/outreach/send-all", new

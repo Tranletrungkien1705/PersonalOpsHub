@@ -375,6 +375,10 @@ public class ShipmentBatchEvaluatedDto
     public string MiniStampVerifyUrl { get; set; } = string.Empty;
     public string InvoiceNumber { get; set; } = string.Empty;
     public string InvoiceStatus { get; set; } = string.Empty;
+    /// <summary>Số tờ khai do bản cũ của app tự sinh, chưa khai báo ở đâu.</summary>
+    public bool CustomsNumberIsTemporary { get; set; }
+    /// <summary>Số do bản cũ của app tự sinh, chưa phát hành ở đâu.</summary>
+    public bool InvoiceNumberIsTemporary { get; set; }
     public DateTime OrderDateUtc { get; set; }
     public DateTime CustomsDeadlineUtc { get; set; }
     public DateTime WarehouseDeadlineUtc { get; set; }

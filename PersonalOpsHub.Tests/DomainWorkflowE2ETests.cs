@@ -139,7 +139,8 @@ public sealed class DomainWorkflowE2ETests
             Assert.Equal(HttpStatusCode.OK, outreachResp.StatusCode);
             using (var outDoc = JsonDocument.Parse(await outreachResp.Content.ReadAsStringAsync()))
             {
-                Assert.Equal("contacted", outDoc.RootElement.GetProperty("lead").GetProperty("stage").GetString());
+                Assert.Equal("NotSent", outDoc.RootElement.GetProperty("log").GetProperty("status").GetString());
+                Assert.NotEqual("contacted", outDoc.RootElement.GetProperty("lead").GetProperty("stage").GetString());
                 Assert.True(outDoc.RootElement.GetProperty("lead").GetProperty("outreachCount").GetInt32() >= 1);
             }
 
@@ -206,11 +207,11 @@ public sealed class DomainWorkflowE2ETests
             }
 
             var advResp = await client.PostAsync($"/api/v1/b2b-drip/enrollments/{enrollId}/advance-step", null);
-            Assert.Equal(HttpStatusCode.OK, advResp.StatusCode);
+            Assert.Equal(HttpStatusCode.Conflict, advResp.StatusCode); // chưa cấu hình Brevo: chưa gửi, giữ nguyên bước
             using (var advDoc = JsonDocument.Parse(await advResp.Content.ReadAsStringAsync()))
             {
-                Assert.Equal(1, advDoc.RootElement.GetProperty("stepNumber").GetInt32());
-                Assert.Equal(1, advDoc.RootElement.GetProperty("enrollment").GetProperty("currentStep").GetInt32());
+                Assert.Equal("NOT_SENT", advDoc.RootElement.GetProperty("code").GetString());
+                Assert.Equal(0, advDoc.RootElement.GetProperty("enrollment").GetProperty("currentStep").GetInt32());
             }
 
             // Opt-out under NĐ 13/2023 -> status becomes unsubscribed & further step advance is blocked (409)

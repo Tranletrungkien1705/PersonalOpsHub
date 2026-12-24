@@ -99,7 +99,7 @@ public class B2bOutreachLog
     public string BodyPreview { get; set; } = string.Empty;
 
     [MaxLength(32)]
-    public string Status { get; set; } = "Simulated";
+    public string Status { get; set; } = "NotSent";
 
     [MaxLength(240)]
     public string ExternalRef { get; set; } = string.Empty;
